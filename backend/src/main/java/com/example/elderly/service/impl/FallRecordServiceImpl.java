@@ -38,8 +38,11 @@ public class FallRecordServiceImpl extends ServiceImpl<FallRecordMapper, FallRec
                         FallRecord::getRecoverStatus,dto.getRecoverStatus())
                 .ge(dto.getStartFallTime()!=null,
                         FallRecord::getFallTime,dto.getStartFallTime())
-                .le(dto.getEndFallTime()!=null,
-                        FallRecord::getFallTime,dto.getEndFallTime());
+                // 结束日期要包含当天全天：按次日零点做 < 比较，否则当天 00:00 之后的记录会被漏掉
+                .lt(dto.getEndFallTime()!=null,
+                        FallRecord::getFallTime,
+                        dto.getEndFallTime() == null ? null
+                                : dto.getEndFallTime().toLocalDate().plusDays(1).atStartOfDay());
         // 数据范围过滤
         List<Long> elderIds = dataScopeUtil.getAccessibleElderIds(LoginUserUtil.getUserId());
         if (elderIds != null) {

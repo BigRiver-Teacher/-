@@ -6,7 +6,8 @@ import com.example.elderly.entity.Elder;
 import com.example.elderly.vo.PageVO;
 
 public interface ElderService extends IService<Elder> {
-    PageVO<Elder> listPage(Integer page, Integer size, String name, String phone);
+    PageVO<Elder> listPage(Integer page, Integer size, String name, String phone,
+                          String gender, String residenceType);
     Long addElder(ElderDTO dto);
     Boolean updateElder(Long id, ElderDTO dto);
     Boolean deleteElder(Long id);

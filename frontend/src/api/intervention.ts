@@ -75,6 +75,22 @@ export interface ExecRecordSaveDTO {
 }
 
 // ===== 干预方案列表（分页） =====
+export interface InterventionCreateDTO {
+  name: string
+  type: string
+  priority: string
+  leader: string
+  totalWeeks: number
+  frequency: string
+  startDate: string
+  endDate: string
+  associatedElders: number[]
+  goals: string[]
+  measures: string[]
+  notes?: string
+  targetGroup?: string
+}
+
 export function getInterventionList(params: {
   page?: number
   size?: number
@@ -97,6 +113,12 @@ export function getInterventionRecords(id: number) {
 }
 
 // ===== 更新干预方案 =====
+// ===== 新增方案 =====
+export function createIntervention(data: InterventionCreateDTO) {
+  return request.post<Result<void>>('/intervention', data)
+}
+
+// ===== 更新方案 =====
 export function updateIntervention(id: number, data: InterventionUpdateDTO) {
   return request.put<Result<InterventionVO>>(`/intervention/${id}`, data)
 }

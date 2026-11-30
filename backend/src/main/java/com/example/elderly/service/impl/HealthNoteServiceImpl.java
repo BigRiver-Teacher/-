@@ -41,8 +41,11 @@ public class HealthNoteServiceImpl extends ServiceImpl<HealthNoteMapper, HealthN
                         HealthNote::getFallowStatus,dto.getFollowStatus())
                 .ge(dto.getStartRecordTime()!=null,
                         HealthNote::getRecordTime,dto.getStartRecordTime())
-                .le(dto.getEndRecordTime()!=null,
-                        HealthNote::getRecordTime,dto.getEndRecordTime())
+                // 结束日期包含当天全天
+                .lt(dto.getEndRecordTime()!=null,
+                        HealthNote::getRecordTime,
+                        dto.getEndRecordTime() == null ? null
+                                : dto.getEndRecordTime().toLocalDate().plusDays(1).atStartOfDay())
                 .orderByDesc(HealthNote::getRecordTime);
         // 数据范围过滤：非管理员仅能访问其服务关系内老人的记录
         List<Long> elderIds = dataScopeUtil.getAccessibleElderIds(LoginUserUtil.getUserId());

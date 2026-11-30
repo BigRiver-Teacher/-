@@ -334,7 +334,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Share,
@@ -388,11 +388,12 @@ const filterForm = reactive({
 
 const channelOptions = [
   { label: '全部', value: '' },
-  { label: 'APP推送', value: 'APP推送' },
-  { label: '微信推送', value: '微信推送' },
-  { label: '短信推送', value: '短信推送' },
-  { label: '电话语音', value: '电话语音' },
-  { label: '邮件推送', value: '邮件推送' },
+  // 取值必须是库内编码（app/wechat/sms/phone/email），原来填中文导致筛选永远 0 条
+  { label: 'APP推送', value: 'app' },
+  { label: '微信推送', value: 'wechat' },
+  { label: '短信推送', value: 'sms' },
+  { label: '电话语音', value: 'phone' },
+  { label: '邮件推送', value: 'email' },
 ]
 
 const statusOptions = [
@@ -410,17 +411,27 @@ const pageSize = ref(5)
 const detailVisible = ref(false)
 const detailData = ref(null)
 
-// ===== 加载推送日志 =====
+// ===== 加载推送日志（筛选条件下推后端，不再只过滤已加载的 1000 条） =====
 async function loadLogs() {
   try {
-    const res = await getPushLogList({ page: 1, size: 1000 })
+    const params: Record<string, any> = { page: 1, size: 1000 }
+    if (filterForm.elderName) params.elderName = filterForm.elderName
+    if (filterForm.channel) params.channel = filterForm.channel
+    if (filterForm.status) params.status = filterForm.status
+    if (filterForm.dateRange && filterForm.dateRange.length === 2) {
+      params.startDate = filterForm.dateRange[0]
+      params.endDate = filterForm.dateRange[1]
+    }
+    const res = await getPushLogList(params)
     const data = res.data.data
     const list = data?.list ?? []
     pushList.value = list.map((item) => ({
       id: item.id,
       elderName: item.elderName || '',
       familyPhone: item.familyPhone || '',
-      channel: channelNameMap[item.channel] || item.channel || '',
+      // 库里是 APP/SMS/WECHAT 大写码，映射表是小写键，取不到就会显示英文码
+      channelCode: String(item.channel || '').toLowerCase(),
+      channel: channelNameMap[String(item.channel || '').toLowerCase()] || item.channel || '',
       scene: item.scence || (item as any).scene || '',
       content: item.content || '',
       fullContent: item.fullContent || '',
@@ -436,6 +447,20 @@ async function loadLogs() {
     // 请求失败时由响应拦截器统一提示
   }
 }
+
+// 筛选条件变化后 300ms 重新向后端要数据（避免每敲一个字打一次接口）
+let filterTimer: ReturnType<typeof setTimeout> | null = null
+watch(
+  filterForm,
+  () => {
+    if (filterTimer) clearTimeout(filterTimer)
+    filterTimer = setTimeout(() => {
+      currentPage.value = 1
+      loadLogs()
+    }, 300)
+  },
+  { deep: true },
+)
 
 // ===== 初始化数据 =====
 function initData() {
@@ -458,17 +483,18 @@ const filteredList = computed(() => {
   let list = [...pushList.value]
 
   if (filterForm.elderName) {
-    list = list.filter((item) => item.elderName.includes(filterForm.elderName))
+    list = list.filter((item) => String(item.elderName || '').includes(filterForm.elderName))
   }
   if (filterForm.channel) {
-    list = list.filter((item) => item.channel === filterForm.channel)
+    // 显示的是中文名，比较要用编码
+    list = list.filter((item) => item.channelCode === filterForm.channel)
   }
   if (filterForm.status) {
     list = list.filter((item) => item.status === filterForm.status)
   }
   if (filterForm.dateRange && filterForm.dateRange.length === 2) {
     list = list.filter((item) => {
-      const date = item.time.split(' ')[0]
+      const date = String(item.time || '').split(' ')[0]
       return date >= filterForm.dateRange[0] && date <= filterForm.dateRange[1]
     })
   }

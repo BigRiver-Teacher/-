@@ -223,7 +223,7 @@
                   type="info"
                   style="margin-right: 4px"
                 >
-                  {{ elder }}
+                  {{ elderNameOf(elder) }}
                 </el-tag>
                 <span
                   v-if="!item.associatedElders || item.associatedElders.length === 0"
@@ -474,7 +474,7 @@
               type="info"
               style="margin-right: 8px"
             >
-              {{ elder }}
+              {{ elderNameOf(elder) }}
             </el-tag>
             <span
               v-if="!detailData.associatedElders || detailData.associatedElders.length === 0"
@@ -921,8 +921,10 @@ import {
   Upload,
   Warning as WarningIcon,
 } from '@element-plus/icons-vue'
+import { getElderList } from '@/api/elder'
 import {
   getInterventionList,
+  createIntervention,
   getInterventionById,
   getInterventionRecords,
   updateIntervention,
@@ -984,21 +986,28 @@ const priorityOptions = [
   { label: '普通', value: 'normal' },
 ]
 
-// ===== 老人选项 =====
-const elderOptions = ref([
-  { label: '张桂花', value: '张桂花' },
-  { label: '李建国', value: '李建国' },
-  { label: '王秀英', value: '王秀英' },
-  { label: '刘德明', value: '刘德明' },
-  { label: '陈素芬', value: '陈素芬' },
-  { label: '赵志强', value: '赵志强' },
-  { label: '孙美兰', value: '孙美兰' },
-  { label: '周永康', value: '周永康' },
-  { label: '吴玉珍', value: '吴玉珍' },
-  { label: '郑国平', value: '郑国平' },
-  { label: '钱素琴', value: '钱素琴' },
-  { label: '冯建华', value: '冯建华' },
-])
+// ===== 老人选项（来自真实档案，value 用 elder.id） =====
+// 原来是 12 个写死的假名字（张桂花/李建国…），跟库里 14 个老人完全对不上；
+// 而方案里的 associatedElders 存的是 elder.id，所以列表里只能显示成 1、2 这种数字。
+const elderOptions = ref<{ label: string; value: number }[]>([])
+
+async function loadElderOptions() {
+  try {
+    const res = await getElderList({ page: 1, size: 1000 })
+    elderOptions.value = (res.data.data?.list ?? []).map((e: any) => ({
+      label: e.name,
+      value: e.id,
+    }))
+  } catch {
+    elderOptions.value = []
+  }
+}
+
+/** elderId -> 姓名，取不到时退回原值（保证永远返回字符串，避免筛选时 .includes 抛错） */
+function elderNameOf(id: any): string {
+  const matched = elderOptions.value.find((o) => o.value === Number(id))
+  return matched ? matched.label : String(id ?? '')
+}
 
 // ===== 分页 =====
 const currentPage = ref(1)
@@ -1135,7 +1144,7 @@ const filteredList = computed(() => {
   let list = [...interventionList.value]
 
   if (filterForm.name) {
-    list = list.filter((item) => item.name.includes(filterForm.name))
+    list = list.filter((item) => String(item.name || '').includes(filterForm.name))
   }
   if (filterForm.type) {
     list = list.filter((item) => item.type === filterForm.type)
@@ -1147,10 +1156,11 @@ const filteredList = computed(() => {
     list = list.filter((item) => item.priority === filterForm.priority)
   }
   if (filterForm.elderName) {
-    list = list.filter(
-      (item) =>
-        item.associatedElders &&
-        item.associatedElders.some((elder) => elder.includes(filterForm.elderName)),
+    const keyword = filterForm.elderName
+    // 关联老人存的是 elder.id，必须换成姓名再匹配；
+    // 之前直接 elder.includes(...)，而 elder 是数字，一点就抛 TypeError -> 整页报「页面加载异常」
+    list = list.filter((item) =>
+      (item.associatedElders || []).some((eid) => elderNameOf(eid).includes(keyword)),
     )
   }
 
@@ -1539,28 +1549,31 @@ async function submitForm(targetStatus) {
     return
   }
 
+  // 后端 InterventionSaveDTO 的 startDate/endDate 是 @NotNull LocalDateTime，
+  // 原来这里传空串，新增和编辑都会被 400 拒掉（这也是「不可新增」的直接原因）
+  const toIso = (d: Date) => {
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  }
+  const weeks = Number(formData.totalWeeks) || 1
+  const startAt = new Date()
+  const endAt = new Date(startAt.getTime() + weeks * 7 * 24 * 3600 * 1000)
+
   const baseData = {
     name: formData.name,
     type: formData.type,
     priority: formData.priority,
     leader: formData.leader,
     targetGroup: formData.targetGroup,
-    totalWeeks: formData.totalWeeks,
-    currentWeek: 0,
+    totalWeeks: weeks,
     frequency: formData.frequency,
-    associatedElders: [...formData.associatedElders],
+    // 表单里选的是 elder.id（elderOptions 的 value），后端要的就是 List<Long>
+    associatedElders: [...formData.associatedElders].map((v: any) => Number(v)),
     goals: goals,
     measures: measures,
     notes: formData.notes,
-    rating: 0,
-    avgExecRating: 0,
-    progress: 0,
-    executedCount: 0,
-    totalCount: 0,
-    abnormalCount: 0,
-    startDate: '',
-    endDate: '',
-    records: [],
+    startDate: toIso(startAt),
+    endDate: toIso(endAt),
   }
 
   try {
@@ -1571,39 +1584,15 @@ async function submitForm(targetStatus) {
           status: targetStatus === 'pending' ? 'pending' : 'draft',
         })
       }
-      const index = interventionList.value.findIndex((i) => i.code === editItem.value.code)
-      if (index > -1) {
-        const updated = {
-          ...interventionList.value[index],
-          ...baseData,
-          code: editItem.value.code,
-          createTime: interventionList.value[index].createTime,
-        }
-        if (targetStatus === 'pending') {
-          updated.status = 'pending'
-        } else {
-          updated.status = 'draft'
-        }
-        interventionList.value[index] = updated
-        ElMessage.success('更新成功')
-      }
+      ElMessage.success('更新成功')
     } else {
-      // 后端未提供新增接口，维持本地创建
-      const code = generateCode()
-      const newItem = {
-        ...baseData,
-        code: code,
-        status: targetStatus === 'pending' ? 'pending' : 'draft',
-        createTime: new Date().toLocaleString('zh-CN'),
-        startDate: '',
-        endDate: '',
-        totalCount: 0,
-      }
-      interventionList.value.unshift(newItem)
+      await createIntervention(baseData)
       ElMessage.success('方案创建成功')
     }
 
     formDialogVisible.value = false
+    // 以服务端数据为准重新加载
+    await loadData()
     updateStats()
     if (currentPage.value > Math.ceil(total.value / pageSize.value)) {
       currentPage.value = 1
@@ -1661,7 +1650,8 @@ async function submitExec() {
     if (target && target.id) {
       await addInterventionRecord({
         interventionId: target.id,
-        elderName: execForm.elderName,
+        // 下拉现在存的是 elder.id，后端这条记录要的是姓名
+        elderName: elderNameOf(execForm.elderName),
         executor: execForm.executor,
         status: execForm.status,
         rating: execForm.rating,
@@ -1673,7 +1663,7 @@ async function submitExec() {
     if (index > -1) {
       const record = {
         date: new Date().toISOString().split('T')[0],
-        elderName: execForm.elderName,
+        elderName: elderNameOf(execForm.elderName),
         executor: execForm.executor,
         status: execForm.status,
         rating: execForm.rating,
@@ -1719,8 +1709,10 @@ async function submitExec() {
 }
 
 // ===== 生命周期 =====
-onMounted(() => {
-  loadData()
+onMounted(async () => {
+  // 先拿老人列表，列表渲染时才能把 associatedElders 里的 id 换成姓名
+  await loadElderOptions()
+  await loadData()
 })
 </script>
 

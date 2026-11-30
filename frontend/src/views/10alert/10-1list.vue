@@ -467,9 +467,10 @@ const alertTypeOptions = [
 
 const levelOptions = [
   { label: '全部', value: '' },
-  { label: '紧急', value: 'urgent' },
-  { label: '重要', value: 'important' },
-  { label: '普通', value: 'normal' },
+  // 取值必须与库内 alert.level 一致（high/medium/low），否则筛选永远 0 条
+  { label: '紧急', value: 'high' },
+  { label: '重要', value: 'medium' },
+  { label: '普通', value: 'low' },
 ]
 
 const statusOptions = [
@@ -506,7 +507,7 @@ async function loadAlerts() {
     if (filterForm.elderName) params.elderName = filterForm.elderName
     if (filterForm.alertType) params.alertType = filterForm.alertType
     if (filterForm.level) params.level = filterForm.level
-    if (filterForm.status) params.status = filterForm.status.toUpperCase()
+    if (filterForm.status) params.status = filterForm.status
     if (filterForm.dateRange && filterForm.dateRange.length === 2) {
       params.startDate = filterForm.dateRange[0]
       params.endDate = filterForm.dateRange[1]
@@ -575,7 +576,8 @@ const filteredList = computed(() => {
   let list = [...alertList.value]
 
   if (filterForm.elderName) {
-    list = list.filter((item) => item.elderName.includes(filterForm.elderName))
+    // 后端已是模糊匹配，这里再兜一层；用 String() 防空值把页面筛崩
+    list = list.filter((item) => String(item.elderName || '').includes(filterForm.elderName))
   }
   if (filterForm.alertType) {
     list = list.filter((item) => item.alertType === filterForm.alertType)
@@ -588,16 +590,14 @@ const filteredList = computed(() => {
   }
   if (filterForm.dateRange && filterForm.dateRange.length === 2) {
     list = list.filter((item) => {
-      const date = item.time.split(' ')[0]
+      const date = String(item.time || '').split(' ')[0]
       return date >= filterForm.dateRange[0] && date <= filterForm.dateRange[1]
     })
   }
 
   // 按重要程度降序排列（筛选后重新排序）
   const levelOrder: Record<string, number> = { high: 0, medium: 1, low: 2, urgent: 0, important: 1, normal: 2 }
-  list.sort((a, b) => {
-    return levelOrder[a.level] - levelOrder[b.level]
-  })
+  list.sort((a, b) => (levelOrder[a.level] ?? 9) - (levelOrder[b.level] ?? 9))
 
   return list
 })
