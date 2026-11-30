@@ -31,6 +31,16 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
         if (StringUtils.hasText(dto.getKeyword())) {
             wrapper.and(w -> w.like(Space::getName, dto.getKeyword()).or().like(Space::getCode, dto.getKeyword()));
         }
+        // 楼栋/楼层：库里是「A栋」「3层」这种字符串，精确匹配
+        if (StringUtils.hasText(dto.getBuilding())) {
+            wrapper.eq(Space::getBuilding, dto.getBuilding().trim());
+        }
+        if (StringUtils.hasText(dto.getFloor())) {
+            wrapper.eq(Space::getFloor, dto.getFloor().trim());
+        }
+        if (StringUtils.hasText(dto.getElderName())) {
+            wrapper.like(Space::getElderName, dto.getElderName().trim());
+        }
         if (StringUtils.hasText(dto.getOccupancyStatus())) {
             wrapper.eq(Space::getOccupancyStatus, dto.getOccupancyStatus());
         }
@@ -55,6 +65,8 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
         entity.setLayout(dto.getLayout());
         entity.setArea(dto.getArea());
         entity.setOccupancyStatus(dto.getOccupancyStatus());
+        // 表单里选了老人要一起落库，否则新增/编辑后「入住老人」会丢
+        entity.setElderName(dto.getElderName());
         entity.setElderId(dto.getElderId());
         entity.setMoveInDate(dto.getMoveInDate());
         entity.setFacilities(dto.getFacilities());
@@ -63,9 +75,14 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
         entity.setSafetyRating(dto.getSafetyRating());
         entity.setNextInspection(dto.getNextInspection());
         entity.setRemark(dto.getRemark());
+        // 编号优先用前端生成的「A-101」样式，没传再兜底
+        if (StringUtils.hasText(dto.getCode())) {
+            entity.setCode(dto.getCode().trim());
+        } else if (dto.getId() == null) {
+            entity.setCode("SPACE-" + System.currentTimeMillis());
+        }
         if (dto.getId() == null) {
             entity.setCreateTime(LocalDateTime.now());
-            entity.setCode("SPACE-" + System.currentTimeMillis());
         }
         entity.setUpdateTime(LocalDateTime.now());
         saveOrUpdate(entity);

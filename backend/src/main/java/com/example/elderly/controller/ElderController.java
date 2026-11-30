@@ -22,9 +22,11 @@ public class ElderController {
             @RequestParam(defaultValue = "1")Integer page,
             @RequestParam(defaultValue = "10")Integer size,
             @RequestParam(required = false)String name,
-            @RequestParam(required = false)String phone
+            @RequestParam(required = false)String phone,
+            @RequestParam(required = false)String gender,
+            @RequestParam(required = false)String residenceType
     ){
-        PageVO<Elder> pageVO = elderService.listPage(page, size, name, phone);
+        PageVO<Elder> pageVO = elderService.listPage(page, size, name, phone, gender, residenceType);
         return Result.success(pageVO);
     }
     @PostMapping

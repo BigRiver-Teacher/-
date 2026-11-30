@@ -97,19 +97,14 @@
             />
           </el-form-item>
           <el-form-item label="处理结果">
-            <el-select
+            <!-- 处理结果在库里是自由文本，用固定选项永远匹配不到，改成关键词模糊搜索 -->
+            <el-input
               v-model="filterForm.result"
-              placeholder="全部"
+              placeholder="输入结果关键词"
               clearable
-              style="width: 120px"
-            >
-              <el-option
-                v-for="item in resultOptions"
-                :key="item.value"
-                :label="item.label"
-                :value="item.value"
-              />
-            </el-select>
+              style="width: 160px"
+              prefix-icon="Search"
+            />
           </el-form-item>
           <el-form-item label="审核状态">
             <el-select
@@ -558,7 +553,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Document,
@@ -612,17 +607,10 @@ const filterForm = reactive({
   dateRange: [],
 })
 
-const resultOptions = [
-  { label: '全部', value: '' },
-  { label: '已解决', value: '已解决' },
-  { label: '跟进中', value: '跟进中' },
-  { label: '待复查', value: '待复查' },
-  { label: '无法解决', value: '无法解决' },
-]
-
 const reviewStatusOptions = [
   { label: '全部', value: '' },
-  { label: '待审核', value: 'pending' },
+  // 取值对齐库内编码：PENDING_REVIEW / APPROVED / REJECTED（小写用于展示比较，后端会转大写）
+  { label: '待审核', value: 'pending_review' },
   { label: '已通过', value: 'approved' },
   { label: '已驳回', value: 'rejected' },
 ]
@@ -668,10 +656,19 @@ const formRules = {
 
 const formRef = ref(null)
 
-// ===== 加载社区处理台账 =====
+// ===== 加载社区处理台账（筛选条件下推后端） =====
 async function loadCommunity() {
   try {
-    const res = await getCommunityList({ page: 1, size: 1000 })
+    const params: Record<string, any> = { page: 1, size: 1000 }
+    if (filterForm.elderName) params.elderName = filterForm.elderName
+    if (filterForm.handler) params.handler = filterForm.handler
+    if (filterForm.result) params.result = filterForm.result
+    if (filterForm.reviewStatus) params.reviewStatus = filterForm.reviewStatus
+    if (filterForm.dateRange && filterForm.dateRange.length === 2) {
+      params.startDate = filterForm.dateRange[0]
+      params.endDate = filterForm.dateRange[1]
+    }
+    const res = await getCommunityList(params)
     const data = res.data.data
     const list = data?.list ?? []
     communityList.value = list.map((item) => ({
@@ -705,13 +702,27 @@ function initData() {
   loadCommunity()
 }
 
+// 筛选条件变化后 300ms 重新向后端要数据
+let filterTimer: ReturnType<typeof setTimeout> | null = null
+watch(
+  filterForm,
+  () => {
+    if (filterTimer) clearTimeout(filterTimer)
+    filterTimer = setTimeout(() => {
+      currentPage.value = 1
+      loadCommunity()
+    }, 300)
+  },
+  { deep: true },
+)
+
 // ===== 更新统计数据 =====
 function updateStats() {
   const list = communityList.value
   stats.total = list.length
   const today = new Date().toISOString().split('T')[0]
   stats.today = list.filter((item) => (item.fullTime || '').startsWith(today)).length
-  stats.pendingReview = list.filter((item) => item.reviewStatus === 'pending').length
+  stats.pendingReview = list.filter((item) => item.reviewStatus === 'pending_review').length
   stats.completed = list.filter(
     (item) => item.reviewStatus === 'approved' || item.reviewStatus === 'rejected',
   ).length
@@ -761,20 +772,21 @@ const filteredList = computed(() => {
   let list = [...communityList.value]
 
   if (filterForm.elderName) {
-    list = list.filter((item) => item.elderName.includes(filterForm.elderName))
+    list = list.filter((item) => String(item.elderName || '').includes(filterForm.elderName))
   }
   if (filterForm.handler) {
-    list = list.filter((item) => item.handler.includes(filterForm.handler))
+    list = list.filter((item) => String(item.handler || '').includes(filterForm.handler))
   }
   if (filterForm.result) {
-    list = list.filter((item) => item.result === filterForm.result)
+    // 处理结果是自由文本，按关键词包含匹配
+    list = list.filter((item) => String(item.result || '').includes(filterForm.result))
   }
   if (filterForm.reviewStatus) {
     list = list.filter((item) => item.reviewStatus === filterForm.reviewStatus)
   }
   if (filterForm.dateRange && filterForm.dateRange.length === 2) {
     list = list.filter((item) => {
-      const date = item.fullTime.split(' ')[0]
+      const date = String(item.fullTime || '').split(' ')[0]
       return date >= filterForm.dateRange[0] && date <= filterForm.dateRange[1]
     })
   }
@@ -787,6 +799,13 @@ const total = computed(() => filteredList.value.length)
 // ===== 工具函数 =====
 function getAlertTypeColor(type) {
   const map = {
+    // 库内是编码，中文 key 是历史遗留，两套都保留
+    FALL: 'danger',
+    EMERGENCY: 'danger',
+    DEVICE_OFFLINE: 'info',
+    ABNORMAL_GAIT: 'warning',
+    HEART_RATE: 'warning',
+    BLOOD_PRESSURE: 'warning',
     跌倒检测: 'danger',
     SOS紧急呼叫: 'danger',
     心率异常: 'warning',

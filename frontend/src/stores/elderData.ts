@@ -25,7 +25,7 @@ export interface FallRecord {
 
 // ===== 枚举映射（后端代码 <-> 页面中文显示） =====
 const GENDER_TEXT: Record<string, string> = { MALE: '男', FEMALE: '女' }
-const GENDER_CODE: Record<string, string> = { 男: 'MALE', 女: 'FEMALE' }
+export const GENDER_CODE: Record<string, string> = { 男: 'MALE', 女: 'FEMALE' }
 const RESIDENCE_TEXT: Record<string, string> = {
   PERMANENT: '常住',
   TEMPORARY: '临时居住',
@@ -37,7 +37,8 @@ const RESIDENCE_TEXT: Record<string, string> = {
   与子女同住: '与子女同住',
   养老院: '养老院',
 }
-const RESIDENCE_CODE: Record<string, string> = {
+export const RESIDENCE_CODE: Record<string, string> = {
+  常住: 'PERMANENT',
   临时居住: 'TEMPORARY',
   独居: 'ALONE',
   与子女同住: 'WITH_FAMILY',
@@ -57,12 +58,14 @@ export const useElderStore = defineStore('elder', () => {
 
   // ===== actions =====
 
-  /** 加载老人列表（分页） */
+  /** 加载老人列表（分页 + 筛选条件） */
   async function fetchElderList(params?: {
     page?: number
     size?: number
     name?: string
     phone?: string
+    gender?: string
+    residenceType?: string
   }): Promise<void> {
     loading.value = true
     try {

@@ -119,10 +119,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { User, Refresh, Plus, View, Edit, Delete, Filter, Document, CircleCheck, List } from '@element-plus/icons-vue'
-import { useElderStore } from '@/stores/elderData'
+import { useElderStore, GENDER_CODE, RESIDENCE_CODE } from '@/stores/elderData'
 import { useDeviceStore } from '@/stores/deviceStore'
 import type { ElderVO, ElderDTO } from '@/api/elder'
 
@@ -132,13 +132,42 @@ const deviceStore = useDeviceStore()
 // ===== 筛选 =====
 const filterForm = reactive({ name: '', gender: '', residenceType: '' })
 
+const PAGE_SIZE = 200
+
+/**
+ * 带筛选条件加载：姓名走模糊匹配，性别/居住类型要转成库内编码
+ * （页面显示「男/常住」，库里存的是 MALE/PERMANENT）。
+ */
+function loadWithFilter() {
+  return elderStore.fetchElderList({
+    page: 1,
+    size: PAGE_SIZE,
+    name: filterForm.name || undefined,
+    gender: filterForm.gender ? GENDER_CODE[filterForm.gender] : undefined,
+    residenceType: filterForm.residenceType
+      ? RESIDENCE_CODE[filterForm.residenceType]
+      : undefined,
+  })
+}
+
+// 筛选条件变化后 300ms 重新向后端要数据
+let filterTimer: ReturnType<typeof setTimeout> | null = null
+watch(
+  filterForm,
+  () => {
+    if (filterTimer) clearTimeout(filterTimer)
+    filterTimer = setTimeout(() => { loadWithFilter() }, 300)
+  },
+  { deep: true },
+)
+
 // ===== 弹框 =====
 const dialogVisible = ref(false)
 const dialogTitle = ref('添加档案')
 const isEdit = ref(false)
 const editId = ref<number | null>(null)
 const submitting = ref(false)
-const formData = reactive<ElderDTO>({ name: '', gender: '', idCard: '', phone: '', age: undefined, ethnicity: '', address: '', residenceType: '', remark: '' })
+const formData = reactive<ElderDTO>({ name: '', gender: '', idCard: '', phone: '', age: undefined, ethnicity: '', address: '', residenceType: '常住', remark: '' })
 const formRules = {
   name: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
   gender: [{ required: true, message: '请选择性别', trigger: 'change' }],
@@ -152,7 +181,8 @@ const detailData = ref<ElderVO | null>(null)
 
 // ===== 加载 =====
 async function refreshData() {
-  await elderStore.fetchElderList()
+  // 刷新时保留当前筛选条件，否则会把列表打回全量/默认 10 条
+  await loadWithFilter()
   await deviceStore.fetchStats()
   ElMessage.success('数据已刷新')
 }
@@ -161,7 +191,7 @@ function handleView(row: any) { detailData.value = row; detailVisible.value = tr
 
 function handleAdd() {
   isEdit.value = false; editId.value = null; dialogTitle.value = '添加档案'
-  Object.assign(formData, { name: '', gender: '', idCard: '', phone: '', age: undefined, ethnicity: '', address: '', residenceType: '', remark: '' })
+  Object.assign(formData, { name: '', gender: '', idCard: '', phone: '', age: undefined, ethnicity: '', address: '', residenceType: '常住', remark: '' })
   formRef.value?.resetFields(); dialogVisible.value = true
 }
 
@@ -173,7 +203,12 @@ function handleEdit(row: any) {
 
 function handleDelete(row: any) {
   ElMessageBox.confirm(`确定要删除 "${row.name}" 的档案吗？`, '删除确认', { confirmButtonText: '确定删除', cancelButtonText: '取消', type: 'warning' })
-    .then(async () => { await elderStore.removeElder(row.id); ElMessage.success('删除成功') })
+    .then(async () => {
+      await elderStore.removeElder(row.id)
+      ElMessage.success('删除成功')
+      // 删除后重拉列表，否则页面上还留着这条已删除的档案
+      await loadWithFilter()
+    })
     .catch(() => {})
 }
 
@@ -190,14 +225,16 @@ async function submitForm() {
       ElMessage.success('添加成功')
     }
     dialogVisible.value = false
+    // 新增/编辑后重拉列表（保留当前筛选条件），避免要手动点「刷新」才看到变化
+    await loadWithFilter()
   } catch { ElMessage.error('操作失败') }
   finally { submitting.value = false }
 }
 
-function resetFilter() { filterForm.name = ''; filterForm.gender = ''; filterForm.residenceType = ''; elderStore.fetchElderList() }
+function resetFilter() { filterForm.name = ''; filterForm.gender = ''; filterForm.residenceType = ''; loadWithFilter() }
 
 onMounted(async () => {
-  await Promise.all([elderStore.fetchElderList({ page: 1, size: 200 }), deviceStore.fetchStats()])
+  await Promise.all([loadWithFilter(), deviceStore.fetchStats()])
 })
 </script>
 

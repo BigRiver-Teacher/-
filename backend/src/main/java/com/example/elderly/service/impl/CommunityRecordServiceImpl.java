@@ -11,10 +11,12 @@ import com.example.elderly.dto.community.CommunitySaveDTO;
 import com.example.elderly.entity.CommunityRecord;
 import com.example.elderly.mapper.CommunityRecordMapper;
 import com.example.elderly.service.CommunityRecordService;
+import com.example.elderly.util.DateParseUtil;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
@@ -27,13 +29,30 @@ public class CommunityRecordServiceImpl extends ServiceImpl<CommunityRecordMappe
         Page<CommunityRecord> page = new Page<>(dto.getPage(), dto.getSize());
         LambdaQueryWrapper<CommunityRecord> wrapper = new LambdaQueryWrapper<>();
         if(StringUtils.hasText(dto.getElderName())){
-           wrapper.like(CommunityRecord::getElderName,dto.getElderName());
+           wrapper.like(CommunityRecord::getElderName,dto.getElderName().trim());
         }
+        if(StringUtils.hasText(dto.getHandler())){
+           wrapper.like(CommunityRecord::getHandler,dto.getHandler().trim());
+        }
+        // 处理结果在库里是自由文本（如「已上门探访，…」），只能模糊匹配
+        if(StringUtils.hasText(dto.getResult())){
+           wrapper.like(CommunityRecord::getResult,dto.getResult().trim());
+        }
+        // 审核状态/告警类型是编码，必须精确匹配：库里是 PENDING_REVIEW / APPROVED / REJECTED
         if(StringUtils.hasText(dto.getReviewStatus())){
-            wrapper.like(CommunityRecord::getReviewStatus,dto.getReviewStatus());
+            wrapper.eq(CommunityRecord::getReviewStatus,dto.getReviewStatus().trim().toUpperCase());
         }
         if(StringUtils.hasText(dto.getAlertType())){
-            wrapper.like(CommunityRecord::getAlertType,dto.getAlertType());
+            wrapper.eq(CommunityRecord::getAlertType,dto.getAlertType().trim().toUpperCase());
+        }
+        // 时间区间：页面原来只在前端过滤已加载数据
+        LocalDate startDate = DateParseUtil.parseDate(dto.getStartDate());
+        LocalDate endDate = DateParseUtil.parseDate(dto.getEndDate());
+        if (startDate != null) {
+            wrapper.ge(CommunityRecord::getTime, startDate.atStartOfDay());
+        }
+        if (endDate != null) {
+            wrapper.lt(CommunityRecord::getTime, endDate.plusDays(1).atStartOfDay());
         }
         wrapper.orderByDesc(CommunityRecord::getFullTime);
         return baseMapper.selectPage(page,wrapper);

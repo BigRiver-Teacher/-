@@ -75,6 +75,7 @@ scripts/shots/
 
 # ===== 本地备份 / 临时文件 =====
 .backup-*/
+_dbbackup/
 *.bak
 *.orig
 

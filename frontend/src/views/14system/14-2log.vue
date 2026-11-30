@@ -160,9 +160,9 @@
         <el-table-column prop="user" label="操作用户" width="100" align="center" />
         <el-table-column prop="type" label="操作类型" width="100" align="center">
           <template #default="{ row }">
-            <el-tag :type="getTypeColor(row.type)" size="small">
-              {{ row.type }}
-            </el-tag>
+                <el-tag :type="getTypeColor(row.type)" size="small">
+                  {{ getTypeText(row.type) }}
+                </el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="module" label="操作模块" width="120" align="center" />
@@ -281,7 +281,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Document,
@@ -315,30 +315,36 @@ const stats = reactive({
 const logList = ref<OperationLogVO[]>([])
 
 // ===== 选项数据 =====
+// 取值对齐库内编码（INSERT/UPDATE/DELETE/GENERATE…），原来填中文导致筛选永远 0 条
 const typeOptions = [
   { label: '全部', value: '' },
-  { label: '登录', value: '登录' },
-  { label: '登出', value: '登出' },
-  { label: '新增', value: '新增' },
-  { label: '编辑', value: '编辑' },
-  { label: '删除', value: '删除' },
-  { label: '审核', value: '审核' },
-  { label: '处理', value: '处理' },
-  { label: '导出', value: '导出' },
+  { label: '新增', value: 'INSERT' },
+  { label: '编辑', value: 'UPDATE' },
+  { label: '删除', value: 'DELETE' },
+  { label: '登录', value: 'LOGIN' },
+  { label: '登出', value: 'LOGOUT' },
+  { label: '审核', value: 'AUDIT' },
+  { label: '处理', value: 'PROCESS' },
+  { label: '生成', value: 'GENERATE' },
+  { label: '导出', value: 'EXPORT' },
 ]
 
+// 模块名以下拉里列出的为准，库里实际还有老人管理/告警管理/报告管理
 const moduleOptions = [
   { label: '全部', value: '' },
   { label: '系统管理', value: '系统管理' },
   { label: '账号权限', value: '账号权限' },
+  { label: '老人管理', value: '老人管理' },
   { label: '跌倒预警', value: '跌倒预警' },
-  { label: '专家康养咨询', value: '专家康养咨询' },
-  { label: '模型参数设置', value: '模型参数设置' },
-  { label: '设备管理', value: '设备管理' },
+  { label: '告警管理', value: '告警管理' },
   { label: '告警信息中心', value: '告警信息中心' },
+  { label: '专家康养咨询', value: '专家康养咨询' },
+  { label: '设备管理', value: '设备管理' },
   { label: '干预方案管理', value: '干预方案管理' },
   { label: '居家空间档案', value: '居家空间档案' },
   { label: '日常康养日程', value: '日常康养日程' },
+  { label: '报告管理', value: '报告管理' },
+  { label: '模型参数设置', value: '模型参数设置' },
 ]
 
 // ===== 筛选条件 =====
@@ -365,7 +371,16 @@ function formatTime(t: string) {
 
 async function fetchData() {
   try {
-    const res = await getOperationLogList({ page: 1, size: 200 })
+    const params: Record<string, any> = { page: 1, size: 200 }
+    if (filterForm.user) params.operator = filterForm.user
+    if (filterForm.type) params.type = filterForm.type
+    if (filterForm.module) params.module = filterForm.module
+    if (filterForm.status) params.status = filterForm.status
+    if (filterForm.dateRange && filterForm.dateRange.length === 2) {
+      params.startDate = filterForm.dateRange[0]
+      params.endDate = filterForm.dateRange[1]
+    }
+    const res = await getOperationLogList(params)
     const data = res.data.data
     logList.value = (data.list ?? []).map((item: OperationLogVO) => ({
       id: item.id,
@@ -375,7 +390,8 @@ async function fetchData() {
       module: item.module,
       content: item.content,
       ip: item.ip,
-      status: item.status,
+      // 库里是 SUCCESS/FAILED，统一小写，页面统计与筛选才对得上
+      status: String(item.status || '').toLowerCase(),
       error: item.errorMsg ?? '',
     }))
     updateStats()
@@ -383,6 +399,20 @@ async function fetchData() {
     ElMessage.error('获取操作日志失败')
   }
 }
+
+// 筛选条件变化后 300ms 重新向后端要数据
+let filterTimer: ReturnType<typeof setTimeout> | null = null
+watch(
+  filterForm,
+  () => {
+    if (filterTimer) clearTimeout(filterTimer)
+    filterTimer = setTimeout(() => {
+      currentPage.value = 1
+      fetchData()
+    }, 300)
+  },
+  { deep: true },
+)
 
 // ===== 更新统计数据 =====
 function updateStats() {
@@ -395,8 +425,34 @@ function updateStats() {
 }
 
 // ===== 工具函数 =====
+// 库里存的是编码，页面显示中文；两套 key 都保留以兼容历史数据
+const TYPE_LABELS: Record<string, string> = {
+  LOGIN: '登录',
+  LOGOUT: '登出',
+  INSERT: '新增',
+  UPDATE: '编辑',
+  DELETE: '删除',
+  AUDIT: '审核',
+  PROCESS: '处理',
+  GENERATE: '生成',
+  EXPORT: '导出',
+}
+
+function getTypeText(type) {
+  return TYPE_LABELS[type] || type || ''
+}
+
 function getTypeColor(type) {
   const map = {
+    LOGIN: 'success',
+    LOGOUT: 'info',
+    INSERT: 'success',
+    UPDATE: 'warning',
+    DELETE: 'danger',
+    AUDIT: 'primary',
+    PROCESS: 'success',
+    GENERATE: 'info',
+    EXPORT: 'info',
     登录: 'success',
     登出: 'info',
     新增: 'success',
