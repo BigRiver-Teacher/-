@@ -16,7 +16,9 @@
 | MySQL | 8.0 | 业务数据库 |
 | Python | 3.10 或 3.13（推荐 3.13） | 算法服务 |
 
-权重文件不在仓库里（.gitignore 排除了 *.pt / *.pth），需要单独拿到，见第 2 步。
+仓库不含裸权重（.gitignore 排除 *.pt / *.pth），但自带压缩包 algorithm/weights/fall-detection-weights.zip（14 MB）；运行 scripts\setup-local.bat 可一键解压，见第 2 步。
+
+> 新人从零开始建议先看 docs/QUICK_START.md（含软件下载链接与一键脚本）。
 
 ---
 
@@ -31,7 +33,7 @@ cd zhaoxi
 
 ## 2. 放入权重文件（关键，缺了算法只能降级）
 
-拿到交付的 fall-detection-weights.zip（约 14 MB，含 4 个文件），解压到 algorithm/models/ 目录，解压后目录结构应为：
+仓库自带 algorithm/weights/fall-detection-weights.zip（约 14 MB，含 4 个文件）。运行 scripts\setup-local.bat 会自动解压；或手动把该 zip 解压到 algorithm/models/ 目录，解压后目录结构应为：
 
 ```
 algorithm/models/

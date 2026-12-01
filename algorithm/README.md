@@ -73,9 +73,9 @@ v2 八特征（`src/feature_extraction_v2.py`，按 LSTM 输入顺序）：
 
 ---
 
-## 三、权重文件（必需，均不纳入版本库）
+## 三、权重文件（以压缩包形式随仓库分发）
 
-仓库不包含任何 `.pt` / `.pth`，clone 后需按下表放置，否则 `/health` 返回 `loaded=false`。
+仓库不含裸 `.pt` / `.pth`（gitignore 排除），但提供压缩包 `algorithm/weights/fall-detection-weights.zip`（约 14 MB）。clone 后运行 `scripts\setup-local.bat` 会自动解压到下表位置；不解压则 `/health` 返回 `loaded=false`。
 
 | 文件 | 放置路径（相对 `algorithm/`） | 必需性 | 说明 |
 | --- | --- | --- | --- |
@@ -84,15 +84,14 @@ v2 八特征（`src/feature_extraction_v2.py`，按 LSTM 输入顺序）：
 | `best.pth`（v1） | `models/models/checkpoints/best.pth` | 可选 | 5 特征 3 分类，约 792 KB，用于回退对照 |
 | `yolo11n-pose.pt`（v1） | `models/yolo11n-pose.pt` | 可选 | 官方基础姿态权重，作为回退 |
 
-获取方式（权重不随 git 分发，需单独交付）：
+获取方式：
 
-1. 项目交付包中的权重压缩包 `fall-detection-weights.zip`（含上表 4 个文件，解压到 `algorithm/models/`）；
-2. 项目交付包中的模型工程根目录（已放好权重的 `algorithm/models/`）；
-3. 数据与证据包 `fall-detection-data/weights/`（如有随包提供）。
+1. **仓库自带**：`algorithm/weights/fall-detection-weights.zip`（含上表 4 个文件），由 `scripts\setup-local.bat` 自动解压到 `algorithm/models/`；
+2. 手动解压：把该 zip 的内容解压到 `algorithm/` 目录即可（包内已含 `models/...` 相对路径）。
 
 > `algorithm/model-v2-resources/weights/` 并非权重存放位置，该目录在仓库中不存在。
 
-完整 clone 后的环境搭建与启动步骤见仓库根目录 `docs/LOCAL_SETUP.md`。
+新人从零开始请先看 `docs/QUICK_START.md`（软件下载 + 一键脚本）；完整技术细节见 `docs/LOCAL_SETUP.md`。
 
 放置后自检：
 
