@@ -14,6 +14,7 @@ import com.example.elderly.vo.PageVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 
@@ -28,7 +29,8 @@ public class InterventionRecordServiceImpl extends ServiceImpl<InterventionRecor
         record.setInterventionId(dto.getInterventionId());
         record.setElderName(dto.getElderName());
         record.setExecutor(dto.getExecutor());
-        record.setStatus(dto.getStatus());
+        // 执行状态以 init.sql 注释的 NORMAL/PARTIAL/SKIPPED/ABNORMAL 为准，统一大写
+        record.setStatus(StringUtils.hasText(dto.getStatus()) ? dto.getStatus().trim().toUpperCase() : null);
         record.setRating(dto.getRating());
         record.setNote(dto.getNote());
         record.setAttachments(dto.getAttachments());

@@ -115,13 +115,13 @@ VALUES
 -- =====================================================
 INSERT INTO `intervention` (`code`, `name`, `type`, `priority`, `status`, `leader`, `target_group`, `total_weeks`, `current_week`, `frequency`, `start_date`, `end_date`, `associated_elders`, `goals`, `measures`, `notes`, `rating`, `avg_exec_rating`, `progress`, `executed_count`, `total_count`, `abnormal_count`, `create_time`)
 VALUES
-('INT-2024-001', '张建国跌倒预防方案', 'FALL_PREVENTION', 'URGENT', 'ONGOING', '周丽华', '高龄+跌倒史', 8, 3, 'DAILY', DATE_SUB(NOW(), INTERVAL 21 DAY), DATE_ADD(DATE_SUB(NOW(), INTERVAL 21 DAY), INTERVAL 56 DAY),
+('INT-2024-001', '张建国跌倒预防方案', 'FALL_PREVENTION', 'urgent', 'ongoing', '周丽华', '高龄+跌倒史', 8, 3, 'DAILY', DATE_SUB(NOW(), INTERVAL 21 DAY), DATE_ADD(DATE_SUB(NOW(), INTERVAL 21 DAY), INTERVAL 56 DAY),
  '["1"]', '["降低跌倒风险至50%以下","提升下肢肌力","改善居家环境安全"]', '["每日下肢力量训练30分钟","安装卫生间扶手和防滑地垫","每周平衡能力评估","定期检查辅助器具"]',
  '老人配合度较好，训练需循序渐进，切勿操之过急', 4, 4.2, 38, 18, 48, 2, DATE_SUB(NOW(), INTERVAL 21 DAY)),
-('INT-2024-002', '李秀英认知干预方案', 'COGNITIVE_TRAINING', 'IMPORTANT', 'ONGOING', '吴晓芳', '轻度认知障碍', 12, 5, 'THREE_TIMES_WEEKLY', DATE_SUB(NOW(), INTERVAL 35 DAY), DATE_ADD(DATE_SUB(NOW(), INTERVAL 35 DAY), INTERVAL 84 DAY),
+('INT-2024-002', '李秀英认知干预方案', 'COGNITIVE_TRAINING', 'important', 'ongoing', '吴晓芳', '轻度认知障碍', 12, 5, 'THREE_TIMES_WEEKLY', DATE_SUB(NOW(), INTERVAL 35 DAY), DATE_ADD(DATE_SUB(NOW(), INTERVAL 35 DAY), INTERVAL 84 DAY),
  '["2"]', '["延缓认知功能下降","提高日常生活自理能力","降低走失风险"]', '["每周三次认知训练（记忆、计算、语言）","佩戴GPS定位手环","建立每日活动规律表","家属每周至少探访2次"]',
  '需持续关注老人情绪变化，训练时保持耐心鼓励', 4, 3.8, 42, 15, 36, 1, DATE_SUB(NOW(), INTERVAL 35 DAY)),
-('INT-2024-003', '王德发高血压管理方案', 'CHRONIC_DISEASE', 'normal', 'ONGOING', '郑国栋', '高血压患者', 4, 2, 'DAILY', DATE_SUB(NOW(), INTERVAL 14 DAY), DATE_ADD(DATE_SUB(NOW(), INTERVAL 14 DAY), INTERVAL 28 DAY),
+('INT-2024-003', '王德发高血压管理方案', 'CHRONIC_DISEASE', 'normal', 'ongoing', '郑国栋', '高血压患者', 4, 2, 'DAILY', DATE_SUB(NOW(), INTERVAL 14 DAY), DATE_ADD(DATE_SUB(NOW(), INTERVAL 14 DAY), INTERVAL 28 DAY),
  '["3"]', '["将血压控制在140/90以下","建立规律服药习惯","改善饮食结构"]', '["每日早晚测量血压并记录","按时按量服药","低盐低脂饮食（每日盐<5g）","每周至少3次有氧散步30分钟"]',
  '老人饮食偏好偏咸，需要持续提醒和引导', NULL, NULL, 50, 14, 28, 0, DATE_SUB(NOW(), INTERVAL 14 DAY));
 

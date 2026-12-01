@@ -94,7 +94,8 @@ export interface InterventionCreateDTO {
 export function getInterventionList(params: {
   page?: number
   size?: number
-  name?: string
+  /** 方案名称/编号模糊搜索，后端字段名是 keyword */
+  keyword?: string
   type?: string
   status?: string
   priority?: string
