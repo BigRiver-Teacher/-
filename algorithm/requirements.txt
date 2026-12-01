@@ -1,18 +1,18 @@
 # 朝夕护行 · 跌倒检测服务 Python 依赖
-# 版本锁定为 2026-11-16 实测通过的环境（Windows 11 / Python 3.13.12 / CPU 推理）
-# PyTorch 建议按 CPU / CUDA 单独安装，见 README「二、环境准备」
-fastapi==0.163.1
+# 兼容区间：已在 Windows 11 / Python 3.13.12（torch 2.15）与 Python 3.10.20（torch 2.12，CPU）两套环境实测。
+# PyTorch / torchvision 与 CUDA 版本强相关，建议按 README「四、环境准备」单独安装，此处仅约束最低可运行版本。
+fastapi>=0.162.5,<0.164
 uvicorn[standard]==0.54.0
-python-multipart==0.0.34
+python-multipart>=0.0.32,<0.1
 python-dotenv==1.2.4
 opencv-python==5.0.0.93
-numpy==2.5.3
-ultralytics==8.4.215
-torch==2.15.0
-torchvision==0.29.2
-tqdm==4.70.1
+numpy>=2.2.5,<2.6
+ultralytics>=8.4.102,<8.5
+torch>=2.12.0,<2.16
+torchvision>=0.27.0,<0.30
+tqdm>=4.70.0,<4.71
 # BoT-SORT 跟踪器必需（缺失时 ultralytics 会在推理期尝试联网自动安装）
-lap==0.5.14
+lap>=0.5.13,<0.6
 # 标注视频转 H.264 用（浏览器不认 OpenCV 默认的 mp4v）；
 # 提供内置 ffmpeg 二进制，避免依赖系统 PATH 里的 ffmpeg
 imageio-ffmpeg==0.8.1

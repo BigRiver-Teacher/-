@@ -156,7 +156,9 @@ def run_eval(pipeline, samples: list[dict], out_dir: Path) -> list[dict]:
             falls, error = 0, str(exc)
             print(f" 失败: {error}", end="")
         elapsed = time.time() - started
-        label_pred = "fall" if falls > 0 else "normal"
+        # 处理失败的视频不能当作 normal 预测，否则会污染准确率与误报率；
+        # 明细仍写入 predictions.csv（error 列），但不参与混淆矩阵统计。
+        label_pred = "" if error else ("fall" if falls > 0 else "normal")
         rows.append(
             {
                 "file": path.name,
@@ -168,16 +170,18 @@ def run_eval(pipeline, samples: list[dict], out_dir: Path) -> list[dict]:
                 "error": error,
             }
         )
-        flag = "✓" if label_pred == item["label"] else "✗"
-        print(f" {flag} 真实={item['label']} 预测={label_pred} ({elapsed:.1f}s)")
+        flag = "!" if error else ("✓" if label_pred == item["label"] else "✗")
+        print(f" {flag} 真实={item['label']} 预测={label_pred or '失败'} ({elapsed:.1f}s)")
     return rows
 
 
 def summarize(rows: list[dict]) -> tuple[dict, np.ndarray]:
-    """计算二分类指标与混淆矩阵。"""
+    """计算二分类指标与混淆矩阵（处理失败的视频不计入指标）。"""
     labels = ["fall", "normal"]
     cm = np.zeros((2, 2), dtype=int)
-    for row in rows:
+    valid_rows = [row for row in rows if not row.get("error")]
+    failed_count = len(rows) - len(valid_rows)
+    for row in valid_rows:
         i = labels.index(row["label_true"])
         j = labels.index(row["label_pred"])
         cm[i, j] += 1
@@ -201,6 +205,7 @@ def summarize(rows: list[dict]) -> tuple[dict, np.ndarray]:
         "recall": round(recall, 4),
         "f1": round(f1, 4),
         "false_alarm_rate": round(false_alarm, 4),
+        "skipped_failed": failed_count,
         "confusion_matrix": {"labels": labels, "matrix": cm.tolist()},
     }
     return metrics, cm
@@ -256,21 +261,24 @@ def plot_confusion(cm: np.ndarray, metrics: dict, out_path: Path) -> None:
 
 
 def write_per_scene(rows: list[dict], out_path: Path) -> None:
-    """按场景统计准确率，便于发现“哪些场景不行”。"""
+    """按场景统计准确率，便于发现“哪些场景不行”（失败样本单列，不计入准确率）。"""
     scenes: dict[str, list[dict]] = {}
     for row in rows:
         scenes.setdefault(row["scene"], []).append(row)
     with out_path.open("w", newline="", encoding="utf-8-sig") as fh:
         writer = csv.writer(fh)
-        writer.writerow(["场景", "样本数", "判对数", "准确率", "漏报数", "误报数"])
+        writer.writerow(["场景", "有效样本数", "判对数", "准确率", "漏报数", "误报数", "失败数"])
         for scene, items in sorted(scenes.items()):
-            correct = sum(1 for r in items if r["label_true"] == r["label_pred"])
-            missed = sum(1 for r in items if r["label_true"] == "fall" and r["label_pred"] == "normal")
+            valid = [r for r in items if not r.get("error")]
+            failed = len(items) - len(valid)
+            correct = sum(1 for r in valid if r["label_true"] == r["label_pred"])
+            missed = sum(1 for r in valid if r["label_true"] == "fall" and r["label_pred"] == "normal")
             false_alarm = sum(
-                1 for r in items if r["label_true"] == "normal" and r["label_pred"] == "fall"
+                1 for r in valid if r["label_true"] == "normal" and r["label_pred"] == "fall"
             )
+            accuracy = f"{correct / len(valid):.1%}" if valid else "-"
             writer.writerow(
-                [scene, len(items), correct, f"{correct / len(items):.1%}", missed, false_alarm]
+                [scene, len(valid), correct, accuracy, missed, false_alarm, failed]
             )
 
 
@@ -338,6 +346,8 @@ def main() -> None:
     print(f"精确率   : {metrics['precision']:.1%}")
     print(f"F1       : {metrics['f1']:.3f}")
     print(f"误报率   : {metrics['false_alarm_rate']:.1%}  （正常视频被误报）")
+    if metrics["skipped_failed"]:
+        print(f"跳过失败样本: {metrics['skipped_failed']} 个（见 predictions.csv 的 error 列）")
     print(f"输出目录 : {out_dir}")
 
     if args.montage:

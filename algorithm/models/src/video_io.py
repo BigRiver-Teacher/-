@@ -12,13 +12,18 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-SUPPORTED_EXTENSIONS = {".mp4", ".avi", ".mov", ".mkv"}
+# 与 fall_detection_routes.ALLOWED_EXTENSIONS 保持一致；
+# 否则接口接受 .webm/.flv 后会在 VideoReader 里以“不支持格式”失败。
+SUPPORTED_EXTENSIONS = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".flv", ".m4v"}
 
 CODEC_MAP = {
     ".mp4": "mp4v",
     ".avi": "XVID",
     ".mov": "mp4v",
     ".mkv": "mp4v",
+    ".webm": "VP80",
+    ".flv": "FLV1",
+    ".m4v": "mp4v",
 }
 
 

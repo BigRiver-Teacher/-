@@ -44,7 +44,7 @@ v2 八特征（`src/feature_extraction_v2.py`，按 LSTM 输入顺序）：
     ├── main.py                          # FastAPI 入口（启动时预加载模型）
     ├── fall_detection_service.py        # 服务类：单例、模型加载/回退、同步/异步检测
     ├── fall_detection_routes.py         # API 路由
-    ├── requirements.txt                 # 依赖（版本已锁定，含 lap）
+    ├── requirements.txt                 # 依赖（兼容区间，覆盖两套实测环境，含 lap）
     ├── .env.example                     # 环境变量模板（复制为 .env）
     ├── models/                          # 完整推理工程（服务通过 sys.path 导入 src.pipeline）
     │   ├── detect_falls.py              # 命令行入口（单视频 → 标注视频 + 事件 JSON）
@@ -99,15 +99,17 @@ v2 八特征（`src/feature_extraction_v2.py`，按 LSTM 输入顺序）：
 
 ## 四、环境准备
 
-实测环境：Windows 11 / Python 3.13.12 / CPU 推理；依赖版本见 `requirements.txt`（已锁定）。
+已实测两套环境：Windows 11 / Python 3.13.12（torch 2.15）与 Python 3.10.20（torch 2.12，CPU 推理）。
+`requirements.txt` 使用兼容区间覆盖两者；PyTorch 请按本机 Python 与 CPU/CUDA 情况选择版本。
 
     python -m venv .venv
     .venv\Scripts\activate            # Windows
     # source .venv/bin/activate       # Linux / macOS
 
-    # 1) 先按本机情况安装 PyTorch（CPU 或对应 CUDA 版本）
-    pip install torch==2.15.0 torchvision==0.29.2
-    # GPU 示例：pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cu121
+    # 1) 先按本机情况安装 PyTorch（CPU 或对应 CUDA 版本，需落在 torch>=2.12,<2.16）
+    pip install torch==2.12.0 torchvision==0.27.0
+    # 另一套已验证组合：pip install torch==2.15.0 torchvision==0.29.2
+    # GPU 示例：pip install torch==2.12.0 torchvision==0.27.0 --index-url https://download.pytorch.org/whl/cu121
 
     # 2) 再安装其余依赖（含 BoT-SORT 必需的 lap）
     cd algorithm
@@ -136,6 +138,8 @@ v2 八特征（`src/feature_extraction_v2.py`，按 LSTM 输入顺序）：
 | `FALL_MAX_WORKERS` | `1` | 异步任务线程数（计算密集型，串行） |
 | `FALL_UPLOAD_DIR` | `uploads` | 上传视频临时目录 |
 | `FALL_OUTPUT_DIR` | `outputs` | 标注视频输出目录 |
+| `FALL_OUTPUT_RETENTION_DAYS` | `3` | 标注视频保留天数，超过自动清理（`<=0` 关闭清理） |
+| `FALL_TASK_TTL_SECONDS` | `3600` | 已结束异步任务保留秒数，超时从任务表清理（`<=0` 不清理） |
 | `FALL_API_KEY` | 空 | 接口鉴权 Key。**留空不启用鉴权**；设置后除 `/health`、`/docs`、`/redoc`、`/openapi.json` 外均需 `X-API-Key` 头，缺失或错误返回 401 |
 | `FALL_MAX_UPLOAD_MB` | `500` | 上传视频大小上限（MB），超限返回 413 |
 | `FALL_HOST` / `FALL_PORT` | `0.0.0.0` / `8001` | 监听地址与端口 |
@@ -153,7 +157,9 @@ v2 八特征（`src/feature_extraction_v2.py`，按 LSTM 输入顺序）：
     # 等价：uvicorn main:app --host 0.0.0.0 --port 8001
 
 启动日志出现 `模型预加载成功 ... loaded: True` 即为完整模式；若模型缺失，服务仍可启动，
-`/health` 返回 `loaded=false` 并在 `yolo_requested` / `lstm_checkpoint` 中给出缺失路径（降级模式）。
+`/health` 返回 `loaded=false` 并在 `yolo_requested` / `lstm_checkpoint` 中给出相对 `FALL_MODEL_DIR`
+的缺失路径（降级模式）。`/health` 匿名可访问，不回显服务器绝对路径；完整绝对路径见带鉴权的
+`/models/status`。
 
 ---
 
@@ -263,9 +269,10 @@ Swagger UI：http://localhost:8001/docs
 ## 十一、常见问题
 
 - **`/health` 返回 `loaded=false`**：按第三节核对四个权重文件是否就位，注意 `FALL_LSTM_CHECKPOINT`
-  是相对 `FALL_MODEL_DIR` 的路径（因此正确写法是 `models/checkpoints/...`）。
+  是相对 `FALL_MODEL_DIR` 的路径（因此正确写法是 `models/checkpoints/...`）；`/health` 只显示相对路径，
+  需要完整路径请查 `/models/status`。
 - **`FallModelNotFoundError`**：错误信息里会给出期望的绝对路径，按路径补齐即可。
-- **`No module named lap`**：执行 `pip install lap==0.5.14`。
+- **`No module named lap`**：执行 `pip install "lap>=0.5.13,<0.6"`。
 - **`No module named uvicorn` / 依赖找不到**：确认已激活虚拟环境，且 `pip install -r requirements.txt`
   是在该环境中执行。
 - **标注视频打不开**：输出为 H.264（`avc1`），可用 PotPlayer / VLC / Chrome 直接播放。

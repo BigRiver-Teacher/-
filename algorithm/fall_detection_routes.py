@@ -13,6 +13,7 @@ from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from starlette.concurrency import run_in_threadpool
 
 from fall_detection_service import FallModelNotFoundError, get_service
 
@@ -60,21 +61,35 @@ def _validate_infer_params(
     return confidence, cooldown
 
 
-async def _validate_upload(file: UploadFile) -> bytes:
-    """阶段3：校验扩展名 + 文件头 + 大小，返回已读取的前 32 字节用于写入。"""
+async def _validate_upload(file: UploadFile, dest: Path) -> None:
+    """校验扩展名 + 文件头 + 大小，并流式写入 dest。
+
+    不再把整个文件读入内存（原先 500MB 上限下会同时占两份内存），
+    而是按 1MB 分块落盘，超限或失败时删除已写入的部分文件。
+    """
     _validate_extension(file.filename or "")
     header = await file.read(32)
     if not any(header.startswith(magic) or magic in header[:32] for magic in _VIDEO_MAGIC):
         raise HTTPException(status_code=400, detail="文件内容不是可识别的视频格式")
 
-    # 读取完整内容以校验大小（同时避免重复读流）
-    rest = await file.read()
-    data = header + rest
-    if len(data) > _max_upload_bytes():
-        raise HTTPException(status_code=413, detail="上传文件超过大小限制")
-    if len(data) == 0:
-        raise HTTPException(status_code=400, detail="上传文件为空")
-    return data
+    max_bytes = _max_upload_bytes()
+    written = 0
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with dest.open("wb") as fh:
+            fh.write(header)
+            written += len(header)
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                written += len(chunk)
+                if written > max_bytes:
+                    raise HTTPException(status_code=413, detail="上传文件超过大小限制")
+                fh.write(chunk)
+    except Exception:
+        dest.unlink(missing_ok=True)
+        raise
 
 
 def _ok(data: Any = None, message: str = "操作成功") -> Dict[str, Any]:
@@ -111,9 +126,9 @@ def _validate_extension(filename: str) -> None:
 
 @router.get("/health", summary="健康检查")
 async def health() -> Dict[str, Any]:
-    """返回服务与模型加载状态，用于探活。"""
+    """返回服务与模型加载状态，用于探活（匿名接口，不暴露服务器绝对路径）。"""
     service = get_service()
-    return _ok(service.model_status())
+    return _ok(service.model_status(public=True))
 
 
 @router.post("/detect", summary="同步检测视频摔倒")
@@ -129,7 +144,6 @@ async def detect_sync(
     - 视频在服务端保存到临时目录后交给模型检测；
     - with_output=True 时额外返回标注视频（通过 /api/fall-detection/output/{file} 下载）。
     """
-    data = await _validate_upload(file)
     conf, cooldown = _validate_infer_params(confidence, cooldown)
     _ensure_model()
 
@@ -138,8 +152,8 @@ async def detect_sync(
     input_path = service.upload_dir / (run_id + Path(file.filename or "video.mp4").suffix)
 
     try:
-        # 保存已校验的上传内容
-        input_path.write_bytes(data)
+        # 校验并流式落盘，不在内存里保存整段视频
+        await _validate_upload(file, input_path)
     finally:
         await file.close()
 
@@ -148,7 +162,10 @@ async def detect_sync(
         output_path = service.output_dir / (run_id + "_annotated.mp4")
 
     try:
-        result = service.process_video_sync(
+        # 推理是 CPU/GPU 密集型阻塞操作，必须放到线程池执行，
+        # 否则 async 接口会占住事件循环，导致 /health 与任务轮询全部卡住。
+        result = await run_in_threadpool(
+            service.process_video_sync,
             input_path, output_path,
             confidence_threshold=conf, cooldown_frames=cooldown,
         )
@@ -175,7 +192,6 @@ async def detect_async(
     with_output: bool = Form(False, description="是否生成标注视频"),
 ) -> Dict[str, Any]:
     """异步接口：提交任务后立即返回 task_id，结果通过任务查询接口获取。"""
-    data = await _validate_upload(file)
     conf, cooldown = _validate_infer_params(confidence, cooldown)
     _ensure_model()
 
@@ -184,7 +200,7 @@ async def detect_async(
     input_path = service.upload_dir / (run_id + Path(file.filename or "video.mp4").suffix)
 
     try:
-        input_path.write_bytes(data)
+        await _validate_upload(file, input_path)
     finally:
         await file.close()
 
@@ -210,8 +226,12 @@ async def get_task(task_id: str) -> Dict[str, Any]:
     if task is None:
         raise HTTPException(status_code=404, detail="任务不存在")
     data = dict(task)
-    if task.get("output") and Path(task["output"]).exists():
-        data["output_url"] = "/api/fall-detection/output/" + Path(task["output"]).name
+    # 任务表只保存输出文件名，避免把服务器绝对路径回传给客户端
+    output_name = task.get("output")
+    if output_name:
+        output_file = service.output_dir / Path(output_name).name
+        if output_file.exists():
+            data["output_url"] = "/api/fall-detection/output/" + output_file.name
     return _ok(data)
 
 
@@ -254,7 +274,7 @@ async def detect_by_path(
     if with_output:
         output_path = service.output_dir / (path.stem + "_annotated" + path.suffix)
     try:
-        result = service.process_video_sync(path, output_path)
+        result = await run_in_threadpool(service.process_video_sync, path, output_path)
     except Exception as exc:  # noqa: BLE001
         logger.exception("按路径检测失败")
         raise HTTPException(status_code=500, detail="视频检测失败，请检查文件是否可正常解码") from exc

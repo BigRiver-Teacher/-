@@ -70,7 +70,7 @@ class FallIncidentManager:
         incident = self._by_person.get(person_id)
         reconnected = False
         if incident is None:
-            incident = self._find_reconnect_candidate(appearance_similarity)
+            incident = self._find_reconnect_candidate(person_id, appearance_similarity)
             if incident is None:
                 lost = [
                     item for item in self.active_incidents() if item.target_status == "target_lost"
@@ -102,14 +102,32 @@ class FallIncidentManager:
             incident.target_status = "target_reconnected"
         return incident
 
-    def refresh_visible_people(self, visible_person_ids: set[int], frame_num: int) -> None:
-        """Mark missing targets without expiring their alarm event or drawing a stale box."""
+    def refresh_visible_people(
+        self,
+        visible_person_ids: set[int],
+        frame_num: int,
+        lost_timeout_frames: int | None = None,
+    ) -> None:
+        """Mark missing targets without expiring their alarm event or drawing a stale box.
+
+        A pending candidate must survive this same-frame refresh: the candidate is
+        a *different* raw track, so a naive visibility check would immediately
+        revert it to target_lost and make the TARGET PENDING hint unreachable.
+        """
         for incident in self.active_incidents():
+            if incident.target_status == "target_pending_confirmation":
+                if (
+                    lost_timeout_frames is not None
+                    and frame_num - incident.last_seen_frame > lost_timeout_frames
+                ):
+                    incident.target_status = "target_lost"
+                continue
             if incident.person_id not in visible_person_ids:
                 incident.target_status = "target_lost"
             else:
                 incident.last_seen_frame = frame_num
-                incident.target_status = "target_observed"
+                if incident.target_status != "target_reconnected":
+                    incident.target_status = "target_observed"
 
     def active_incidents(self) -> list[FallIncident]:
         return list(self.all_incidents)
@@ -119,7 +137,18 @@ class FallIncidentManager:
         self._by_person.clear()
         self.all_incidents.clear()
 
-    def _find_reconnect_candidate(self, appearance_similarity: float | None) -> FallIncident | None:
+    def _find_reconnect_candidate(
+        self, person_id: int, appearance_similarity: float | None
+    ) -> FallIncident | None:
+        # Confirmed candidate: a repeated fall report from the same new person on a
+        # later frame reconnects the pending event without needing a ReID model.
+        for item in self.active_incidents():
+            if (
+                item.target_status == "target_pending_confirmation"
+                and person_id in item.candidate_person_ids
+            ):
+                return item
+        # Optional appearance evidence (reserved for an external ReID embedder).
         if appearance_similarity is None or appearance_similarity < self.reid_match_threshold:
             return None
         lost = [item for item in self.active_incidents() if item.target_status == "target_lost"]

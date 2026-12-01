@@ -5,6 +5,7 @@ import logging
 import signal
 import threading
 import time
+from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
 
@@ -154,14 +155,16 @@ class FallDetectionPipeline:
         unique_people = set()
 
         try:
-            with VideoReader(input_path) as reader:
+            # ExitStack 保证 VideoWriter 在任何异常路径下都会被 __exit__ 释放；
+            # 手动 __enter__/__exit__ 会在推理抛错时留下未关闭的句柄和损坏的 mp4。
+            with VideoReader(input_path) as reader, ExitStack() as stack:
                 meta = reader.metadata
                 writer = None
 
                 if output_path:
                     output_path = Path(output_path)
                     writer = VideoWriter(output_path, meta.width, meta.height, meta.fps)
-                    writer.__enter__()
+                    stack.enter_context(writer)
 
                 logger.info(
                     f"Processing {input_path.name}: "
@@ -285,7 +288,10 @@ class FallDetectionPipeline:
 
                     # Draw alerts based on current per-person state
                     self.fall_state_gate.discard_missing(active_person_ids)
-                    self.incident_manager.refresh_visible_people(active_person_ids, frame_num)
+                    lost_timeout = meta.fps * self.alarm_lost_timeout_seconds
+                    self.incident_manager.refresh_visible_people(
+                        active_person_ids, frame_num, lost_timeout
+                    )
                     incidents_by_person = {
                         incident.person_id: incident
                         for incident in self.incident_manager.active_incidents()
@@ -319,7 +325,6 @@ class FallDetectionPipeline:
                                 )
 
                     # Keep the alert during a short detection loss, but never draw a stale bbox.
-                    lost_timeout = meta.fps * self.alarm_lost_timeout_seconds
                     for incident in self.incident_manager.active_incidents():
                         if (
                             incident.target_status in ("target_lost", "target_pending_confirmation")
@@ -370,9 +375,6 @@ class FallDetectionPipeline:
                     # Periodic cleanup
                     if frame_num % 100 == 0:
                         self.track_manager.cleanup(frame_num)
-
-                if writer:
-                    writer.__exit__(None, None, None)
 
         finally:
             if in_main_thread:

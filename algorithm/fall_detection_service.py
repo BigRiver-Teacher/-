@@ -24,6 +24,9 @@ from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
 
+# 标注视频使用的后缀；保留期清理只针对这些文件，避免误删 outputs 下的事件 JSON / 日志
+_ANNOTATED_VIDEO_SUFFIXES = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".flv", ".m4v"}
+
 
 class FallModelNotFoundError(FileNotFoundError):
     """模型文件不存在时抛出，用于向上层返回明确的错误信息。"""
@@ -104,6 +107,13 @@ class FallDetectionService:
         # 异步任务执行器与状态表
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="fall-detect")
         self._tasks: Dict[str, Dict[str, Any]] = {}
+        self._tasks_lock = threading.Lock()
+        # 已结束任务的保留时间（秒），<=0 表示不清理；默认 1 小时
+        try:
+            self.task_ttl_seconds = int(os.getenv("FALL_TASK_TTL_SECONDS", "3600"))
+        except ValueError:
+            logger.warning("FALL_TASK_TTL_SECONDS 非法，回退为 3600 秒")
+            self.task_ttl_seconds = 3600
 
         # 目录准备
         self.upload_dir.mkdir(parents=True, exist_ok=True)
@@ -119,6 +129,35 @@ class FallDetectionService:
             if cls._instance is None:
                 cls._instance = cls(**kwargs)
         return cls._instance
+
+    # ------------------------------------------------------------------
+    # 异步任务状态表（线程安全 + TTL 清理）
+    # ------------------------------------------------------------------
+    def _set_task_fields(self, task_id: str, **fields: Any) -> None:
+        """线程安全地更新任务字段；任务已被清理时静默跳过。"""
+        with self._tasks_lock:
+            task = self._tasks.get(task_id)
+            if task is not None:
+                task.update(fields)
+
+    def _prune_tasks_locked(self) -> None:
+        """清理已结束且超过 TTL 的任务（调用方须持有 _tasks_lock）。"""
+        if self.task_ttl_seconds <= 0:
+            return
+        cutoff = time.time() - self.task_ttl_seconds
+        expired = [
+            task_id
+            for task_id, task in self._tasks.items()
+            if task.get("finished_ts") is not None and task["finished_ts"] < cutoff
+        ]
+        for task_id in expired:
+            del self._tasks[task_id]
+        if expired:
+            logger.info("已清理 %d 个过期检测任务", len(expired))
+
+    def _prune_tasks(self) -> None:
+        with self._tasks_lock:
+            self._prune_tasks_locked()
 
     # ------------------------------------------------------------------
     # 模型加载
@@ -204,6 +243,7 @@ class FallDetectionService:
         """清理超过保留期的标注视频，返回删除数量。
 
         标注视频只增不删会让 outputs 无限增长，这里按文件的修改时间做保留期清理。
+        仅处理视频后缀文件：事件 JSON、日志等其他产物不在清理范围内。
         单次检测前与模型加载后各触发一次，成本是一次目录扫描。
         """
         days = self.output_retention_days
@@ -212,7 +252,7 @@ class FallDetectionService:
         cutoff = time.time() - days * 86400
         removed = 0
         for path in self.output_dir.iterdir():
-            if not path.is_file():
+            if not path.is_file() or path.suffix.lower() not in _ANNOTATED_VIDEO_SUFFIXES:
                 continue
             try:
                 if path.stat().st_mtime < cutoff:
@@ -229,22 +269,35 @@ class FallDetectionService:
         """模型是否已加载。"""
         return self._pipeline is not None
 
-    def model_status(self) -> Dict[str, Any]:
-        """返回模型加载状态信息（供健康检查使用）。"""
+    def model_status(self, public: bool = False) -> Dict[str, Any]:
+        """返回模型加载状态信息（供健康检查使用）。
+
+        public=True 时权重路径只返回相对 model_dir 的相对路径，避免匿名的 /health
+        暴露服务器绝对路径；带鉴权的 /models/status 与本地日志仍返回完整路径。
+        """
         requested_path = self.model_dir / self.yolo_model
         lstm_path = self.model_dir / self.lstm_checkpoint
         active = self._active_yolo_name or (
             self.YOLO_V2 if (self.model_dir / self.YOLO_V2).exists() else self.YOLO_V1
         )
+
+        def display_path(path: Path) -> str:
+            if not public:
+                return str(path)
+            try:
+                return str(path.resolve().relative_to(self.model_dir))
+            except (ValueError, OSError):
+                return path.name
+
         return {
             "loaded": self.is_loaded,
-            "yolo_requested": str(requested_path),
+            "yolo_requested": display_path(requested_path),
             "yolo_requested_exists": requested_path.exists(),
-            "yolo_model": str(self.model_dir / active),
+            "yolo_model": display_path(self.model_dir / active),
             "yolo_active_name": active,
             "yolo_exists": (self.model_dir / active).exists(),
             "yolo_fallback": active != self.yolo_model,
-            "lstm_checkpoint": str(lstm_path),
+            "lstm_checkpoint": display_path(lstm_path),
             "lstm_exists": lstm_path.exists(),
             "device": getattr(self._pipeline, "device", None) if self._pipeline else self.device,
             "confidence_threshold": self.confidence_threshold,
@@ -320,37 +373,47 @@ class FallDetectionService:
         Returns:
             str: 任务 ID，可用 get_task_status 查询结果。
         """
+        self._prune_tasks()
         task_id = uuid.uuid4().hex
-        self._tasks[task_id] = {
-            "id": task_id,
-            "status": "pending",  # pending / running / done / failed
-            "created_at": datetime.now().isoformat(),
-            "finished_at": None,
-            "input": str(input_path),
-            "output": str(output_path) if output_path else None,
-            "confidence_threshold": confidence_threshold,
-            "cooldown_frames": cooldown_frames,
-            "result": None,
-            "error": None,
-        }
+        with self._tasks_lock:
+            self._tasks[task_id] = {
+                "id": task_id,
+                "status": "pending",  # pending / running / done / failed
+                "created_at": datetime.now().isoformat(),
+                "finished_at": None,
+                "finished_ts": None,  # 仅供 TTL 清理使用，不对外暴露
+                # 不保存输入绝对路径，避免任务查询接口泄露服务器目录结构
+                "output": Path(output_path).name if output_path else None,
+                "confidence_threshold": confidence_threshold,
+                "cooldown_frames": cooldown_frames,
+                "result": None,
+                "error": None,
+            }
 
         def _run() -> None:
             """后台执行检测并更新任务状态。"""
-            self._tasks[task_id]["status"] = "running"
+            self._set_task_fields(task_id, status="running")
             try:
                 result = self.process_video_sync(
                     input_path, output_path, json_path,
                     confidence_threshold=confidence_threshold,
                     cooldown_frames=cooldown_frames,
                 )
-                self._tasks[task_id]["status"] = "done"
-                self._tasks[task_id]["result"] = result
+                self._set_task_fields(task_id, status="done", result=result)
             except Exception as exc:  # noqa: BLE001 需捕获所有异常写入任务状态
                 logger.exception("异步检测任务 %s 失败", task_id)
-                self._tasks[task_id]["status"] = "failed"
-                self._tasks[task_id]["error"] = str(exc)
+                # 原始异常可能包含服务器绝对路径，只写日志，不回传给客户端
+                self._set_task_fields(
+                    task_id,
+                    status="failed",
+                    error="视频检测失败，请检查文件是否可正常解码",
+                )
             finally:
-                self._tasks[task_id]["finished_at"] = datetime.now().isoformat()
+                self._set_task_fields(
+                    task_id,
+                    finished_at=datetime.now().isoformat(),
+                    finished_ts=time.time(),
+                )
                 # 异步路径不会像同步接口那样自动删除上传的临时视频，这里补上
                 try:
                     upload_path = Path(input_path)
@@ -371,7 +434,15 @@ class FallDetectionService:
         Returns:
             dict | None: 任务信息；不存在时返回 None。
         """
-        return self._tasks.get(task_id)
+        self._prune_tasks()
+        with self._tasks_lock:
+            task = self._tasks.get(task_id)
+            if task is None:
+                return None
+            data = dict(task)
+        # 内部 TTL 字段不对外暴露
+        data.pop("finished_ts", None)
+        return data
 
     def shutdown(self) -> None:
         """关闭线程池（应用退出时调用）。"""
