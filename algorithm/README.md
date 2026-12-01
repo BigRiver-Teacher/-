@@ -84,11 +84,15 @@ v2 八特征（`src/feature_extraction_v2.py`，按 LSTM 输入顺序）：
 | `best.pth`（v1） | `models/models/checkpoints/best.pth` | 可选 | 5 特征 3 分类，约 792 KB，用于回退对照 |
 | `yolo11n-pose.pt`（v1） | `models/yolo11n-pose.pt` | 可选 | 官方基础姿态权重，作为回退 |
 
-获取方式（三处内容一致，MD5 `6a6394629424bcb72a7e20596c07bb9d`）：
+获取方式（权重不随 git 分发，需单独交付）：
 
-1. 项目交付包中的模型工程根目录；
-2. `algorithm/model-v2-resources/weights/yolo11n-pose-fallen.pt`（仅姿态权重）；
-3. 数据与证据包 `fall-detection-data/weights/`。
+1. 项目交付包中的权重压缩包 `fall-detection-weights.zip`（含上表 4 个文件，解压到 `algorithm/models/`）；
+2. 项目交付包中的模型工程根目录（已放好权重的 `algorithm/models/`）；
+3. 数据与证据包 `fall-detection-data/weights/`（如有随包提供）。
+
+> `algorithm/model-v2-resources/weights/` 并非权重存放位置，该目录在仓库中不存在。
+
+完整 clone 后的环境搭建与启动步骤见仓库根目录 `docs/LOCAL_SETUP.md`。
 
 放置后自检：
 
