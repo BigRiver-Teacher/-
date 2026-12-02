@@ -272,12 +272,15 @@ VALUES
 
 -- =====================================================
 -- 19. 通知表 (notification) — 3 条
+-- 注意：link 必须是 frontend/src/router/index.ts 里真实存在的路由。
+-- 历史遗留的 /alert/detail/1、/device/detail/2、/health/weekly-report 都没有对应页面，
+-- 管理员点开邮件后会跳到空白页（404 兜底页之外的白屏），已改为实际页面路径。
 -- =====================================================
 INSERT INTO `notification` (`user_id`, `title`, `content`, `type`, `link`, `read`, `create_time`)
 VALUES
-(1, '新告警通知', '张建国老人于A栋走廊发生跌倒告警，请及时处理！', 'ALERT', '/alert/detail/1', 0, DATE_SUB(NOW(), INTERVAL 2 HOUR)),
-(1, '设备离线提醒', '李秀英老人的智能手环已离线超过30分钟，请检查。', 'SYSTEM', '/device/detail/2', 1, DATE_SUB(NOW(), INTERVAL 5 HOUR)),
-(1, '周报提醒', '请于本周五前完成老人健康周报的提交。', 'REMINDER', '/health/weekly-report', 0, NOW());
+(1, '新告警通知', '张建国老人于A栋走廊发生跌倒告警，请及时处理！', 'ALERT', '/home/alert/list', 0, DATE_SUB(NOW(), INTERVAL 2 HOUR)),
+(1, '设备离线提醒', '李秀英老人的智能手环已离线超过30分钟，请检查。', 'SYSTEM', '/home/device', 1, DATE_SUB(NOW(), INTERVAL 5 HOUR)),
+(1, '周报提醒', '请于本周五前完成老人健康周报的提交。', 'REMINDER', '/home/management', 0, NOW());
 
 -- =====================================================
 -- 20. 操作日志表 (operation_log) — 3 条

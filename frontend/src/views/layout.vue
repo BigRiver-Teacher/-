@@ -646,10 +646,22 @@ function markMailRead(id: number) {
 
 function handleMailClick(mail: any) {
   notificationStore.markRead(mail.id)
-  if (mail.link) {
-    router.push(mail.link)
-    mailVisible.value = false
+  mailVisible.value = false
+
+  const link = typeof mail.link === 'string' ? mail.link.trim() : ''
+  if (!link) {
+    return
   }
+  // 通知里的 link 可能是历史遗留路径（如 /health/weekly-report 已无对应页面）。
+  // 先解析路由：命中兜底 404（或完全没有匹配）就留在当前页并提示，
+  // 避免 router.push 跳到空白页，用户以为「点一下系统就挂了」。
+  const target = router.resolve(link)
+  const hitNotFound = target.matched.some((r) => r.name === 'NotFound')
+  if (!target.matched.length || hitNotFound) {
+    ElMessage.warning('该通知关联的页面已不存在，已标记为已读')
+    return
+  }
+  router.push(link)
 }
 
 function fmtTime(t: any) {
