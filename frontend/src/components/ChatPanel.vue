@@ -2,30 +2,48 @@
   <div class="chat-panel">
     <!-- 会话列表 -->
     <div class="chat-sidebar">
-      <div class="chat-sidebar-title">会话</div>
-      <div
-        v-for="conv in conversations"
-        :key="conv.id"
-        class="chat-item"
-        :class="{ active: conv.id === activeId }"
-        @click="openConversation(conv)"
-      >
-        <div class="chat-item-head">
-          <span class="chat-item-name">{{ conv.peerName }}</span>
-          <el-badge v-if="conv.unreadCount" :value="conv.unreadCount" type="danger" />
-        </div>
-        <div class="chat-item-last">{{ conv.lastMessage || '暂无消息' }}</div>
+      <div class="chat-sidebar-title">
+        <span>会话</span>
+        <el-button type="primary" size="small" :icon="Plus" circle title="新建对话" @click="openNewDialog" />
       </div>
-      <el-empty v-if="!conversations.length" description="暂无会话" :image-size="60" />
+      <div class="chat-list">
+        <div
+          v-for="conv in conversations"
+          :key="conv.id"
+          class="chat-item"
+          :class="{ active: conv.id === activeId }"
+          @click="openConversation(conv)"
+        >
+          <div class="chat-item-head">
+            <span class="chat-item-name">
+              {{ conv.peerName }}
+              <el-tag v-if="conv.status === 'CLOSED'" size="small" type="info" effect="plain">已结束</el-tag>
+            </span>
+            <el-badge v-if="conv.unreadCount" :value="conv.unreadCount" type="danger" />
+          </div>
+          <div class="chat-item-sub">{{ conv.elderName }} · {{ typeText }}</div>
+          <div class="chat-item-last">{{ conv.lastMessage || '暂无消息' }}</div>
+        </div>
+        <el-empty v-if="!conversations.length" description="暂无会话" :image-size="60">
+          <el-button type="primary" size="small" @click="openNewDialog">新建对话</el-button>
+        </el-empty>
+      </div>
     </div>
 
     <!-- 消息区 -->
     <div class="chat-main">
       <div v-if="!activeId" class="chat-empty">
-        <el-empty description="选择一个会话开始聊天" />
+        <el-empty description="选择左侧会话开始聊天，或新建一个对话">
+          <el-button type="primary" @click="openNewDialog">新建对话</el-button>
+        </el-empty>
       </div>
       <template v-else>
+        <div class="chat-header">
+          <div class="chat-header-name">{{ activeConv?.peerName }}</div>
+          <div class="chat-header-sub">{{ activeConv?.elderName }}</div>
+        </div>
         <div ref="msgListRef" class="chat-messages">
+          <div v-if="!messages.length" class="chat-no-msg">还没有消息，发送第一条打个招呼吧</div>
           <div
             v-for="msg in messages"
             :key="msg.id"
@@ -84,6 +102,48 @@
       </template>
     </div>
 
+    <!-- 新建对话 -->
+    <el-dialog v-model="newVisible" :title="`新建对话 · ${typeText}`" width="480px" :close-on-click-modal="false">
+      <el-form label-width="88px">
+        <el-form-item label="对话对象">
+          <el-select
+            v-model="selectedPeerKey"
+            :loading="peerLoading"
+            filterable
+            placeholder="请选择对话对象"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="p in peers"
+              :key="peerValue(p)"
+              :label="`${p.peerName} · ${p.elderName}`"
+              :value="peerValue(p)"
+            >
+              <span>{{ p.peerName }} · {{ p.elderName }}</span>
+              <span class="opt-sub">{{ p.subtitle }}</span>
+            </el-option>
+          </el-select>
+          <div v-if="!peerLoading && !peers.length" class="peer-empty">
+            暂无可发起对话的联系人，请确认服务关系（elder_family / elder_expert / elder_caregiver）已配置。
+          </div>
+        </el-form-item>
+        <el-form-item label="首条消息">
+          <el-input
+            v-model="firstMessage"
+            type="textarea"
+            :rows="3"
+            maxlength="200"
+            show-word-limit
+            placeholder="可不填，创建后再发送"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="newVisible = false">取消</el-button>
+        <el-button type="primary" :loading="creating" @click="submitNew">创建并进入</el-button>
+      </template>
+    </el-dialog>
+
     <!-- 图片预览 -->
     <el-dialog v-model="previewVisible" width="600px" append-to-body>
       <img :src="previewUrl" style="width: 100%" />
@@ -93,15 +153,19 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, nextTick } from 'vue'
-import { Picture } from '@element-plus/icons-vue'
+import { Picture, Plus } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import {
   getConversations,
   getMessages,
   sendMessage,
+  createConversation,
+  getChatPeers,
   markConversationRead,
   uploadFile,
   type ConversationVO,
+  type ChatPeer,
   type MessageVO,
   type Attachment,
 } from '@/api/chat'
@@ -110,7 +174,11 @@ const userStore = useUserStore()
 const currentUserId = computed(() => userStore.userInfo?.id ?? 0)
 
 // 可选：按会话类型过滤（CONSULT 专家咨询 / CAREGIVER 联系陪护）
-const props = defineProps<{ type?: string }>()
+const props = withDefaults(defineProps<{ type?: string }>(), { type: 'CONSULT' })
+// 新建会话后通知父页面刷新（如老人端的评价下拉需要同步会话列表）
+const emit = defineEmits<{ (e: 'update:conversation'): void }>()
+const convType = computed(() => props.type || 'CONSULT')
+const typeText = computed(() => (convType.value === 'CAREGIVER' ? '联系陪护' : '专家咨询'))
 
 const conversations = ref<ConversationVO[]>([])
 const messages = ref<MessageVO[]>([])
@@ -120,6 +188,16 @@ const pendingAttachments = ref<Attachment[]>([])
 const msgListRef = ref<HTMLElement | null>(null)
 const previewVisible = ref(false)
 const previewUrl = ref('')
+
+// 新建对话
+const newVisible = ref(false)
+const peers = ref<ChatPeer[]>([])
+const selectedPeerKey = ref('')
+const firstMessage = ref('')
+const peerLoading = ref(false)
+const creating = ref(false)
+
+const activeConv = computed(() => conversations.value.find((c) => c.id === activeId.value) || null)
 
 async function loadConversations() {
   try {
@@ -155,6 +233,7 @@ async function loadMessages(id: number) {
       scrollToBottom()
     }
   } catch (e) {
+    messages.value = []
     console.warn('加载消息失败', e)
   }
 }
@@ -163,6 +242,68 @@ function scrollToBottom() {
   nextTick(() => {
     msgListRef.value?.scrollTo({ top: msgListRef.value.scrollHeight })
   })
+}
+
+// ===== 新建对话 =====
+function peerValue(p: ChatPeer) {
+  return `${p.elderId}-${p.peerUserId}`
+}
+
+async function openNewDialog() {
+  newVisible.value = true
+  selectedPeerKey.value = ''
+  firstMessage.value = ''
+  peerLoading.value = true
+  try {
+    const res = await getChatPeers(convType.value)
+    peers.value = res.data.code === 200 ? res.data.data || [] : []
+  } catch (e) {
+    peers.value = []
+    console.warn('加载联系人失败', e)
+  } finally {
+    peerLoading.value = false
+  }
+}
+
+async function submitNew() {
+  const peer = peers.value.find((p) => peerValue(p) === selectedPeerKey.value)
+  if (!peer) {
+    ElMessage.warning('请选择对话对象')
+    return
+  }
+  creating.value = true
+  try {
+    const res = await createConversation({
+      type: convType.value,
+      elderId: peer.elderId,
+      // 家属端发起：服务方账号；服务方发起：后端按 familyUserId 判定，serviceUserId 忽略
+      serviceUserId: peer.peerRole === 'elder' ? undefined : peer.peerUserId,
+      familyUserId: peer.familyUserId,
+      serviceId: peer.serviceId,
+    })
+    const newId = res.data.data
+    const text = firstMessage.value.trim()
+    if (text) {
+      await sendMessage(newId, { content: text, contentType: 'TEXT' })
+    }
+    newVisible.value = false
+    await loadConversations()
+    const target = conversations.value.find((c) => c.id === newId)
+    if (target) {
+      await openConversation(target)
+    } else {
+      // 类型过滤等原因未出现在当前列表时，直接切换到新会话 ID
+      activeId.value = newId
+      await loadMessages(newId)
+    }
+    ElMessage.success('已创建新对话')
+    emit('update:conversation')
+  } catch (e) {
+    // 错误提示由 axios 拦截器统一给出，这里只记录
+    console.warn('创建会话失败', e)
+  } finally {
+    creating.value = false
+  }
 }
 
 async function onFileChange(file: any) {
@@ -238,10 +379,18 @@ onMounted(loadConversations)
 }
 
 .chat-sidebar-title {
-  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 10px 16px;
   font-weight: 600;
   border-bottom: 1px solid #f0f0f0;
   color: #333;
+}
+
+.chat-list {
+  flex: 1;
+  overflow-y: auto;
 }
 
 .chat-item {
@@ -263,11 +412,21 @@ onMounted(loadConversations)
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 6px;
 }
 
 .chat-item-name {
   font-weight: 500;
   color: #333;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chat-item-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: #409eff;
 }
 
 .chat-item-last {
@@ -293,11 +452,35 @@ onMounted(loadConversations)
   justify-content: center;
 }
 
+.chat-header {
+  padding: 10px 16px;
+  border-bottom: 1px solid #f0f0f0;
+  background: #fff;
+}
+
+.chat-header-name {
+  font-weight: 600;
+  color: #303133;
+}
+
+.chat-header-sub {
+  font-size: 12px;
+  color: #909399;
+  margin-top: 2px;
+}
+
 .chat-messages {
   flex: 1;
   overflow-y: auto;
   padding: 16px;
   background: #f5f7fa;
+}
+
+.chat-no-msg {
+  text-align: center;
+  color: #b1b3b8;
+  font-size: 13px;
+  margin-top: 24px;
 }
 
 .msg-row {
@@ -380,5 +563,18 @@ onMounted(loadConversations)
   flex-wrap: wrap;
   width: 100%;
   order: -1;
+}
+
+.opt-sub {
+  float: right;
+  color: #909399;
+  font-size: 12px;
+}
+
+.peer-empty {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #e6a23c;
+  line-height: 1.5;
 }
 </style>

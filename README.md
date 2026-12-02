@@ -54,6 +54,9 @@ zhaoxi-huxing/
 │   └── .env.example
 ├── docs/                         架构说明、代码修改与使用说明、发布检查清单、技术路线图、流程图
 ├── scripts/                      Windows 一键初始化/启动/自检脚本
+│   ├── start-all.ps1/.bat        一键启动（环境检查 → 后端 → 前端 → 算法，含健康探测）
+│   └── 01~05、99-*.bat           建库、分模块启动、插入视频、自检
+├── start-all.bat                 根目录一键启动入口（双击即用）
 ├── LICENSE
 └── README.md
 ```
@@ -72,6 +75,23 @@ zhaoxi-huxing/
 ## 快速开始
 
 启动顺序：**数据库 → 后端(8080) → 前端(5173) → 算法服务(8001)**。
+
+### 一键启动（推荐）
+
+数据库已初始化过（库里已有 `elderly_care`）时，直接双击项目根目录的 **`start-all.bat`**：
+
+```
+start-all.bat                  # 等价于 powershell -ExecutionPolicy Bypass -File scripts\start-all.ps1
+scripts\start-all.bat -SkipAlgorithm   # 只起后端 + 前端
+scripts\start-all.ps1 -BackendPort 8081 -FrontendPort 5174 -AlgorithmPort 8002
+```
+
+脚本会依次完成：JDK / Node / Python 环境检查 → MySQL 3306 与端口占用检查 → 缺 jar 时自动
+`mvn package` → 起后端并等待 `/doc.html` 可访问 → 起前端（代理指向本次实际后端端口）→ 起算法
+并检查 `/health` 的 `loaded`。任一步失败会打印原因、处理建议，并把已启动进程的 `taskkill` 命令列出来；
+日志统一写入 `logs/`（`backend.log`、`frontend.log`、`algorithm.log` 及对应 `.error.log`）。
+
+> 脚本只检查 3306 是否监听、不负责建库建表。首次拉代码请先做下面的「第 0 步」。
 
 ### 第 0 步：初始化数据库
 
@@ -317,6 +337,10 @@ Windows 下也可双击运行 `scripts\05-insert-video.bat`（参数同上）。
 
 ## 常见问题
 
+- **会话列表为空 / 新建对话报「无权访问该会话」**：种子数据里会话的 `family_user_id`、`service_user_id`
+  曾按自增 ID 硬编码，账号表顺序一变就会把会话挂到别人的账号上。现已改为按手机号子查询，
+  拉取代码后重新执行 `scripts\01-init-db.bat`（或分别导入 `init.sql` + `seed_data.sql`）即可恢复
+  6 组预置对话；若库里数据是自己造的，也可只重跑 `seed_data.sql` 前先清空 `conversation` / `message`。
 - **8080 被占用**：`netstat -ano | findstr 8080` 结束进程，或改 `server.port` 并同步前端代理。
 - **JDK 版本过高**：改用 JDK 17 或 21。
 - **npm install 慢**：切换镜像源，或使用仓库内的 `pnpm-lock.yaml`。

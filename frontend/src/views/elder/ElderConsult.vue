@@ -2,23 +2,15 @@
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import ChatPanel from '@/components/ChatPanel.vue'
-import { getConversations, createConversation } from '@/api/chat'
-import { rateConsult, getElderExperts, getElderProfile } from '@/api/elderPortal'
-import type { ElderExpert } from '@/api/elderPortal'
+import { getConversations } from '@/api/chat'
+import { rateConsult } from '@/api/elderPortal'
+import type { ConversationVO } from '@/api/chat'
 
-const consultConversations = ref<{ id: number; peerName: string }[]>([])
+const consultConversations = ref<ConversationVO[]>([])
 const rateConversationId = ref<number | null>(null)
 const rateValue = ref(0)
 const feedback = ref('')
 const submitting = ref(false)
-
-// ===== 新建咨询 =====
-const experts = ref<ElderExpert[]>([])
-const elderId = ref<number | null>(null)
-const newVisible = ref(false)
-const newExpertId = ref<number | null>(null)
-const creating = ref(false)
-const chatKey = ref(0)
 
 async function loadConversations() {
   try {
@@ -28,54 +20,6 @@ async function loadConversations() {
     }
   } catch (e) {
     console.warn('加载会话失败', e)
-  }
-}
-
-async function loadExperts() {
-  try {
-    const [expRes, profileRes] = await Promise.all([getElderExperts(), getElderProfile()])
-    if (expRes.data.code === 200) {
-      experts.value = expRes.data.data || []
-    }
-    if (profileRes.data.code === 200) {
-      elderId.value = profileRes.data.data?.id ?? null
-    }
-  } catch (e) {
-    console.warn('加载专家列表失败', e)
-  }
-}
-
-function openNew() {
-  newExpertId.value = null
-  newVisible.value = true
-}
-
-async function submitNew() {
-  if (!newExpertId.value) {
-    ElMessage.warning('请选择要咨询的专家')
-    return
-  }
-  if (!elderId.value) {
-    ElMessage.warning('未关联老人档案')
-    return
-  }
-  const expert = experts.value.find((e) => e.id === newExpertId.value)
-  creating.value = true
-  try {
-    await createConversation({
-      type: 'CONSULT',
-      elderId: elderId.value,
-      serviceUserId: expert!.userId,
-      serviceId: expert!.id,
-    })
-    ElMessage.success('咨询会话已创建')
-    newVisible.value = false
-    chatKey.value++ // 强制刷新 ChatPanel
-    loadConversations()
-  } catch (e) {
-    ElMessage.error('创建会话失败')
-  } finally {
-    creating.value = false
   }
 }
 
@@ -106,49 +50,23 @@ async function submitRate() {
   }
 }
 
-onMounted(() => {
-  loadConversations()
-  loadExperts()
-})
+onMounted(loadConversations)
 </script>
 
 <template>
   <div class="elder-consult">
     <div class="rate-bar">
       <span class="rate-label">评价本次咨询</span>
-      <el-select v-model="rateConversationId" placeholder="选择咨询会话" style="width: 180px" clearable>
-        <el-option v-for="c in consultConversations" :key="c.id" :label="`${c.peerName}`" :value="c.id" />
+      <el-select v-model="rateConversationId" placeholder="选择咨询会话" style="width: 200px" clearable>
+        <el-option v-for="c in consultConversations" :key="c.id" :label="`${c.peerName} · ${c.elderName}`" :value="c.id" />
       </el-select>
       <el-rate v-model="rateValue" />
       <el-button type="primary" size="small" :loading="submitting" @click="submitRate">提交评价</el-button>
-      <div class="spacer"></div>
-      <el-button type="primary" @click="openNew">
-        <el-icon><Plus /></el-icon>
-        新建咨询
-      </el-button>
+      <span class="rate-tip">在左侧「会话」栏点击右上角 + 可发起新的咨询</span>
     </div>
     <div class="chat-wrap">
-      <ChatPanel :key="chatKey" type="CONSULT" />
+      <ChatPanel type="CONSULT" @update:conversation="loadConversations" />
     </div>
-
-    <!-- 新建咨询弹窗 -->
-    <el-dialog v-model="newVisible" title="新建在线咨询" width="460px" :close-on-click-modal="false">
-      <el-form label-width="80px">
-        <el-form-item label="咨询专家">
-          <el-select v-model="newExpertId" placeholder="请选择专家" style="width: 100%">
-            <el-option v-for="e in experts" :key="e.id" :label="`${e.name} · ${e.title || '专家'}`" :value="e.id">
-              <span>{{ e.name }}</span>
-              <span class="opt-sub">{{ e.title }} · {{ e.specialty }}</span>
-            </el-option>
-          </el-select>
-        </el-form-item>
-        <div v-if="experts.length === 0" class="no-expert">暂无可咨询专家</div>
-      </el-form>
-      <template #footer>
-        <el-button @click="newVisible = false">取消</el-button>
-        <el-button type="primary" :loading="creating" @click="submitNew">发起咨询</el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
@@ -175,22 +93,14 @@ onMounted(() => {
   color: #303133;
   white-space: nowrap;
 }
-.spacer {
+.rate-tip {
   flex: 1;
+  text-align: right;
+  color: #909399;
+  font-size: 12px;
 }
 .chat-wrap {
   flex: 1;
   min-height: 400px;
-}
-.opt-sub {
-  float: right;
-  color: #909399;
-  font-size: 12px;
-}
-.no-expert {
-  color: #909399;
-  font-size: 13px;
-  text-align: center;
-  padding: 8px 0;
 }
 </style>

@@ -495,24 +495,44 @@ INSERT INTO `elder_family` (`elder_id`, `elder_name`, `family_name`, `relationsh
 -- =====================================================
 -- 32. 多端扩展·聊天会话/消息/附件样例（专家咨询 + 联系陪护）
 -- =====================================================
+-- 注意：family_user_id / service_user_id / sender_id 一律按手机号子查询，
+-- 不要硬编码 user.id —— 账号表自增顺序变化会让会话挂到错误或根本不存在的账号上，
+-- 表现为「登录后会话列表为空、新建对话被判定无权访问」。
 INSERT INTO `conversation` (`id`, `type`, `elder_id`, `elder_name`, `family_user_id`, `family_name`, `service_user_id`, `service_id`, `service_name`, `status`, `last_message`, `last_message_time`, `create_time`) VALUES
-(1, 'CONSULT',   1, '张建国', 13, '张小明', 7,  1, '陈伟明', 'OPEN', '收到，我看一下报告再回复。',             DATE_SUB(NOW(), INTERVAL 2 HOUR), DATE_SUB(NOW(), INTERVAL 3 DAY)),
-(2, 'CONSULT',   2, '李秀英', 14, '李大明', 8,  2, '林美丽', 'OPEN', '建议尽快做MMSE量表评估和头颅MRI检查。', DATE_SUB(NOW(), INTERVAL 1 DAY),  DATE_SUB(NOW(), INTERVAL 2 DAY)),
-(3, 'CAREGIVER', 1, '张建国', 13, '张小明', 9,  1, '周丽华', 'OPEN', '好的，我今天下午会重点照看张叔叔。',     DATE_SUB(NOW(), INTERVAL 1 HOUR), DATE_SUB(NOW(), INTERVAL 1 DAY));
+(1, 'CONSULT',   1, '张建国', (SELECT `id` FROM `user` WHERE `phone` = '13800003001'), '张小明', (SELECT `id` FROM `user` WHERE `phone` = '13800001001'), 1, '陈伟明', 'OPEN', '收到，我看一下报告再回复。',             DATE_SUB(NOW(), INTERVAL 2 HOUR),  DATE_SUB(NOW(), INTERVAL 3 DAY)),
+(2, 'CONSULT',   2, '李秀英', (SELECT `id` FROM `user` WHERE `phone` = '13800003002'), '李大明', (SELECT `id` FROM `user` WHERE `phone` = '13800001002'), 2, '林美丽', 'OPEN', '建议尽快做MMSE量表评估和头颅MRI检查。', DATE_SUB(NOW(), INTERVAL 1 DAY),   DATE_SUB(NOW(), INTERVAL 2 DAY)),
+(3, 'CAREGIVER', 1, '张建国', (SELECT `id` FROM `user` WHERE `phone` = '13800003001'), '张小明', (SELECT `id` FROM `user` WHERE `phone` = '13800002101'), 1, '周丽华', 'OPEN', '好的，我今天下午会重点照看张叔叔。',     DATE_SUB(NOW(), INTERVAL 1 HOUR),  DATE_SUB(NOW(), INTERVAL 1 DAY)),
+(4, 'CAREGIVER', 2, '李秀英', (SELECT `id` FROM `user` WHERE `phone` = '13800003002'), '李大明', (SELECT `id` FROM `user` WHERE `phone` = '13800002102'), 2, '吴晓芳', 'OPEN', '谢谢您，麻烦多留意一下。',               DATE_SUB(NOW(), INTERVAL 3 HOUR),  DATE_SUB(NOW(), INTERVAL 8 HOUR)),
+(5, 'CONSULT',   1, '张建国', (SELECT `id` FROM `user` WHERE `phone` = '13800003001'), '张小明', (SELECT `id` FROM `user` WHERE `phone` = '13800001001'), 1, '陈伟明', 'OPEN', '先别停药，减半服用并监测血压，明天把数据发我。', DATE_SUB(NOW(), INTERVAL 10 MINUTE), DATE_SUB(NOW(), INTERVAL 40 MINUTE)),
+(6, 'CONSULT',   2, '李秀英', (SELECT `id` FROM `user` WHERE `phone` = '13800003002'), '李大明', (SELECT `id` FROM `user` WHERE `phone` = '13800001002'), 2, '林美丽', 'CLOSED', '结果显示轻度认知功能下降，先按方案做认知训练，3 个月后复查。', DATE_SUB(NOW(), INTERVAL 9 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY));
 
 INSERT INTO `message` (`id`, `conversation_id`, `sender_id`, `sender_role`, `sender_name`, `content`, `content_type`, `is_read`, `create_time`) VALUES
-(1, 1, 13, 'elder',     '张小明', '专家您好，张建国老人最近血压波动较大，想咨询一下用药调整。', 'TEXT', 1, DATE_SUB(NOW(), INTERVAL 3 DAY)),
-(2, 1, 7,  'expert',    '陈伟明', '建议先连续3天早晚测量血压记录，若持续偏高需面诊调整。',       'TEXT', 1, DATE_SUB(NOW(), INTERVAL 3 DAY)),
-(3, 1, 13, 'elder',     '张小明', '好的，我把最近的体检报告发您看看。',                            'TEXT', 1, DATE_SUB(NOW(), INTERVAL 3 HOUR)),
-(4, 1, 7,  'expert',    '陈伟明', '收到，我看一下报告再回复。',                                    'TEXT', 0, DATE_SUB(NOW(), INTERVAL 2 HOUR)),
-(5, 2, 14, 'elder',     '李大明', '林医生您好，李秀英老人近期记忆力下降明显，想咨询是否为阿尔茨海默早期。', 'TEXT', 1, DATE_SUB(NOW(), INTERVAL 2 DAY)),
-(6, 2, 8,  'expert',    '林美丽', '建议尽快做MMSE量表评估和头颅MRI检查。',                       'TEXT', 0, DATE_SUB(NOW(), INTERVAL 1 DAY)),
-(7, 3, 13, 'elder',     '张小明', '周护工您好，麻烦今天多关注一下张建国老人午睡后的状态。',            'TEXT', 1, DATE_SUB(NOW(), INTERVAL 1 DAY)),
-(8, 3, 9,  'caregiver', '周丽华', '好的，我今天下午会重点照看张叔叔。',                          'TEXT', 0, DATE_SUB(NOW(), INTERVAL 1 HOUR));
+-- 会话1：张小明 ↔ 陈伟明（张建国·高血压用药）
+(1,  1, (SELECT `id` FROM `user` WHERE `phone` = '13800003001'), 'elder',     '张小明', '专家您好，张建国老人最近血压波动较大，想咨询一下用药调整。', 'TEXT', 1, DATE_SUB(NOW(), INTERVAL 3 DAY)),
+(2,  1, (SELECT `id` FROM `user` WHERE `phone` = '13800001001'), 'expert',    '陈伟明', '建议先连续3天早晚测量血压记录，若持续偏高需面诊调整。',       'TEXT', 1, DATE_SUB(NOW(), INTERVAL 3 DAY)),
+(3,  1, (SELECT `id` FROM `user` WHERE `phone` = '13800003001'), 'elder',     '张小明', '好的，我把最近的体检报告发您看看。',                            'TEXT', 1, DATE_SUB(NOW(), INTERVAL 3 HOUR)),
+(4,  1, (SELECT `id` FROM `user` WHERE `phone` = '13800001001'), 'expert',    '陈伟明', '收到，我看一下报告再回复。',                                    'TEXT', 0, DATE_SUB(NOW(), INTERVAL 2 HOUR)),
+-- 会话2：李大明 ↔ 林美丽（李秀英·记忆力下降）
+(5,  2, (SELECT `id` FROM `user` WHERE `phone` = '13800003002'), 'elder',     '李大明', '林医生您好，李秀英老人近期记忆力下降明显，想咨询是否为阿尔茨海默早期。', 'TEXT', 1, DATE_SUB(NOW(), INTERVAL 2 DAY)),
+(6,  2, (SELECT `id` FROM `user` WHERE `phone` = '13800001002'), 'expert',    '林美丽', '建议尽快做MMSE量表评估和头颅MRI检查。',                       'TEXT', 0, DATE_SUB(NOW(), INTERVAL 1 DAY)),
+-- 会话3：张小明 ↔ 周丽华（张建国·日常照看）
+(7,  3, (SELECT `id` FROM `user` WHERE `phone` = '13800003001'), 'elder',     '张小明', '周护工您好，麻烦今天多关注一下张建国老人午睡后的状态。',            'TEXT', 1, DATE_SUB(NOW(), INTERVAL 1 DAY)),
+(8,  3, (SELECT `id` FROM `user` WHERE `phone` = '13800002101'), 'caregiver', '周丽华', '好的，我今天下午会重点照看张叔叔。',                          'TEXT', 0, DATE_SUB(NOW(), INTERVAL 1 HOUR)),
+-- 会话4：李大明 ↔ 吴晓芳（李秀英·饮食情况）
+(9,  4, (SELECT `id` FROM `user` WHERE `phone` = '13800003002'), 'elder',     '李大明', '吴护工您好，老人今天胃口不太好，午饭只吃了一点。',                'TEXT', 1, DATE_SUB(NOW(), INTERVAL 8 HOUR)),
+(10, 4, (SELECT `id` FROM `user` WHERE `phone` = '13800002102'), 'caregiver', '吴晓芳', '收到，我待会儿过去看看，先给她热点粥，晚点反馈情况。',            'TEXT', 1, DATE_SUB(NOW(), INTERVAL 5 HOUR)),
+(11, 4, (SELECT `id` FROM `user` WHERE `phone` = '13800003002'), 'elder',     '李大明', '谢谢您，麻烦多留意一下。',                                      'TEXT', 0, DATE_SUB(NOW(), INTERVAL 3 HOUR)),
+-- 会话5：张小明 ↔ 陈伟明 的第二个会话（同一对象多次咨询，用于演示多会话切换）
+(12, 5, (SELECT `id` FROM `user` WHERE `phone` = '13800003001'), 'elder',     '张小明', '陈医生，上次调整用药后老人有点头晕，需要停药吗？',                'TEXT', 1, DATE_SUB(NOW(), INTERVAL 40 MINUTE)),
+(13, 5, (SELECT `id` FROM `user` WHERE `phone` = '13800001001'), 'expert',    '陈伟明', '先别停药，减半服用并监测血压，明天把数据发我。',                  'TEXT', 0, DATE_SUB(NOW(), INTERVAL 10 MINUTE)),
+-- 会话6：李大明 ↔ 林美丽（已结束的历史会话）
+(14, 6, (SELECT `id` FROM `user` WHERE `phone` = '13800003002'), 'elder',     '李大明', '林医生，MMSE 结果出来了，麻烦您看看。',                          'TEXT', 1, DATE_SUB(NOW(), INTERVAL 10 DAY)),
+(15, 6, (SELECT `id` FROM `user` WHERE `phone` = '13800001002'), 'expert',    '林美丽', '结果显示轻度认知功能下降，先按方案做认知训练，3 个月后复查。',    'TEXT', 1, DATE_SUB(NOW(), INTERVAL 9 DAY));
 
 INSERT INTO `message_attachment` (`message_id`, `conversation_id`, `file_name`, `file_type`, `file_path`, `file_size`, `create_time`) VALUES
 (3, 1, '体检报告.jpg',      'image/jpeg',      'uploads/attachments/report_001.jpg',  245000, DATE_SUB(NOW(), INTERVAL 3 HOUR)),
-(3, 1, '血压监测记录.pdf',  'application/pdf', 'uploads/attachments/bp_record.pdf',   158000, DATE_SUB(NOW(), INTERVAL 3 HOUR));
+(3, 1, '血压监测记录.pdf',  'application/pdf', 'uploads/attachments/bp_record.pdf',   158000, DATE_SUB(NOW(), INTERVAL 3 HOUR)),
+(14, 6, 'MMSE评估报告.pdf', 'application/pdf', 'uploads/attachments/mmse_report.pdf', 196000, DATE_SUB(NOW(), INTERVAL 10 DAY));
 
 -- =====================================================
 -- 33. 多端扩展·专家排班/请假申请 + 陪护课程表式排班
@@ -537,8 +557,8 @@ INSERT INTO `caregiver_schedule` (`caregiver_id`, `caregiver_name`, `community`,
 -- 34. 多端扩展·一键呼救样例 + 健康指标 7 天模拟数据
 -- =====================================================
 INSERT INTO `sos_record` (`elder_id`, `elder_name`, `family_user_id`, `sos_time`, `location`, `status`, `handler_id`, `handler_name`, `handle_time`, `note`, `relate_alert_code`, `create_time`) VALUES
-(1, '张建国', 13, DATE_SUB(NOW(), INTERVAL 3 DAY), 'A栋101室',        'RESOLVED', 9, '周丽华', DATE_SUB(NOW(), INTERVAL 3 DAY), '老人误触，已确认安全无异常', 'ALT-2024001', DATE_SUB(NOW(), INTERVAL 3 DAY)),
-(1, '张建国', 13, DATE_SUB(NOW(), INTERVAL 1 DAY), 'A栋101室卫生间',  'RESOLVED', 9, '周丽华', DATE_SUB(NOW(), INTERVAL 1 DAY), '老人起夜滑倒呼叫，已扶起并检查无外伤', 'ALT-2024004', DATE_SUB(NOW(), INTERVAL 1 DAY));
+(1, '张建国', (SELECT `id` FROM `user` WHERE `phone` = '13800003001'), DATE_SUB(NOW(), INTERVAL 3 DAY), 'A栋101室',        'RESOLVED', (SELECT `id` FROM `user` WHERE `phone` = '13800002101'), '周丽华', DATE_SUB(NOW(), INTERVAL 3 DAY), '老人误触，已确认安全无异常', 'ALT-2024001', DATE_SUB(NOW(), INTERVAL 3 DAY)),
+(1, '张建国', (SELECT `id` FROM `user` WHERE `phone` = '13800003001'), DATE_SUB(NOW(), INTERVAL 1 DAY), 'A栋101室卫生间',  'RESOLVED', (SELECT `id` FROM `user` WHERE `phone` = '13800002101'), '周丽华', DATE_SUB(NOW(), INTERVAL 1 DAY), '老人起夜滑倒呼叫，已扶起并检查无外伤', 'ALT-2024004', DATE_SUB(NOW(), INTERVAL 1 DAY));
 
 -- 张建国（血压偏高，7 天趋势）
 INSERT INTO `health_metric` (`elder_id`, `elder_name`, `metric_type`, `systolic`, `diastolic`, `value`, `unit`, `measure_time`) VALUES

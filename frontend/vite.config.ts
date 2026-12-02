@@ -34,6 +34,14 @@ function resolveFallApiKeyHeaders(): Record<string, string> {
 const ABSOLUTE_PATH_RE = /^([a-zA-Z]:[\\/]|\\\\|\/)/
 
 /**
+ * 代理目标地址。
+ * 默认沿用 8080（后端）/ 8001（算法），可用 BACKEND_ORIGIN / ALGORITHM_ORIGIN 覆盖，
+ * 便于改端口部署时不用改代码（scripts/start-all 会按实际端口注入这两个变量）。
+ */
+const BACKEND_ORIGIN = process.env.BACKEND_ORIGIN?.trim() || 'http://localhost:8080'
+const ALGORITHM_ORIGIN = process.env.ALGORITHM_ORIGIN?.trim() || 'http://localhost:8001'
+
+/**
  * 视频引用校验：启动开发服务器或构建时检查 videoRegistry.json 中登记的路径。
  * 只警告不中断，避免因缺少可选演示视频而阻塞开发。
  */
@@ -114,18 +122,18 @@ export default defineConfig({
       // 跌倒检测算法服务（FastAPI，8001）。必须排在 '/api' 之前，
       // 否则 /api/fall-detection/* 会被下面的 '/api' 规则转发到后端 8080 而 404。
       '/api/fall-detection': {
-        target: 'http://localhost:8001',
+        target: ALGORITHM_ORIGIN,
         changeOrigin: true,
         headers: resolveFallApiKeyHeaders(),
       },
       '/api': {
-        target: 'http://localhost:8080',
+        target: BACKEND_ORIGIN,
         changeOrigin: true,
         // 后端没有 /api 前缀时，用 rewrite 去掉；如果有则不需要 rewrite
         // rewrite: (path) => path.replace(/^\/api/, ''),
       },
       '/uploads': {
-        target: 'http://localhost:8080',
+        target: BACKEND_ORIGIN,
         changeOrigin: true,
       },
     },
@@ -134,16 +142,16 @@ export default defineConfig({
     port: 4173,
     proxy: {
       '/api/fall-detection': {
-        target: 'http://localhost:8001',
+        target: ALGORITHM_ORIGIN,
         changeOrigin: true,
         headers: resolveFallApiKeyHeaders(),
       },
       '/api': {
-        target: 'http://localhost:8080',
+        target: BACKEND_ORIGIN,
         changeOrigin: true,
       },
       '/uploads': {
-        target: 'http://localhost:8080',
+        target: BACKEND_ORIGIN,
         changeOrigin: true,
       },
     },

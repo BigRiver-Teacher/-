@@ -7,6 +7,7 @@ import com.example.elderly.entity.Message;
 import com.example.elderly.entity.MessageAttachment;
 import com.example.elderly.service.ChatService;
 import com.example.elderly.util.SecurityUtil;
+import com.example.elderly.vo.chat.ChatPeerVO;
 import com.example.elderly.vo.chat.ConversationVO;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -33,6 +34,16 @@ public class ChatController {
     public Result<Long> create(@Validated @RequestBody ChatCreateConversationDTO dto) {
         Long userId = SecurityUtil.getLoginUserId();
         return Result.success(chatService.createConversation(dto, userId));
+    }
+
+    /**
+     * 「新建对话」的可选对象：家属端拿到专家/陪护，专家、陪护端拿到负责老人的家属。
+     * type 可选 CONSULT / CAREGIVER，缺省按 CONSULT 处理。
+     */
+    @GetMapping("/peers")
+    public Result<List<ChatPeerVO>> peers(@RequestParam(required = false) String type) {
+        Long userId = SecurityUtil.getLoginUserId();
+        return Result.success(chatService.listPeers(type, userId));
     }
 
     @GetMapping("/conversations/{id}/messages")
