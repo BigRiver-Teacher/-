@@ -87,5 +87,8 @@ _dbbackup/
 # 2. 示例事件 JSON（algorithm/models/output/test_events.json）为小文件，需要随仓库保留。
 
 # ===== 本地开发环境（本机数据库实例与启动脚本，不入库）=====
+# 本机自建的 MySQL 独立实例数据目录（演示/答辩时临时起的 3307 实例，单个数百 MB）
 .mysql-data/
+.mysql-ppt/
+.mysql*/
 .local/
