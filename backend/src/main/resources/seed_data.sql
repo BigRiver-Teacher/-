@@ -545,16 +545,20 @@ INSERT INTO `expert_schedule_apply` (`expert_id`, `expert_name`, `apply_type`, `
 (2, '林美丽', 'SHIFT', DATE_ADD(CURDATE(), INTERVAL 3 DAY), DATE_ADD(CURDATE(), INTERVAL 3 DAY), '家中有事，申请与周四下午调班', 'APPROVED', 1, '系统管理员', NOW(), '同意调班', NOW());
 
 INSERT INTO `caregiver_schedule` (`caregiver_id`, `caregiver_name`, `community`, `work_date`, `shift`, `start_time`, `end_time`, `note`, `create_time`) VALUES
-(1, '周丽华', '朝阳社区', DATE_ADD(CURDATE(), INTERVAL 1 DAY), 'MORNING',   '08:00', '16:00', NULL,      NOW()),
-(1, '周丽华', '朝阳社区', DATE_ADD(CURDATE(), INTERVAL 2 DAY), 'MORNING',   '08:00', '16:00', NULL,      NOW()),
-(1, '周丽华', '朝阳社区', DATE_ADD(CURDATE(), INTERVAL 3 DAY), 'NIGHT',     '00:00', '08:00', '夜班',    NOW()),
-(2, '吴晓芳', '海淀社区', DATE_ADD(CURDATE(), INTERVAL 1 DAY), 'AFTERNOON', '16:00', '24:00', NULL,      NOW()),
-(2, '吴晓芳', '海淀社区', DATE_ADD(CURDATE(), INTERVAL 2 DAY), 'REST',      NULL,    NULL,    '休息',    NOW()),
-(2, '吴晓芳', '海淀社区', DATE_ADD(CURDATE(), INTERVAL 3 DAY), 'MORNING',   '08:00', '16:00', NULL,      NOW()),
-(3, '郑国栋', '朝阳社区', DATE_ADD(CURDATE(), INTERVAL 1 DAY), 'FULL',      '08:00', '16:00', '主管值班', NOW()),
-(3, '郑国栋', '朝阳社区', DATE_ADD(CURDATE(), INTERVAL 2 DAY), 'REST',      NULL,    NULL,    NULL,      NOW()),
-(6, '陈志强', '海淀社区', DATE_ADD(CURDATE(), INTERVAL 1 DAY), 'FULL',      '08:00', '16:00', '主管值班', NOW()),
-(6, '陈志强', '海淀社区', DATE_ADD(CURDATE(), INTERVAL 2 DAY), 'REST',      NULL,    NULL,    NULL,      NOW());
+-- 锚定「本周周一」，保证任何一天初始化都能在周视图里看到当周排班
+(1, '周丽华', '朝阳社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 0 DAY), 'MORNING',   '08:00', '16:00', NULL,      NOW()),
+(1, '周丽华', '朝阳社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 1 DAY), 'MORNING',   '08:00', '16:00', NULL,      NOW()),
+(1, '周丽华', '朝阳社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 2 DAY), 'NIGHT',     '00:00', '08:00', '夜班',    NOW()),
+(1, '周丽华', '朝阳社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 3 DAY), 'REST',      NULL,    NULL,    '休息',    NOW()),
+(1, '周丽华', '朝阳社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 4 DAY), 'FULL',      '08:00', '18:00', NULL,      NOW()),
+(2, '吴晓芳', '海淀社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 0 DAY), 'AFTERNOON', '16:00', '24:00', NULL,      NOW()),
+(2, '吴晓芳', '海淀社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 1 DAY), 'REST',      NULL,    NULL,    '休息',    NOW()),
+(2, '吴晓芳', '海淀社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 2 DAY), 'MORNING',   '08:00', '16:00', NULL,      NOW()),
+(2, '吴晓芳', '海淀社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 4 DAY), 'AFTERNOON', '16:00', '24:00', NULL,      NOW()),
+(3, '郑国栋', '朝阳社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 0 DAY), 'FULL',      '08:00', '16:00', '主管值班', NOW()),
+(3, '郑国栋', '朝阳社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 1 DAY), 'REST',      NULL,    NULL,    NULL,      NOW()),
+(6, '陈志强', '海淀社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 0 DAY), 'FULL',      '08:00', '16:00', '主管值班', NOW()),
+(6, '陈志强', '海淀社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 1 DAY), 'REST',      NULL,    NULL,    NULL,      NOW());
 
 -- =====================================================
 -- 34. 多端扩展·一键呼救样例 + 健康指标 7 天模拟数据

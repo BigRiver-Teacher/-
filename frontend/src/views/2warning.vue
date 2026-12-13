@@ -25,6 +25,7 @@ import {
   VideoCamera,
 } from '@element-plus/icons-vue'
 import { useAlertStore } from '@/stores/alertStore'
+import { statusText } from '@/utils/statusText'
 import FallDetectDialog from '@/views/ai/FallDetectDialog.vue'
 
 const alertStore = useAlertStore()
@@ -519,7 +520,7 @@ onUnmounted(() => {
         <el-table-column prop="warningType" label="预警类型" width="120">
           <template #default="{ row }">
             <el-tag :type="row.priority === 'high' ? 'danger' : 'warning'" size="small">
-              {{ row.warningType }}
+              {{ statusText(row.warningType, 'alertType') }}
             </el-tag>
           </template>
         </el-table-column>

@@ -33,7 +33,7 @@ public class ElderController {
         return Result.success(pageVO);
     }
     @PostMapping
-    @RequireRole({"admin", "staff"})
+    @RequireRole({"admin", "staff", "expert"})
     public Result<Long> add(@Validated @RequestBody ElderDTO dto){
         Long newId = elderService.addElder(dto);
         return Result.success(newId);

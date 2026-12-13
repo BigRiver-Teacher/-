@@ -5,10 +5,12 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.example.elderly.common.Result;
 import com.example.elderly.entity.Alert;
 import com.example.elderly.entity.Caregiver;
+import com.example.elderly.entity.CaregiverSchedule;
 import com.example.elderly.entity.Elder;
 import com.example.elderly.entity.ScheduleTask;
 import com.example.elderly.mapper.AlertMapper;
 import com.example.elderly.mapper.CareGiverMapper;
+import com.example.elderly.mapper.CaregiverScheduleMapper;
 import com.example.elderly.mapper.ElderCaregiverMapper;
 import com.example.elderly.mapper.ElderMapper;
 import com.example.elderly.mapper.ScheduleTaskMapper;
@@ -17,6 +19,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
@@ -43,6 +46,29 @@ public class CaregiverPortalController {
     private AlertMapper alertMapper;
     @Resource
     private ElderMapper elderMapper;
+    @Resource
+    private CaregiverScheduleMapper caregiverScheduleMapper;
+
+    /** 我的排班（默认本周，供护工工作台「上班时间安排」周视图使用） */
+    @GetMapping("/schedule")
+    public Result<List<CaregiverSchedule>> mySchedule(
+            @RequestParam(required = false) String start,
+            @RequestParam(required = false) String end) {
+        Caregiver cg = currentCaregiver();
+        if (cg == null) {
+            throw new BusinessException(404, "陪护档案不存在");
+        }
+        LocalDate from = start != null && !start.isBlank()
+                ? LocalDate.parse(start)
+                : LocalDate.now().with(java.time.DayOfWeek.MONDAY);
+        LocalDate to = end != null && !end.isBlank() ? LocalDate.parse(end) : from.plusDays(6);
+        List<CaregiverSchedule> rows = caregiverScheduleMapper.selectList(
+                new LambdaQueryWrapper<CaregiverSchedule>()
+                        .eq(CaregiverSchedule::getCaregiverId, cg.getId())
+                        .between(CaregiverSchedule::getWorkDate, from, to)
+                        .orderByAsc(CaregiverSchedule::getWorkDate));
+        return Result.success(rows);
+    }
 
     @GetMapping("/me")
     public Result<Map<String, Object>> me() {

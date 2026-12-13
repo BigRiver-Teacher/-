@@ -5,6 +5,7 @@ import com.example.elderly.common.exception.BusinessException;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.example.elderly.common.PageResult;
 import com.example.elderly.common.Result;
+import com.example.elderly.dto.schedule.ScheduleTaskCreateDTO;
 import com.example.elderly.dto.schedule.ScheduleTaskProcessDTO;
 import com.example.elderly.dto.schedule.ScheduleTaskQueryDTO;
 import com.example.elderly.entity.ScheduleTask;
@@ -19,10 +20,19 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/schedule")
 @RequiredArgsConstructor
-// 管理端「日常康养日程」与陪护/主管端「今日任务」共用
-@RequireRole({"admin", "staff", "caregiver", "supervisor"})
+// 管理端「日常康养日程」与陪护/主管端「今日任务」共用；
+// 专家端也需读取老人用药与日程，写操作按数据范围过滤
+@RequireRole({"admin", "staff", "caregiver", "supervisor", "expert"})
 public class ScheduleTaskController {
     private final IScheduleTaskService scheduleTaskService;
+
+    /** 创建任务：管理端/主管端下发今日任务，陪护端与专家端设置用药与日程 */
+    @PostMapping("/task")
+    @RequireRole({"admin", "staff", "supervisor", "caregiver", "expert"})
+    public Result<Long> createTask(@RequestBody @Validated ScheduleTaskCreateDTO dto) {
+        return Result.success(scheduleTaskService.createTask(dto));
+    }
+
     @GetMapping("/tasks")
     public Result<PageResult<ScheduleTask>> taskList(@Validated ScheduleTaskQueryDTO dto){
         return Result.success(PageResult.build(scheduleTaskService.taskPage(dto)));

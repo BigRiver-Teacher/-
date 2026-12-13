@@ -5,6 +5,10 @@ import * as echarts from 'echarts'
 import { getSupervisorTeam } from '@/api/supervisorPortal'
 import type { TeamMember } from '@/api/supervisorPortal'
 import StatsCard from '@/components/StatsCard.vue'
+import TaskDispatchDialog from '@/components/TaskDispatchDialog.vue'
+import { Plus } from '@element-plus/icons-vue'
+
+const dispatchVisible = ref(false)
 
 const community = ref('')
 const supervisor = ref('')
@@ -123,11 +127,19 @@ onUnmounted(() => {
         <el-icon><UserFilled /></el-icon>
         全组视角
       </h2>
-      <el-button :loading="loading" @click="load">
-        <el-icon><Refresh /></el-icon>
-        刷新
-      </el-button>
+      <div class="header-actions">
+        <el-button type="primary" @click="dispatchVisible = true">
+          <el-icon><Plus /></el-icon>
+          下发任务
+        </el-button>
+        <el-button :loading="loading" @click="load">
+          <el-icon><Refresh /></el-icon>
+          刷新
+        </el-button>
+      </div>
     </div>
+
+    <TaskDispatchDialog v-model="dispatchVisible" @success="load" />
 
     <!-- 概览卡片 -->
     <div class="stats-grid">

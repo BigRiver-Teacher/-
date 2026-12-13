@@ -1,9 +1,9 @@
 <template>
   <div class="expert-schedule-page">
-    <!-- 当前排班概览 -->
+    <!-- 当前排班概览：周视图课程表 -->
     <div class="schedule-overview">
-      <div class="schedule-title"><el-icon><Calendar /></el-icon>当前排班</div>
-      <div class="schedule-text">{{ scheduleText || '暂无排班信息' }}</div>
+      <div class="schedule-title"><el-icon><Calendar /></el-icon>本周排班</div>
+      <WeekTimetable mode="shift" :items="shiftItems" :clickable="false" />
     </div>
 
     <ListManagePage
@@ -121,13 +121,14 @@ import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Calendar, Plus, Refresh } from '@element-plus/icons-vue'
 import ListManagePage from '@/components/ListManagePage.vue'
+import WeekTimetable from '@/components/WeekTimetable.vue'
 import { getExpertMe } from '@/api/expertPortal'
 import { submitApply, getMyApplies, type ExpertScheduleApply } from '@/api/expertSchedule'
 
 const DAY_MAP: Record<string, string> = { mon: '周一', tue: '周二', wed: '周三', thu: '周四', fri: '周五', sat: '周六', sun: '周日' }
-const SHIFT_MAP: Record<string, string> = { AM: '上午', PM: '下午', FULL: '全天' }
+const SHIFT_MAP: Record<string, string> = { AM: '上午', PM: '下午', FULL: '全天', MORNING: '上午', AFTERNOON: '下午', NIGHT: '夜间', REST: '休息', LEAVE: '请假' }
 
-const scheduleText = ref('')
+const shiftItems = ref<Array<{ dayKey: string; shift: string }>>([])
 const applies = ref<ExpertScheduleApply[]>([])
 const loading = ref(false)
 const filterType = ref('')
@@ -167,7 +168,9 @@ async function loadSchedule() {
     const res = await getExpertMe()
     if (res.data.code === 200 && res.data.data?.schedule) {
       const s = JSON.parse(res.data.data.schedule)
-      scheduleText.value = Object.entries(s).map(([k, v]) => `${DAY_MAP[k] || k} ${SHIFT_MAP[v as string] || v}`).join('，')
+      shiftItems.value = Object.entries(s)
+        .filter(([k]) => DAY_MAP[k])
+        .map(([k, v]) => ({ dayKey: k, shift: String(v) }))
     }
   } catch {
     /* 忽略 */

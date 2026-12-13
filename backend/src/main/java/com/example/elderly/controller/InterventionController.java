@@ -30,6 +30,8 @@ public class InterventionController {
     }
 
     @PostMapping
+    // 专家端可自主创建干预方案建议（其余写操作仍限管理端）
+    @RequireRole({"admin", "staff", "expert"})
     public Result<Void> add(@RequestBody @Validated InterventionSaveDTO dto) {
         interventionService.addIntervention(dto);
         return Result.success();

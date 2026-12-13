@@ -48,3 +48,36 @@ export function getScheduleTaskById(id: number) {
 export function processScheduleTask(id: number, data: ProcessTaskDTO) {
   return request.put<Result<void>>(`/schedule/task/${id}/process`, data)
 }
+
+export interface ScheduleTaskCreateDTO {
+  taskType: string
+  elderId?: number | null
+  elderName?: string
+  location?: string
+  priority?: string
+  content: string
+  /** yyyy-MM-dd HH:mm:ss */
+  taskDate: string
+  handlerId?: number | null
+  handler?: string
+  note?: string
+}
+
+/** 创建任务：任务下发 / 用药与日程设置 */
+export function createScheduleTask(data: ScheduleTaskCreateDTO) {
+  return request.post<Result<number>>('/schedule/task', data)
+}
+
+/** 区间查询（周视图） */
+export function getScheduleTasksRange(params: {
+  startDate: string
+  endDate: string
+  elderId?: number
+  handlerId?: number
+  page?: number
+  size?: number
+}) {
+  return request.get<Result<PageVO<ScheduleTaskVO>>>('/schedule/tasks', {
+    params: { page: 1, size: 200, ...params },
+  })
+}

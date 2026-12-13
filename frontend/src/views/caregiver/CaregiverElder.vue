@@ -70,6 +70,9 @@
               <el-table-column prop="content" label="内容" show-overflow-tooltip />
             </el-table>
           </el-tab-pane>
+          <el-tab-pane label="用药与日程" name="plan">
+            <ElderPlanBoard :elder-id="detail.id ? Number(detail.id) : null" :elder-name="detail.name" />
+          </el-tab-pane>
         </el-tabs>
       </el-dialog>
     </template>
@@ -80,6 +83,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 import ListManagePage from '@/components/ListManagePage.vue'
+import ElderPlanBoard from '@/components/ElderPlanBoard.vue'
 import { getMyElders, type CaregiverElder } from '@/api/caregiverPortal'
 import { getHealthNoteList, type HealthNote } from '@/api/healthNote'
 

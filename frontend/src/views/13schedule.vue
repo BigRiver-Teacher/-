@@ -7,6 +7,10 @@
         日常康养日程
       </h2>
       <div class="header-actions">
+        <el-button type="primary" @click="dispatchVisible = true">
+          <el-icon><Plus /></el-icon>
+          下发任务
+        </el-button>
         <el-button type="success" plain @click="handleExport">
           <el-icon><Download /></el-icon>
           导出日程
@@ -17,6 +21,8 @@
         </el-button>
       </div>
     </div>
+
+    <TaskDispatchDialog v-model="dispatchVisible" @success="refreshData" />
 
     <!-- ===== 统计卡片 ===== -->
     <div class="stats-grid">
@@ -577,8 +583,13 @@ import {
   ArrowLeft,
   ArrowRight,
   Edit,
+  Plus,
 } from '@element-plus/icons-vue'
 import { getScheduleTasks, getScheduleTaskById, processScheduleTask } from '@/api/schedule'
+import TaskDispatchDialog from '@/components/TaskDispatchDialog.vue'
+
+// ===== 任务下发 =====
+const dispatchVisible = ref(false)
 
 // ===== 当前日期 =====
 const currentDate = ref(new Date())

@@ -28,6 +28,15 @@
       <el-button type="danger" plain @click="openApply">请假 / 换班申请</el-button>
     </div>
 
+    <!-- 本周上班时间安排（周视图） -->
+    <div class="shift-card">
+      <div class="shift-card__head">
+        <span class="shift-card__title">本周上班时间安排</span>
+        <span class="shift-card__hint">{{ shiftRangeText }}</span>
+      </div>
+      <WeekTimetable mode="shift" :items="shiftItems" :clickable="false" />
+    </div>
+
     <!-- 请假/换班申请弹窗 -->
     <el-dialog v-model="applyVisible" title="请假 / 换班申请" width="520px">
       <el-form label-width="90px">
@@ -85,14 +94,22 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { getCaregiverWorkbench, type CaregiverWorkbench } from '@/api/caregiverPortal'
+import { getCaregiverWorkbench, getMySchedule, type CaregiverWorkbench, type CaregiverShift } from '@/api/caregiverPortal'
 import { submitCaregiverApply, getMyApplies, type ScheduleApply } from '@/api/supervisorPortal'
+import WeekTimetable from '@/components/WeekTimetable.vue'
 
 const router = useRouter()
 const wb = ref<CaregiverWorkbench>({})
+const shiftItems = ref<Array<{ date: string; shift: string; startTime?: string; endTime?: string; note?: string }>>([])
+
+const shiftRangeText = computed(() => {
+  if (!shiftItems.value.length) return '本周暂无排班'
+  const days = new Set(shiftItems.value.map((s) => s.date)).size
+  return `本周共 ${days} 天有班`
+})
 const applyVisible = ref(false)
 const submitting = ref(false)
 const myApplies = ref<ScheduleApply[]>([])
@@ -157,10 +174,54 @@ onMounted(async () => {
   } catch (e) {
     console.warn('加载工作台失败', e)
   }
+  await loadShift()
 })
+
+async function loadShift() {
+  try {
+    const res = await getMySchedule()
+    if (res.data.code === 200) {
+      shiftItems.value = (res.data.data || []).map((s: CaregiverShift) => ({
+        date: String(s.workDate).slice(0, 10),
+        shift: s.shift,
+        startTime: s.startTime || undefined,
+        endTime: s.endTime || undefined,
+        note: s.note || undefined,
+      }))
+    }
+  } catch {
+    shiftItems.value = []
+  }
+}
 </script>
 
 <style scoped>
+.shift-card {
+  margin-top: 16px;
+  padding: 14px 16px 16px;
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+}
+
+.shift-card__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.shift-card__title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #303133;
+}
+
+.shift-card__hint {
+  font-size: 12px;
+  color: #909399;
+}
+
 .caregiver-workbench {
   padding: 8px 4px;
 }
