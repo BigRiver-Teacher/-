@@ -74,6 +74,8 @@ export interface SpaceCreateDTO extends SpaceUpdateDTO {
 
 export interface InspectionSaveDTO {
   spaceId: number
+  /** 检查日期 yyyy-MM-dd，缺省后端按当天记录 */
+  date?: string
   type?: string
   inspector: string
   result: string

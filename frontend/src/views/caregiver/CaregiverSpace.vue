@@ -44,9 +44,10 @@
         <el-table-column label="检查结果" min-width="100">
           <template #default="{ row }">{{ resultText(row.lastInspectionResult) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="100" fixed="right">
+        <el-table-column label="操作" width="160" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openInspect(row)">提交检查</el-button>
+            <el-button link @click="openHistory(row)">记录</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -72,6 +73,41 @@
           <el-button type="primary" @click="confirmInspect">提交</el-button>
         </template>
       </el-dialog>
+
+      <!-- 巡检历史记录 -->
+      <el-dialog v-model="historyVisible" :title="`巡检记录 · ${historySpace?.name || ''}`" width="720px">
+        <div class="history-summary">
+          <span>编号：{{ historySpace?.code || '-' }}</span>
+          <span>入住老人：{{ historySpace?.elderName || '未入住' }}</span>
+          <span>安全评级：{{ historySpace?.safetyRating || '-' }}</span>
+          <span>最近检查：{{ fmt(historySpace?.lastInspection) }}</span>
+        </div>
+        <el-table :data="records" v-loading="historyLoading" border size="small" max-height="360">
+          <template #empty><el-empty description="暂无巡检记录" :image-size="70" /></template>
+          <el-table-column label="检查日期" width="120">
+            <template #default="{ row }">{{ fmt(row.date) }}</template>
+          </el-table-column>
+          <el-table-column label="类型" width="100">
+            <template #default="{ row }">{{ typeText(row.type) }}</template>
+          </el-table-column>
+          <el-table-column prop="inspector" label="检查人" width="100" />
+          <el-table-column label="结果" width="90">
+            <template #default="{ row }">
+              <el-tag :type="resultType(row.result)" size="small">{{ resultText(row.result) }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="issue" label="问题描述" min-width="200" show-overflow-tooltip />
+          <el-table-column label="整改状态" width="100">
+            <template #default="{ row }">{{ repairText(row.repairStatus) }}</template>
+          </el-table-column>
+          <el-table-column label="整改期限" width="110">
+            <template #default="{ row }">{{ fmt(row.deadline) }}</template>
+          </el-table-column>
+        </el-table>
+        <template #footer>
+          <el-button @click="historyVisible = false">关闭</el-button>
+        </template>
+      </el-dialog>
     </template>
   </ListManagePage>
 </template>
@@ -81,7 +117,7 @@ import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import ListManagePage from '@/components/ListManagePage.vue'
-import { getSpaceList, addInspection, type SpaceVO } from '@/api/space'
+import { getSpaceList, getSpaceById, addInspection, type SpaceVO, type InspectionRecordVO } from '@/api/space'
 import { getCaregiverMe } from '@/api/caregiverPortal'
 
 const spaces = ref<SpaceVO[]>([])
@@ -92,9 +128,20 @@ const currentSpace = ref<SpaceVO | null>(null)
 const inspectForm = ref({ result: 'PASS', issue: '' })
 const myName = ref('')
 
+// ===== 巡检历史 =====
+const historyVisible = ref(false)
+const historyLoading = ref(false)
+const historySpace = ref<SpaceVO | null>(null)
+const records = ref<InspectionRecordVO[]>([])
+
 const fmt = (t?: string | null) => (t ? String(t).replace('T', ' ').slice(0, 10) : '-')
 const ratingType = (r?: string) => ({ A: 'success', B: 'primary', C: 'warning', D: 'danger' }[r as string] || 'info')
 const resultText = (r?: string) => ({ PASS: '合格', FAIL: '不合格', NEED_FIX: '需整改' }[r as string] || r || '-')
+const resultType = (r?: string) => ({ PASS: 'success', FAIL: 'danger', NEED_FIX: 'warning' }[r as string] || 'info')
+const typeText = (t?: string) =>
+  ({ DAILY: '日常巡查', MONTHLY: '月度检查', ROUTINE: '例行检查', SPECIAL: '专项检查', REPAIR: '整改复查' }[t as string] || t || '-')
+const repairText = (r?: string) =>
+  ({ PENDING: '待整改', DOING: '整改中', DONE: '已整改', NONE: '无需整改' }[r as string] || r || '-')
 
 const stats = computed(() => [
   { iconComponent: 'House', value: spaces.value.length, label: '空间总数', iconBgColor: '#e6f7ff', iconColor: '#409eff' },
@@ -135,20 +182,51 @@ function openInspect(row: SpaceVO) {
 
 async function confirmInspect() {
   if (!currentSpace.value) return
+  const d = new Date()
+  const p = (n: number) => String(n).padStart(2, '0')
+  const today = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
   try {
     await addInspection({
       spaceId: currentSpace.value.id,
+      // 后端要求检查日期；这里显式传当天（后端也在缺省时兜底为当天）
+      date: today,
       type: 'MONTHLY',
-      inspector: myName.value,
+      inspector: myName.value || '陪护人员',
       result: inspectForm.value.result,
       issue: inspectForm.value.issue || undefined,
+      repairStatus: inspectForm.value.result === 'PASS' ? 'NONE' : 'PENDING',
     })
     ElMessage.success('检查已提交')
     inspectVisible.value = false
-    loadList()
-  } catch {
-    /* 忽略 */
+    await loadList()
+    // 若正在看该空间的记录，提交后同步刷新，保证列表与历史一致
+    if (historyVisible.value && historySpace.value?.id === currentSpace.value.id) {
+      await loadHistory(currentSpace.value.id)
+    }
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.message || e?.message || '提交失败，请稍后重试')
   }
+}
+
+async function loadHistory(spaceId: number) {
+  historyLoading.value = true
+  try {
+    const res = await getSpaceById(spaceId)
+    const data = res.data.data
+    historySpace.value = (data?.space as SpaceVO) || historySpace.value
+    records.value = data?.inspectionHistory || []
+  } catch {
+    records.value = []
+  } finally {
+    historyLoading.value = false
+  }
+}
+
+function openHistory(row: SpaceVO) {
+  historySpace.value = row
+  records.value = []
+  historyVisible.value = true
+  loadHistory(row.id)
 }
 
 onMounted(() => {
@@ -156,3 +234,17 @@ onMounted(() => {
   loadList()
 })
 </script>
+
+<style scoped>
+.history-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  background: #f5f7fa;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #606266;
+}
+</style>
