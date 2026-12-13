@@ -619,10 +619,10 @@ onUnmounted(() => {
           <span class="form-value">{{ currentWarning?.elderlyName }}</span>
         </el-form-item>
         <el-form-item label="预警类型">
-          <span class="form-value">{{ currentWarning?.warningType }}</span>
+          <span class="form-value">{{ statusText(currentWarning?.warningType, 'alertType') }}</span>
         </el-form-item>
         <el-form-item label="预警描述">
-          <span class="form-value">{{ currentWarning?.description }}</span>
+          <span class="form-value is-desc">{{ currentWarning?.description }}</span>
         </el-form-item>
         <el-form-item label="处理过程" required>
           <el-input
@@ -666,7 +666,7 @@ onUnmounted(() => {
           <div class="detail-item">
             <span class="detail-label">预警类型</span>
             <el-tag :type="detailData.priority === 'high' ? 'danger' : 'warning'" size="small">
-              {{ detailData.warningType }}
+              {{ statusText(detailData.warningType, 'alertType') }}
             </el-tag>
           </div>
           <div class="detail-item">
@@ -970,6 +970,9 @@ onUnmounted(() => {
 
 .field-value {
   color: #333;
+  /* AI 检测描述里带很长的标注视频地址，必须允许任意位置断行，否则会顶破卡片 */
+  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 .field-value.highlight {
@@ -1167,8 +1170,22 @@ onUnmounted(() => {
 }
 
 .form-value {
+  display: inline-block;
+  max-width: 100%;
   font-size: 14px;
+  line-height: 1.6;
   color: #333;
+  /* 长 URL / 无空格串在弹窗里也要折行，避免横向溢出被裁掉 */
+  white-space: normal;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+}
+
+/* 预警描述可能很长，限制高度并允许滚动，保证按钮区域始终可见 */
+.form-value.is-desc {
+  max-height: 120px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 /* ===== 响应式 ===== */

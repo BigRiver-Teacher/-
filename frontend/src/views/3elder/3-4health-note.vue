@@ -438,8 +438,9 @@ async function initData() {
       name: item.elderName ?? item.name,
       date: item.recordTime ? String(item.recordTime).replace('T', ' ') : item.recordTime,
       type: NOTE_TYPE_TEXT_MAP[item.noteType] || item.noteType,
-      importance: IMPORTANCE_TEXT_MAP[item.importance] || item.importance,
-      status: FALLOW_TEXT_MAP[item.fallowStatus] || item.fallowStatus,
+      // 库里的取值大小写不统一（IMPORTANT / normal / URGENT），统一按大写查表，避免漏映射显示英文
+      importance: IMPORTANCE_TEXT_MAP[String(item.importance || '').toUpperCase()] || '其他',
+      status: FALLOW_TEXT_MAP[String(item.fallowStatus || '').toUpperCase()] || '其他',
     }))
     updateStats()
   } catch (e) {
