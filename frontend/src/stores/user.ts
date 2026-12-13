@@ -7,6 +7,8 @@ export const useUserStore = defineStore('user', () => {
   // ===== state =====
   const token = ref<string>(localStorage.getItem('token') || '')
   const userInfo = ref<UserInfoVO | null>(null)
+  /** 上次登录失败原因：network 连不上后端 / server 5xx / credential 账号密码问题 / unknown */
+  const lastLoginError = ref<'network' | 'server' | 'credential' | 'unknown' | null>(null)
 
   // ===== getters =====
   const isLoggedIn = computed(() => !!token.value)
@@ -21,14 +23,25 @@ export const useUserStore = defineStore('user', () => {
       const body = res.data
       if (!body.data?.token) {
         console.error('登录响应数据结构异常，完整响应:', JSON.stringify(body))
+        lastLoginError.value = 'unknown'
         return false
       }
       token.value = body.data.token
       userInfo.value = body.data.userInfo ?? null
       localStorage.setItem('token', body.data.token)
       localStorage.setItem('role', body.data.userInfo?.role ?? '')
+      lastLoginError.value = null
       return true
-    } catch (err) {
+    } catch (err: any) {
+      // 区分「连不上后端」与「账号密码错误」：前者不应提示用户去检查账号密码
+      const isAxiosError = !!err?.isAxiosError
+      if (!err?.response && (isAxiosError || err?.code === 'ERR_NETWORK' || err?.code === 'ECONNABORTED')) {
+        lastLoginError.value = 'network'
+      } else if ((err?.response?.status ?? 0) >= 500) {
+        lastLoginError.value = 'server'
+      } else {
+        lastLoginError.value = 'credential'
+      }
       console.error('登录异常:', err)
       return false
     }
@@ -67,6 +80,7 @@ export const useUserStore = defineStore('user', () => {
     token,
     userInfo,
     isLoggedIn,
+    lastLoginError,
     login,
     fetchUserInfo,
     setToken,

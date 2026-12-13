@@ -3,7 +3,8 @@ import type { Result, PageVO } from '@/utils/request'
 
 // ===== 类型定义 =====
 export interface AlertVO {
-  id: number
+  /** 后端按字符串返回，兼容历史雪花 ID（19 位，超过 JS 安全整数） */
+  id: string
   elderlyName: string
   elderlyId: string
   warningType: string
@@ -36,27 +37,27 @@ export function getAlertList(params: AlertQueryDTO) {
 }
 
 // ===== 处理告警 =====
-export function processAlert(id: number, data: { handler: string; handleNote: string }) {
+export function processAlert(id: string | number, data: { handler: string; handleNote: string }) {
   return request.put<Result<string>>(`/alert/process/${id}`, data)
 }
 
 // ===== 忽略告警 =====
-export function ignoreAlert(id: number) {
+export function ignoreAlert(id: string | number) {
   return request.put<Result<string>>(`/alert/ignore/${id}`)
 }
 
 // ===== 标记已读 =====
-export function markAlertRead(id: number) {
+export function markAlertRead(id: string | number) {
   return request.put<Result<string>>(`/alert/read/${id}`)
 }
 
 // ===== 批量处理 =====
-export function batchProcessAlerts(ids: number[]) {
+export function batchProcessAlerts(ids: Array<string | number>) {
   return request.put<Result<string>>('/alert/batch-process', { ids })
 }
 
 // ===== 批量忽略 =====
-export function batchIgnoreAlerts(ids: number[]) {
+export function batchIgnoreAlerts(ids: Array<string | number>) {
   return request.put<Result<string>>('/alert/batch-ignore', { ids })
 }
 

@@ -33,7 +33,8 @@ const { url, status, message, onError } = useVideoSource(props.slot)
   display: block;
   width: 90%;
   height: 80%;
-  object-fit: cover;
+  /* contain：完整显示整帧画面，不裁剪、不拉伸变形；容器比例与视频不一致时留黑边 */
+  object-fit: contain;
   border-radius: 6px;
   background: #000;
 }

@@ -142,8 +142,10 @@ const dialogVisible = ref(false)
 const dialogTitle = ref('处理预警')
 const currentWarning = ref<any>(null)
 const handleForm = reactive({
-  process: '',
-  result: '',
+  // 字段名与后端 AlertProcessDTO(handler/handleNote) 保持一致，
+  // 原来写成 process/result 与模板、提交逻辑用的 handler/handleNote 不一致，容易踩坑
+  handler: '',
+  handleNote: '',
 })
 
 // ===== 查看详情弹框 =====

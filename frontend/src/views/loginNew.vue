@@ -177,8 +177,10 @@ async function Login() {
       setTimeout(() => {
         router.push('/home')
       }, 500)
-    } else {
-      ElMessage.error('登录失败，请检查账号密码')
+    } else if (userStore.lastLoginError === 'unknown') {
+      // 响应结构异常（极少见）；网络/服务端/账号密码三类错误由 axios 拦截器统一提示，
+      // 这里不再补一句“请检查账号密码”，避免把“后端没启动”误报成密码错误。
+      ElMessage.error('登录响应异常，请稍后重试')
     }
   } catch (err) {
     console.error('登录失败:', err)

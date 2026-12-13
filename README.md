@@ -92,6 +92,7 @@ scripts\start-all.ps1 -BackendPort 8081 -FrontendPort 5174 -AlgorithmPort 8002
 日志统一写入 `logs/`（`backend.log`、`frontend.log`、`algorithm.log` 及对应 `.error.log`）。
 
 > 脚本只检查 3306 是否监听、不负责建库建表。首次拉代码请先做下面的「第 0 步」。
+> **可以重复执行**：已在运行的服务会被健康探测识别并跳过，只补起缺的那一端，不会因"端口被占用"直接退出。
 
 ### 第 0 步：初始化数据库
 

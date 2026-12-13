@@ -923,11 +923,16 @@ onUnmounted(() => {
   color: var(--bs-faint);
 }
 
-/* ===== 视频占满舞台 ===== */
+/* ===== 视频占满舞台 =====
+   舞台宽高比（约 2.8:1）比 16:9 的监控源更扁，用 cover 会裁掉上下画面（人像只剩上半身）。
+   改为 contain：整帧等比缩放到容器内，完整可见且不变形，左右由舞台底色补黑边；
+   舞台高度与面板 flex 配比不动，整体布局保持稳定。 */
 .bs-video__stage :deep(.monitor-video) {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
+  /* 让左右留白露出舞台自身的底色与扫描线，避免突兀的纯黑边 */
+  background: transparent;
   border-radius: 0;
 }
 

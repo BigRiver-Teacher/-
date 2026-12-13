@@ -26,6 +26,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Invoke-WebRequest 默认会往控制台刷进度条，健康探测时会把输出搅乱
+$ProgressPreference = 'SilentlyContinue'
 try {
     [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
     $OutputEncoding = [System.Text.Encoding]::UTF8
@@ -129,6 +131,21 @@ function Wait-Http([string]$Url, [int]$TimeoutSec, [string]$Name) {
     return $false
 }
 
+function Test-HttpOk([string]$Url, [int]$TimeoutSec = 3) {
+    try {
+        $resp = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec $TimeoutSec
+        return ($resp.StatusCode -ge 200 -and $resp.StatusCode -lt 500)
+    } catch {
+        # 401/403 说明服务已在监听，只是拒绝匿名访问
+        $r = $_.Exception.Response
+        if ($r) {
+            $code = [int]$r.StatusCode
+            if ($code -ge 200 -and $code -lt 500) { return $true }
+        }
+        return $false
+    }
+}
+
 function Show-LogTail([string]$Path, [int]$Lines = 25) {
     if (Test-Path $Path) {
         Write-Host "------ $Path（最后 $Lines 行）------" -ForegroundColor DarkGray
@@ -228,27 +245,44 @@ if (-not $SkipAlgorithm) {
 }
 
 # ---------------------------------------------------------------
-Write-Step '检查端口占用'
+Write-Step '检查端口与服务状态'
+$backendUrl = "http://127.0.0.1:$BackendPort/doc.html"
+$frontendUrl = "http://localhost:$FrontendPort/"
+$algoHealthUrl = "http://127.0.0.1:$AlgorithmPort/api/fall-detection/health"
+
+# 先探测「服务是否已经活着」：活着就跳过启动，避免把已运行的三端再次拉起导致端口冲突
+$backendAlive = Test-HttpOk $backendUrl
+$frontendAlive = Test-HttpOk $frontendUrl
+$algoAlive = (-not $SkipAlgorithm) -and (Test-HttpOk $algoHealthUrl)
+
 $portCheck = @(
-    [pscustomobject]@{ Port = $BackendPort; Name = '后端' },
-    [pscustomobject]@{ Port = $FrontendPort; Name = '前端' }
+    [pscustomobject]@{ Port = $BackendPort; Name = '后端'; Alive = $backendAlive },
+    [pscustomobject]@{ Port = $FrontendPort; Name = '前端'; Alive = $frontendAlive }
 )
 if (-not $SkipAlgorithm -and $pythonExe) {
-    $portCheck += [pscustomobject]@{ Port = $AlgorithmPort; Name = '算法' }
+    $portCheck += [pscustomobject]@{ Port = $AlgorithmPort; Name = '算法'; Alive = $algoAlive }
 }
 foreach ($item in $portCheck) {
     $ownerPid = Get-PortOwnerPid $item.Port
-    if ($ownerPid) {
-        $procName = '未知进程'
-        try { $procName = (Get-Process -Id $ownerPid -ErrorAction Stop).ProcessName } catch { }
-        Fail ("$($item.Name)端口 $($item.Port) 已被占用（PID $ownerPid / $procName）") `
-             ("结束占用进程：taskkill /PID $ownerPid /F；或改端口重跑，例如 scripts\start-all.ps1 -BackendPort 8081")
+    if (-not $ownerPid) { continue }
+    if ($item.Alive) {
+        Write-Ok "$($item.Name)已在运行（端口 $($item.Port)，PID $ownerPid），本次跳过启动"
+        continue
     }
+    $procName = '未知进程'
+    try { $procName = (Get-Process -Id $ownerPid -ErrorAction Stop).ProcessName } catch { }
+    Fail ("$($item.Name)端口 $($item.Port) 已被占用（PID $ownerPid / $procName），且健康检查未通过，可能不是本项目服务") `
+         ("结束占用进程：taskkill /PID $ownerPid /F；或改端口重跑，例如 scripts\start-all.ps1 -BackendPort 8081")
 }
-Write-Ok '端口全部可用'
+if (-not ($backendAlive -or $frontendAlive -or $algoAlive)) {
+    Write-Ok '端口全部可用'
+}
 
 # ---------------------------------------------------------------
 # 后端
+if ($backendAlive) {
+    Write-Step '后端已在运行，跳过启动（需要重启请先 taskkill 对应 PID）'
+} else {
 Write-Step '准备后端'
 if (-not (Test-Path $JarPath)) {
     $mvnCmd = Get-Command mvn -ErrorAction SilentlyContinue
@@ -288,9 +322,13 @@ if (-not (Wait-Http "http://127.0.0.1:$BackendPort/doc.html" 150 '后端')) {
     Fail '后端启动失败或超时' '常见原因：数据库密码错误、3306 不通、端口被占用；JWT_SECRET 会由后端自动生成到 backend\.jwt-secret.local'
 }
 Write-Ok "后端已就绪：http://127.0.0.1:$BackendPort/doc.html"
+}
 
 # ---------------------------------------------------------------
 # 前端
+if ($frontendAlive) {
+    Write-Step '前端已在运行，跳过启动'
+} else {
 Write-Step '准备前端'
 $nodeModules = Join-Path $FrontendDir 'node_modules'
 if (-not (Test-Path $nodeModules)) {
@@ -325,11 +363,15 @@ if (-not (Wait-Http "http://localhost:$FrontendPort/" 120 '前端')) {
     Fail '前端启动失败或超时' '查看日志；常见原因：Node 版本过低、依赖不完整（删掉 node_modules 后重装）'
 }
 Write-Ok "前端已就绪：http://localhost:$FrontendPort"
+}
 
 # ---------------------------------------------------------------
 # 算法
 $algoStarted = $false
-if ($SkipAlgorithm) {
+if ($algoAlive) {
+    Write-Ok '算法服务已在运行，跳过启动'
+    $algoStarted = $true
+} elseif ($SkipAlgorithm) {
     Write-Warn2 '已跳过算法服务（-SkipAlgorithm）'
 } elseif (-not $pythonExe) {
     Write-Warn2 '跳过算法服务：缺少可用的 Python 环境'
@@ -363,8 +405,6 @@ if ($SkipAlgorithm) {
 }
 
 # ---------------------------------------------------------------
-Set-Content -Path (Join-Path $LogDir 'pids.txt') -Value ($StartedPids -join "`r`n") -Encoding UTF8
-
 Write-Title '启动完成'
 Write-Host "前端          http://localhost:$FrontendPort" -ForegroundColor Green
 Write-Host "后端接口文档  http://127.0.0.1:$BackendPort/doc.html" -ForegroundColor Green
@@ -376,8 +416,13 @@ Write-Host '演示账号（密码均为 123456）：' -ForegroundColor Cyan
 Write-Host '  管理员 13800000000 | 专家 13800001001 | 陪护 13800002101 | 家属 13800003001'
 Write-Host ''
 Write-Host "日志目录：$LogDir" -ForegroundColor Gray
-Write-Host ("进程 PID：" + ($StartedPids -join ', ') + "（同样写入 logs\pids.txt）") -ForegroundColor Gray
-Write-Host '停止服务：' -ForegroundColor Gray
-foreach ($p in $StartedPids) { Write-Host "  taskkill /PID $p /F" -ForegroundColor Gray }
+if ($StartedPids.Count -gt 0) {
+    Set-Content -Path (Join-Path $LogDir 'pids.txt') -Value ($StartedPids -join "`r`n") -Encoding UTF8
+    Write-Host ("本次新启动 PID：" + ($StartedPids -join ', ') + "（已写入 logs\pids.txt）") -ForegroundColor Gray
+    Write-Host '停止本次启动的服务：' -ForegroundColor Gray
+    foreach ($p in $StartedPids) { Write-Host "  taskkill /PID $p /F" -ForegroundColor Gray }
+} else {
+    Write-Host '三端均已在运行，本次没有新启动任何进程。' -ForegroundColor Gray
+}
 Write-Host ''
 Write-Host '提示：前端请用 localhost 访问（Vite 默认绑定 IPv6，127.0.0.1 可能打不开）。' -ForegroundColor Gray
