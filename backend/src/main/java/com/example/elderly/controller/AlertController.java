@@ -1,6 +1,7 @@
 package com.example.elderly.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.example.elderly.annotation.RequireRole;
 import com.example.elderly.common.PageResult;
 import com.example.elderly.common.Result;
 import com.example.elderly.dto.alert.AlertBatchDTO;
@@ -21,6 +22,8 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/alert")
 @RequiredArgsConstructor
+// 管理端告警页 + 陪护/主管端「告警处置」共用；具体写操作仍有数据范围校验
+@RequireRole({"admin", "staff", "caregiver", "supervisor"})
 public class AlertController {
     private final AlertService alertService;
 
@@ -29,6 +32,7 @@ public class AlertController {
      * 返回新告警的 ID。
      */
     @PostMapping("/create")
+    @RequireRole({"admin", "staff"})
     public Result<Long> create(@Valid @RequestBody AlertCreateDTO dto) {
         return Result.success(alertService.createAlert(dto));
     }
@@ -85,11 +89,13 @@ public class AlertController {
         return ok?Result.success():Result.fail(400,"警告不存在");
     }
     @PutMapping("/batch-process")
+    @RequireRole({"admin", "staff"})
     public Result<String> batchProcess(@Validated @RequestBody AlertBatchDTO dto){
         alertService.batchProcess(dto);
         return Result.success("批量处理成功");
     }
     @PutMapping("/batch-ignore")
+    @RequireRole({"admin", "staff"})
     public Result<String> batchIgnore(@Validated @RequestBody AlertBatchDTO dto){
         alertService.batchIgnore(dto);
         return Result.success("批量忽略成功");

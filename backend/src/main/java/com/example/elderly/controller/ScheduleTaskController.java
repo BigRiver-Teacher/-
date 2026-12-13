@@ -1,5 +1,6 @@
 package com.example.elderly.controller;
 
+import com.example.elderly.annotation.RequireRole;
 import com.example.elderly.common.exception.BusinessException;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.example.elderly.common.PageResult;
@@ -18,6 +19,8 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/schedule")
 @RequiredArgsConstructor
+// 管理端「日常康养日程」与陪护/主管端「今日任务」共用
+@RequireRole({"admin", "staff", "caregiver", "supervisor"})
 public class ScheduleTaskController {
     private final IScheduleTaskService scheduleTaskService;
     @GetMapping("/tasks")

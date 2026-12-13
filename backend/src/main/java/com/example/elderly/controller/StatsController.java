@@ -1,6 +1,7 @@
 package com.example.elderly.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.example.elderly.annotation.RequireRole;
 import com.example.elderly.common.Result;
 import com.example.elderly.entity.Alert;
 import com.example.elderly.entity.DataBackup;
@@ -28,6 +29,8 @@ import java.util.Map;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/stats")
+// 系统概览仅管理端首页/看板/个人中心使用
+@RequireRole({"admin", "staff"})
 public class StatsController {
     private final UserMapper userMapper;
     private final DataBackupMapper dataBackupMapper;

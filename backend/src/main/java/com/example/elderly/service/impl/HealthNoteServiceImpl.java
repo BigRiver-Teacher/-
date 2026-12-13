@@ -81,6 +81,8 @@ public class HealthNoteServiceImpl extends ServiceImpl<HealthNoteMapper, HealthN
         if(note==null){
             return false;
         }
+        // 归属校验：非管理员只能删除本人服务对象的健康备注
+        dataScopeUtil.assertElderAccessible(note.getElderId());
         return removeById(id);
     }
 }

@@ -57,6 +57,8 @@ public class FallRecordServiceImpl extends ServiceImpl<FallRecordMapper, FallRec
 
     @Override
     public Long add(FallRecordAddDTO dto) {
+        // 归属校验：只能为本人服务对象新增跌倒记录
+        dataScopeUtil.assertElderAccessible(dto.getElderId());
         FallRecord record = new FallRecord();
         record.setElderId(dto.getElderId());
         record.setElderName(dto.getElderName());
@@ -78,6 +80,9 @@ public class FallRecordServiceImpl extends ServiceImpl<FallRecordMapper, FallRec
         if(record==null){
             return false;
         }
+        // 归属校验：原记录与目标老人都必须在当前用户数据范围内，防止「改到自己名下」
+        dataScopeUtil.assertElderAccessible(record.getElderId());
+        dataScopeUtil.assertElderAccessible(dto.getElderId());
         record.setElderId(dto.getElderId());
         record.setElderName(dto.getElderName());
         record.setFallTime(dto.getFallTime());
@@ -97,6 +102,8 @@ public class FallRecordServiceImpl extends ServiceImpl<FallRecordMapper, FallRec
         if(record==null){
             return false;
         }
+        // 归属校验：非管理员只能删除本人服务对象的跌倒记录
+        dataScopeUtil.assertElderAccessible(record.getElderId());
         return removeById(id);
     }
 }

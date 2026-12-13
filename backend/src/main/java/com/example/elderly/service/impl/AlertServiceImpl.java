@@ -92,6 +92,8 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
         if(alert==null){
             return false;
         }
+        // 归属校验：非管理员只能处置本人服务对象的告警，防止按 ID 越权
+        dataScopeUtil.assertElderAccessible(alert.getElderId());
         alert.setStatus(AlertHandleStatusEnum.RESOLVED.getCode());
         alert.setHandler(dto.getHandler());
         alert.setHandleNote(dto.getHandleNote());
@@ -108,6 +110,8 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
         if(alert==null){
             return false;
         }
+        // 归属校验：非管理员只能忽略本人服务对象的告警
+        dataScopeUtil.assertElderAccessible(alert.getElderId());
         alert.setStatus(AlertHandleStatusEnum.IGNORED.getCode());
         alert.setRead(1);
         return updateById( alert);
@@ -119,6 +123,8 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
         if(alert==null){
             return false;
         }
+        // 归属校验：非管理员只能标记本人服务对象的告警为已读
+        dataScopeUtil.assertElderAccessible(alert.getElderId());
         alert.setRead(1);
         return updateById( alert);
     }
@@ -130,6 +136,8 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
             if(alert==null){
                  continue;
             }
+            // 归属校验：任一记录越权都会抛 403 并整批回滚（前端只会选中本人范围数据）
+            dataScopeUtil.assertElderAccessible(alert.getElderId());
             alert.setStatus(AlertHandleStatusEnum.RESOLVED.getCode());
             alert.setHandler(dto.getHandle());
             alert.setHandleNote(dto.getHandleNote());
@@ -148,6 +156,8 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
             if(alert==null){
                 continue;
             }
+            // 归属校验：任一记录越权都会抛 403 并整批回滚
+            dataScopeUtil.assertElderAccessible(alert.getElderId());
             alert.setStatus(AlertHandleStatusEnum.IGNORED.getCode());
             alert.setRead(1);
             updateById(alert);

@@ -70,7 +70,7 @@
             :show-file-list="false"
             :auto-upload="false"
             :on-change="onFileChange"
-            accept="image/*,.pdf,.doc,.docx"
+            accept=".jpg,.jpeg,.png,.gif,.webp,.bmp,.pdf,.doc,.docx"
           >
             <el-button :icon="Picture" circle text title="发送图片/文件" />
           </el-upload>

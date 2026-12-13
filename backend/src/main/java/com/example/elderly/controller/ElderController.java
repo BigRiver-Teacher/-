@@ -1,5 +1,6 @@
 package com.example.elderly.controller;
 
+import com.example.elderly.annotation.RequireRole;
 import com.example.elderly.common.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
 import com.example.elderly.common.Result;
@@ -15,6 +16,8 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/elder")
+// 专家端只读老人档案（ExpertElder），写操作在方法级收紧为管理员/员工
+@RequireRole({"admin", "staff", "expert"})
 public class ElderController {
     private final ElderService elderService;
     @GetMapping("/list")
@@ -30,6 +33,7 @@ public class ElderController {
         return Result.success(pageVO);
     }
     @PostMapping
+    @RequireRole({"admin", "staff"})
     public Result<Long> add(@Validated @RequestBody ElderDTO dto){
         Long newId = elderService.addElder(dto);
         return Result.success(newId);
@@ -43,6 +47,7 @@ public class ElderController {
         return Result.success(elder);
     }
     @PutMapping("/{id}")
+    @RequireRole({"admin", "staff"})
     public Result<Void> update(@PathVariable Long id, @Validated @RequestBody ElderDTO dto){
         Boolean flag = elderService.updateElder(id, dto);
         if(!flag){
@@ -51,6 +56,7 @@ public class ElderController {
         return Result.success();
     }
     @DeleteMapping("/{id}")
+    @RequireRole({"admin", "staff"})
     public Result<Void>delete(@PathVariable Long id){
         Boolean flag = elderService.deleteElder(id);
         if(!flag){

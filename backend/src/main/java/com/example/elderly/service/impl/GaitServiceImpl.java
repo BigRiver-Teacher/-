@@ -50,6 +50,8 @@ public class GaitServiceImpl extends ServiceImpl<GaitMapper,GaitRecord> implemen
 
     @Override
     public Long addGait(GaitDTO dto) {
+        // 归属校验：只能为本人服务对象新增步态记录
+        dataScopeUtil.assertElderAccessible(dto.getElderId());
         GaitRecord record = new GaitRecord();
         record.setName(dto.getName());
         record.setElderId(dto.getElderId());
@@ -65,6 +67,12 @@ public class GaitServiceImpl extends ServiceImpl<GaitMapper,GaitRecord> implemen
 
     @Override
     public Boolean deleteGait(Long id) {
+        GaitRecord record = getById(id);
+        if (record == null) {
+            return false;
+        }
+        // 归属校验：非管理员只能删除本人服务对象的步态记录
+        dataScopeUtil.assertElderAccessible(record.getElderId());
         return removeById(id);
     }
 }

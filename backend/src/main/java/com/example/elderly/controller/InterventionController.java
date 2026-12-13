@@ -1,5 +1,6 @@
 package com.example.elderly.controller;
 
+import com.example.elderly.annotation.RequireRole;
 import com.example.elderly.common.Result;
 import com.example.elderly.dto.intervention.*;
 import com.example.elderly.entity.Intervention;
@@ -16,11 +17,14 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/intervention")
+// 方案的增删改审仅管理端；专家端只读「干预方案建议」由方法级放行
+@RequireRole({"admin", "staff"})
 public class InterventionController {
     private final InterventionService interventionService;
     private final InterventionRecordService recordService;
 
     @GetMapping("/list")
+    @RequireRole({"admin", "staff", "expert"})
     public Result<PageVO<Intervention>> list(InterventionQueryDTO dto) {
         return Result.success(interventionService.pageList(dto));
     }
@@ -74,12 +78,14 @@ public class InterventionController {
     }
 
     @GetMapping("/{id}")
+    @RequireRole({"admin", "staff", "expert"})
     public Result<Intervention> detail(@PathVariable Long id) {
         Intervention intervention = interventionService.getDetailById(id);
         return Result.success(intervention);
     }
 
     @GetMapping("/records/{id}")
+    @RequireRole({"admin", "staff", "expert"})
     public Result<PageVO<InterventionRecord>> recordList(
             @PathVariable Long id,
             @RequestParam(defaultValue = "1") Integer page,

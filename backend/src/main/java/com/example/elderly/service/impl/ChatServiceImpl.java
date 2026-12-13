@@ -35,13 +35,17 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
@@ -49,6 +53,13 @@ public class ChatServiceImpl implements ChatService {
 
     private static final String TYPE_CONSULT = "CONSULT";
     private static final String TYPE_CAREGIVER = "CAREGIVER";
+
+    /** 附件大小上限，与 application.properties 的 multipart 配置保持一致。 */
+    private static final long MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024L;
+
+    /** 允许的附件扩展名：图片 + 常用文档，与前端 accept 保持一致。 */
+    private static final Set<String> ALLOWED_ATTACHMENT_EXTENSIONS = Set.of(
+            "jpg", "jpeg", "png", "gif", "bmp", "webp", "pdf", "doc", "docx");
 
     @Resource
     private ConversationMapper conversationMapper;
@@ -376,29 +387,89 @@ public class ChatServiceImpl implements ChatService {
 
     @Override
     public MessageAttachment uploadAttachment(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException(400, "上传文件不能为空");
+        }
+        if (file.getSize() > MAX_ATTACHMENT_SIZE) {
+            throw new BusinessException(400, "附件不能超过 10MB");
+        }
+        // 只取原始文件名的最后一段，避免 ../ 或 C:\ 之类的路径参与拼路径
+        String rawName = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().replace('\\', '/');
+        String originalName = rawName.substring(rawName.lastIndexOf('/') + 1).trim();
+        if (originalName.isEmpty()) {
+            originalName = "file";
+        }
+        String ext = extensionOf(originalName);
+        if (!ALLOWED_ATTACHMENT_EXTENSIONS.contains(ext)) {
+            throw new BusinessException(400, "不支持的附件类型，仅允许图片或 pdf/doc/docx");
+        }
+        if (!matchesMagic(file, ext)) {
+            throw new BusinessException(400, "文件内容与扩展名不匹配，请重新选择");
+        }
+
         // 附件目录由 app.upload.dir 控制（默认 uploads/），与 /uploads/** 静态映射保持一致
         File base = new File(uploadDir);
         if (!base.isAbsolute()) {
             base = new File(System.getProperty("user.dir"), uploadDir);
         }
         File dirFile = new File(base, "attachments");
-        if (!dirFile.exists()) {
-            dirFile.mkdirs();
+        if (!dirFile.exists() && !dirFile.mkdirs()) {
+            throw new BusinessException(500, "附件目录创建失败");
         }
-        String dir = "uploads/attachments";
-        String originalName = file.getOriginalFilename();
-        String savedName = System.currentTimeMillis() + "_" + (originalName != null ? originalName : "file");
+        // 落盘名与原始名解耦：UUID 命名，杜绝目录穿越、同名覆盖与路径可猜
+        String savedName = UUID.randomUUID().toString().replace("-", "") + "." + ext;
         try {
             file.transferTo(new File(dirFile, savedName));
         } catch (Exception e) {
             throw new BusinessException(500, "文件保存失败");
         }
         MessageAttachment att = new MessageAttachment();
+        // 原始文件名只入库用于展示，不参与路径拼接
         att.setFileName(originalName);
         att.setFileType(file.getContentType());
-        att.setFilePath(dir + "/" + savedName);
+        att.setFilePath("uploads/attachments/" + savedName);
         att.setFileSize(file.getSize());
         return att;
+    }
+
+    /** 取小写扩展名，无扩展名返回空串。 */
+    private static String extensionOf(String fileName) {
+        int dot = fileName.lastIndexOf('.');
+        return dot < 0 ? "" : fileName.substring(dot + 1).toLowerCase(Locale.ROOT);
+    }
+
+    /** 按扩展名校验文件头，拦截「改后缀」上传非预期内容。 */
+    private static boolean matchesMagic(MultipartFile file, String ext) {
+        byte[] head;
+        try (InputStream in = file.getInputStream()) {
+            head = in.readNBytes(16);
+        } catch (IOException e) {
+            return false;
+        }
+        return switch (ext) {
+            case "jpg", "jpeg" -> startsWithAt(head, 0, 0xFF, 0xD8, 0xFF);
+            case "png" -> startsWithAt(head, 0, 0x89, 0x50, 0x4E, 0x47);
+            case "gif" -> startsWithAt(head, 0, 0x47, 0x49, 0x46, 0x38);
+            case "bmp" -> startsWithAt(head, 0, 0x42, 0x4D);
+            case "webp" -> startsWithAt(head, 0, 0x52, 0x49, 0x46, 0x46)
+                    && startsWithAt(head, 8, 0x57, 0x45, 0x42, 0x50);
+            case "pdf" -> startsWithAt(head, 0, 0x25, 0x50, 0x44, 0x46);
+            case "doc" -> startsWithAt(head, 0, 0xD0, 0xCF, 0x11, 0xE0);
+            case "docx" -> startsWithAt(head, 0, 0x50, 0x4B, 0x03, 0x04);
+            default -> false;
+        };
+    }
+
+    private static boolean startsWithAt(byte[] data, int offset, int... expected) {
+        if (data.length < offset + expected.length) {
+            return false;
+        }
+        for (int i = 0; i < expected.length; i++) {
+            if ((data[offset + i] & 0xFF) != expected[i]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private Conversation checkAccess(Long conversationId, Long userId) {
