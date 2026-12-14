@@ -110,6 +110,17 @@ class TrackManager:
             return None
         return self.tracks[track_id].prev_cog_height
 
+    def get_buffer_progress(self, track_id: int) -> tuple[int, int]:
+        """Return the actual window fill and capacity for display purposes.
+
+        This is a read-only view of the existing deque; it does not alter the
+        sequence or the classifier's readiness check.
+        """
+        if track_id not in self.tracks:
+            return 0, self.window_size
+        track = self.tracks[track_id]
+        return len(track.features), track.window_size
+
     def set_classification(
         self, track_id: int, classification: str, confidence: float
     ) -> None:

@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | 前端 | Vue 3 + TypeScript + Vite + Element Plus + ECharts + Pinia | 5173（预览 4173） | 四端界面（管理员/专家/陪护/老人端，含陪护主管），同一登录页按手机号识别 5 类角色分端 |
 | 后端 | Spring Boot 3.3.4 + MyBatis-Plus + MySQL 8（Java 17） | 8080 | REST 接口、JWT 默认拒绝鉴权 + 服务端 RBAC、业务逻辑 |
-| 算法 | FastAPI + YOLO11n-pose + BoT-SORT + LSTM v2（八特征、二分类） | 8001 | 视频跌倒检测，输出 12 字段事件 JSON 与标注视频；可选 API Key 鉴权 |
+| 算法 | FastAPI + YOLO11n-pose + BoT-SORT + LSTM v2（八特征、二分类） | 8001 | 视频跌倒检测，输出 12 字段事件 JSON 与标注视频（含可解释 HUD、动作异常快提示）；可选 API Key 鉴权 |
 
 ## 目录结构
 
@@ -92,7 +92,6 @@ scripts\start-all.ps1 -BackendPort 8081 -FrontendPort 5174 -AlgorithmPort 8002
 日志统一写入 `logs/`（`backend.log`、`frontend.log`、`algorithm.log` 及对应 `.error.log`）。
 
 > 脚本只检查 3306 是否监听、不负责建库建表。首次拉代码请先做下面的「第 0 步」。
-> **可以重复执行**：已在运行的服务会被健康探测识别并跳过，只补起缺的那一端，不会因"端口被占用"直接退出。
 
 ### 第 0 步：初始化数据库
 
@@ -272,6 +271,8 @@ scripts\99-verify.bat
 | `FALL_DEVICE` | 空 | `cuda` / `cpu` / 留空自动 |
 | `FALL_CONFIDENCE_THRESHOLD` | `0.40` | 服务级跌倒置信度阈值（请求可用 `confidence` 覆盖） |
 | `FALL_COOLDOWN_FRAMES` | `90` | 服务级告警冷却帧数（请求可用 `cooldown` 覆盖） |
+| `FALL_HUD_MODE` | `compact` | 标注视频 HUD：`off` / `compact` / `detail`；仅展示，不参与判断 |
+| `FALL_FAST_HINT_ENABLED` | `true` | 动作异常快提示开关；仅展示，不创建事件/告警 |
 | `FALL_API_KEY` | 空 | 接口鉴权 Key。**留空则不启用鉴权**；设置后除 `/health` 与文档外，所有接口需带 `X-API-Key` 头 |
 | `FALL_MAX_UPLOAD_MB` | `500` | 上传视频大小上限（MB），超限返回 413 |
 | `FALL_PORT` | `8001` | 服务端口 |

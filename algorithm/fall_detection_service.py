@@ -61,6 +61,8 @@ class FallDetectionService:
         upload_dir: str = "uploads",
         output_dir: str = "outputs",
         max_workers: int = 1,
+        hud_mode: str = "compact",
+        fast_hint_enabled: Optional[bool] = None,
     ) -> None:
         """初始化服务配置（不加载模型，模型在 load() 时预加载）。
 
@@ -75,6 +77,8 @@ class FallDetectionService:
             upload_dir: 上传视频保存目录。
             output_dir: 标注视频输出目录。
             max_workers: 异步任务线程数（检测为计算密集型，默认 1 串行）。
+            hud_mode: 标注视频 HUD 模式（off / compact / detail），默认 compact。
+            fast_hint_enabled: 是否启用动作异常快提示（None 表示读 FALL_FAST_HINT_ENABLED）。
         """
         # 解析为绝对路径：load() 会临时切换工作目录，相对路径会被二次解析而定位失败
         self.model_dir = Path(model_dir).resolve()
@@ -98,6 +102,13 @@ class FallDetectionService:
         except ValueError:
             logger.warning("FALL_OUTPUT_RETENTION_DAYS 非法，回退为 3 天")
             self.output_retention_days = 3
+
+        self.hud_mode = self._normalize_hud_mode(hud_mode)
+        self.fast_hint_enabled = (
+            self._env_bool("FALL_FAST_HINT_ENABLED", True)
+            if fast_hint_enabled is None
+            else bool(fast_hint_enabled)
+        )
 
         # 模型对象（延迟加载）
         self._pipeline: Any = None
@@ -162,6 +173,29 @@ class FallDetectionService:
     # ------------------------------------------------------------------
     # 模型加载
     # ------------------------------------------------------------------
+    @staticmethod
+    def _normalize_hud_mode(value: Optional[str]) -> str:
+        """校验 HUD 模式；非法值回退 compact，避免服务因配置笔误无法启动。"""
+        mode = (value or "compact").strip().lower()
+        if mode in {"off", "compact", "detail"}:
+            return mode
+        logger.warning("FALL_HUD_MODE=%r 非法，回退为 compact", value)
+        return "compact"
+
+    @staticmethod
+    def _env_bool(name: str, default: bool) -> bool:
+        """布尔环境变量解析；非法值回退为关闭（快提示的安全默认）。"""
+        raw = os.getenv(name)
+        if raw is None or not raw.strip():
+            return default
+        value = raw.strip().lower()
+        if value in {"1", "true", "yes", "on"}:
+            return True
+        if value in {"0", "false", "no", "off"}:
+            return False
+        logger.warning("%s=%r 非法，已关闭该功能", name, raw)
+        return False
+
     def _default_yolo_name(self) -> str:
         """目录内自动择优：优先改进版 v2 权重，缺失则用原版 v1。"""
         if (self.model_dir / self.YOLO_V2).exists():
@@ -221,6 +255,7 @@ class FallDetectionService:
 
             # 延迟导入：仅在实际运行时依赖 torch / ultralytics，避免影响无模型的启动
             from src.pipeline import FallDetectionPipeline
+            from src.quick_hint import QuickHintConfig
 
             old_cwd = os.getcwd()
             os.chdir(self.model_dir)  # 切换工作目录，保证模型内部相对路径（缓存/配置）可用
@@ -232,6 +267,10 @@ class FallDetectionService:
                     confidence_threshold=self.confidence_threshold,
                     cooldown_frames=self.cooldown_frames,
                     tracker_config=str(self.model_dir / self.tracker_config),
+                    hud_mode=self.hud_mode,
+                    quick_hint_config=QuickHintConfig.from_env(
+                        enabled=self.fast_hint_enabled
+                    ),
                 )
             finally:
                 os.chdir(old_cwd)
@@ -302,6 +341,8 @@ class FallDetectionService:
             "device": getattr(self._pipeline, "device", None) if self._pipeline else self.device,
             "confidence_threshold": self.confidence_threshold,
             "cooldown_frames": self.cooldown_frames,
+            "hud_mode": self.hud_mode,
+            "fast_hint_enabled": self.fast_hint_enabled,
         }
 
     # ------------------------------------------------------------------

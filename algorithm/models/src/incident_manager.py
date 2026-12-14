@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from src.video_io import format_timestamp
+from src.time_utils import format_timestamp
 
 
 @dataclass
@@ -66,19 +66,19 @@ class FallIncidentManager:
         confidence: float,
         appearance_similarity: float | None = None,
     ) -> FallIncident:
-        """Create/update an incident, reconnecting a lost target only with ReID evidence."""
+        """Create/update an incident.
+
+        A new logical person is reconnected to a lost event only when explicit
+        appearance evidence reaches ``reid_match_threshold``. Without ReID
+        evidence, two concurrent people are treated as two independent fall
+        events: a lone ``target_lost`` event must never absorb an unrelated
+        person who falls later.
+        """
         incident = self._by_person.get(person_id)
         reconnected = False
         if incident is None:
             incident = self._find_reconnect_candidate(person_id, appearance_similarity)
             if incident is None:
-                lost = [
-                    item for item in self.active_incidents() if item.target_status == "target_lost"
-                ]
-                if len(lost) == 1:
-                    lost[0].candidate_person_ids.add(person_id)
-                    lost[0].target_status = "target_pending_confirmation"
-                    return lost[0]
                 incident = FallIncident(
                     event_id=self._next_event_id,
                     person_id=person_id,
@@ -110,9 +110,8 @@ class FallIncidentManager:
     ) -> None:
         """Mark missing targets without expiring their alarm event or drawing a stale box.
 
-        A pending candidate must survive this same-frame refresh: the candidate is
-        a *different* raw track, so a naive visibility check would immediately
-        revert it to target_lost and make the TARGET PENDING hint unreachable.
+        ``target_pending_confirmation`` is retained for external ReID candidate
+        integrations; the built-in no-ReID pipeline never creates that state.
         """
         for incident in self.active_incidents():
             if incident.target_status == "target_pending_confirmation":
@@ -140,15 +139,12 @@ class FallIncidentManager:
     def _find_reconnect_candidate(
         self, person_id: int, appearance_similarity: float | None
     ) -> FallIncident | None:
-        # Confirmed candidate: a repeated fall report from the same new person on a
-        # later frame reconnects the pending event without needing a ReID model.
-        for item in self.active_incidents():
-            if (
-                item.target_status == "target_pending_confirmation"
-                and person_id in item.candidate_person_ids
-            ):
-                return item
-        # Optional appearance evidence (reserved for an external ReID embedder).
+        """Reconnect only with explicit appearance evidence.
+
+        ``person_id`` is intentionally unused until a real ReID embedder is
+        wired in; this keeps the current no-ReID behavior conservative.
+        """
+        del person_id
         if appearance_similarity is None or appearance_similarity < self.reid_match_threshold:
             return None
         lost = [item for item in self.active_incidents() if item.target_status == "target_lost"]

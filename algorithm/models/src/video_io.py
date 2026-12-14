@@ -10,6 +10,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from src.time_utils import format_timestamp
+
 logger = logging.getLogger(__name__)
 
 # 与 fall_detection_routes.ALLOWED_EXTENSIONS 保持一致；
@@ -244,17 +246,6 @@ class VideoWriter:
     @property
     def frame_count(self) -> int:
         return self._frame_count
-
-
-def format_timestamp(frame_num: int, fps: float) -> str:
-    """Convert frame number to HH:MM:SS.ms timestamp."""
-    if fps <= 0 or frame_num < 0:
-        return "00:00:00.000"
-    total_seconds = frame_num / fps
-    hours = int(total_seconds // 3600)
-    minutes = int((total_seconds % 3600) // 60)
-    seconds = total_seconds % 60
-    return f"{hours:02d}:{minutes:02d}:{seconds:06.3f}"
 
 
 def format_duration(seconds: float) -> str:

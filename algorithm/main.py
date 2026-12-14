@@ -65,6 +65,7 @@ def build_service() -> FallDetectionService:
         upload_dir=os.getenv("FALL_UPLOAD_DIR", "uploads"),
         output_dir=os.getenv("FALL_OUTPUT_DIR", "outputs"),
         max_workers=int(os.getenv("FALL_MAX_WORKERS", "1")),
+        hud_mode=os.getenv("FALL_HUD_MODE", "compact"),
     )
 
 

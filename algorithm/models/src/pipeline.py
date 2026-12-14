@@ -18,15 +18,25 @@ from src.detector import PersonDetector
 from src.fall_state import FallStateGate
 from src.feature_extraction import FeatureExtractor
 from src.feature_extraction_v2 import FeatureExtractorV2
+from src.hud import (
+    HudObservation,
+    HudRenderer,
+    features_from_vector,
+    normalize_hud_mode,
+    resolve_status,
+    status_color,
+)
 from src.model_config import resolve_model_config
 from src.incident_manager import FallIncidentManager
 from src.person_identity import LogicalPersonResolver, PersonObservation
+from src.quick_hint import INACTIVE, QuickHintConfig, QuickHintProcessor
 from src.track_manager import TrackManager
 from src.utils import (
     COLOR_GREEN,
     COLOR_ORANGE,
     COLOR_RED,
     draw_alert,
+    draw_bbox,
     draw_skeleton,
     draw_status_bar,
 )
@@ -77,6 +87,8 @@ class FallDetectionPipeline:
         confidence_threshold: float = 0.40,
         cooldown_frames: int = 90,
         tracker_config: str = "configs/botsort.yaml",
+        hud_mode: str = "compact",
+        quick_hint_config: QuickHintConfig | None = None,
     ):
         if device is None:
             self.device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -113,6 +125,11 @@ class FallDetectionPipeline:
         # Settings
         self.confidence_threshold = confidence_threshold
         self.cooldown_frames = cooldown_frames
+        # HUD is a presentation layer; changing it must not change decisions.
+        self.hud_mode = normalize_hud_mode(hud_mode)
+        self.hud_renderer = HudRenderer(self.hud_mode)
+        self.quick_hint_config = quick_hint_config or QuickHintConfig()
+        self.quick_hint = QuickHintProcessor(self.quick_hint_config)
 
         # State
         self._interrupted = False
@@ -140,6 +157,8 @@ class FallDetectionPipeline:
         self.person_resolver.reset()
         self.incident_manager.reset()
         self.fall_state_gate = FallStateGate()
+        self.hud_renderer.reset()
+        self.quick_hint.reset()
         self.detector.reset_tracker()
 
         # Setup signal handler for graceful Ctrl+C
@@ -166,6 +185,9 @@ class FallDetectionPipeline:
                     writer = VideoWriter(output_path, meta.width, meta.height, meta.fps)
                     stack.enter_context(writer)
 
+                # All drawing is skipped when no annotated video is requested.
+                draw_enabled = writer is not None
+
                 logger.info(
                     f"Processing {input_path.name}: "
                     f"{meta.width}x{meta.height} @ {meta.fps:.1f}fps, "
@@ -186,11 +208,17 @@ class FallDetectionPipeline:
                         for person in frame_result.persons
                         if person.track_id >= 0
                     ]
+                    visible_boxes = [
+                        person.bbox
+                        for person in frame_result.persons
+                        if person.track_id >= 0
+                    ]
                     logical_ids = self.person_resolver.resolve_frame(observations, frame_num)
                     ambiguous_raw_ids = self.person_resolver.ambiguous_raw_ids
 
                     # 2. Extract features + classify per person
                     active_person_ids = set()
+                    hud_observations: list[HudObservation] = []
                     for person in frame_result.persons:
                         if person.track_id < 0:
                             continue
@@ -200,14 +228,15 @@ class FallDetectionPipeline:
                         if not _identity_is_confirmed(
                             raw_track_id, logical_ids, ambiguous_raw_ids
                         ):
-                            self._draw_label_scaled(
-                                frame,
-                                person.bbox,
-                                "TARGET UNCERTAIN",
-                                COLOR_ORANGE,
-                                "normal",
-                                scale,
-                            )
+                            if draw_enabled:
+                                self._draw_label_scaled(
+                                    frame,
+                                    person.bbox,
+                                    "TARGET UNCERTAIN",
+                                    COLOR_ORANGE,
+                                    "normal",
+                                    scale,
+                                )
                             continue
 
                         person_id = logical_ids[raw_track_id]
@@ -221,13 +250,35 @@ class FallDetectionPipeline:
                         )
                         self.track_manager.update(person_id, features, frame_num)
 
-                        # Classify if buffer is full
-                        seq = self.track_manager.get_sequence(person_id)
+                        # Presentation-only fast clue. It uses the already
+                        # extracted per-frame features and runs before the LSTM
+                        # classification; it cannot create events or alerts.
+                        quick_hint_status = INACTIVE
+                        if (
+                            draw_enabled
+                            and self.hud_mode != "off"
+                            and self.quick_hint_config.enabled
+                        ):
+                            quick_hint_status = self.quick_hint.update(
+                                person_id,
+                                features,
+                                frame_num,
+                                meta.fps,
+                                self.feature_version,
+                            )
+
+                        # Keep the raw LSTM result separate from the gate's
+                        # display state. The HUD must show the predicted
+                        # class's own score, not a normal score relabelled as
+                        # a fall probability.
+                        raw_state: str | None = None
+                        raw_score: float | None = None
                         state = "normal"
                         conf = 0.0
-
+                        seq = self.track_manager.get_sequence(person_id)
                         if seq is not None:
-                            state, conf = self._classify(seq)
+                            raw_state, raw_score = self._classify(seq)
+                            state, conf = raw_state, raw_score
 
                         decision = self.fall_state_gate.update(person_id, state, conf)
                         state = decision.display_state
@@ -253,38 +304,98 @@ class FallDetectionPipeline:
                                 person_id, incident.person_id, incident.target_status
                             )
                         )
-                        if show_fall_label:
-                            display_state = state
-                        else:
-                            display_state = "normal"
-
+                        display_state = state if show_fall_label else "normal"
                         color = STATE_COLORS.get(display_state, COLOR_GREEN)
 
-                        # Build label — always show class with confidence
-                        state_labels = {
-                            "normal": "NORMAL",
-                            "falling": "FALLING",
-                            "fallen": "FALLEN",
-                        }
-                        if incident is not None and not show_fall_label:
-                            label = "TARGET UNCERTAIN"
-                            color = COLOR_ORANGE
-                        elif display_state != "normal":
-                            label = (
-                                f"P:{person_id} "
-                                f"{state_labels[display_state]} {conf:.0%}"
-                            )
-                        else:
-                            label = f"P:{person_id} {state_labels[display_state]}"
+                        # Formal event wins and explicitly clears the hint.
+                        if show_fall_label:
+                            self.quick_hint.clear(person_id)
+                            quick_hint_status = INACTIVE
 
-                        draw_skeleton(
-                            frame, person.keypoints, color=color,
-                            thickness=max(2, int(2 * scale)),
-                            point_radius=max(4, int(4 * scale)),
-                        )
-                        self._draw_label_scaled(
-                            frame, person.bbox, label, color, state, scale
-                        )
+                        if draw_enabled:
+                            if self.hud_mode == "off":
+                                # Original annotation style, kept as the
+                                # comparison baseline for HUD off/on tests.
+                                state_labels = {
+                                    "normal": "NORMAL",
+                                    "falling": "FALLING",
+                                    "fallen": "FALLEN",
+                                }
+                                if incident is not None and not show_fall_label:
+                                    label = "TARGET UNCERTAIN"
+                                    label_color = COLOR_ORANGE
+                                elif display_state != "normal":
+                                    label = (
+                                        f"P:{person_id} "
+                                        f"{state_labels[display_state]} {conf:.0%}"
+                                    )
+                                    label_color = color
+                                else:
+                                    label = f"P:{person_id} {state_labels[display_state]}"
+                                    label_color = color
+
+                                draw_skeleton(
+                                    frame, person.keypoints, color=label_color,
+                                    thickness=max(2, int(2 * scale)),
+                                    point_radius=max(4, int(4 * scale)),
+                                )
+                                self._draw_label_scaled(
+                                    frame, person.bbox, label, label_color, state, scale
+                                )
+                            elif incident is not None and not show_fall_label:
+                                # Never attach an active event to a person the
+                                # incident manager has not confirmed as target.
+                                self.quick_hint.clear(person_id)
+                                self._draw_label_scaled(
+                                    frame,
+                                    person.bbox,
+                                    f"P:{person_id} TARGET UNCERTAIN",
+                                    COLOR_ORANGE,
+                                    "normal",
+                                    scale,
+                                )
+                            else:
+                                window_fill, window_capacity = (
+                                    self.track_manager.get_buffer_progress(person_id)
+                                )
+                                hud_observation = HudObservation(
+                                    person_id=person_id,
+                                    bbox=person.bbox,
+                                    raw_state=raw_state,
+                                    raw_score=raw_score,
+                                    window_fill=window_fill,
+                                    window_capacity=window_capacity,
+                                    gate_count=decision.confirmation_count,
+                                    gate_required=decision.confirmation_required,
+                                    gate_confirmed=decision.is_confirmed,
+                                    event_threshold=self.confidence_threshold,
+                                    formal_event=show_fall_label,
+                                    event_id=incident.event_id if incident is not None else None,
+                                    features=features_from_vector(
+                                        features, self.feature_version
+                                    ),
+                                    quick_hint_active=quick_hint_status.active,
+                                    quick_hint_reason=quick_hint_status.reason,
+                                    quick_hint_start_frame=quick_hint_status.start_frame,
+                                )
+                                hud_observations.append(hud_observation)
+                                hud_color = status_color(
+                                    resolve_status(hud_observation), raw_state
+                                )
+                                draw_skeleton(
+                                    frame, person.keypoints, color=hud_color,
+                                    thickness=max(2, int(2 * scale)),
+                                    point_radius=max(4, int(4 * scale)),
+                                )
+                                draw_bbox(
+                                    frame,
+                                    person.bbox,
+                                    color=hud_color,
+                                    thickness=max(2, int(2 * _label_scale(scale))),
+                                )
+
+                    # Do not let a missing/replaced person inherit a hint.
+                    self.quick_hint.retain(active_person_ids)
 
                     # Draw alerts based on current per-person state
                     self.fall_state_gate.discard_missing(active_person_ids)
@@ -292,31 +403,47 @@ class FallDetectionPipeline:
                     self.incident_manager.refresh_visible_people(
                         active_person_ids, frame_num, lost_timeout
                     )
-                    incidents_by_person = {
-                        incident.person_id: incident
-                        for incident in self.incident_manager.active_incidents()
-                    }
-                    alert_scale = max(meta.height / 720, 1.0)
-                    has_falling = False
-                    has_fallen = False
-                    fallen_duration = 0.0
-                    alert_incident = None
+                    if draw_enabled:
+                        incidents_by_person = {
+                            incident.person_id: incident
+                            for incident in self.incident_manager.active_incidents()
+                        }
+                        alert_scale = max(meta.height / 720, 1.0)
+                        has_falling = False
+                        has_fallen = False
+                        fallen_duration = 0.0
+                        alert_incident = None
 
-                    for person in frame_result.persons:
-                        if person.track_id < 0:
-                            continue
-                        if not _identity_is_confirmed(
-                            person.track_id, logical_ids, ambiguous_raw_ids
-                        ):
-                            continue
-                        person_id = logical_ids[person.track_id]
-                        t_state, t_conf = self.track_manager.get_classification(person_id)
-                        if t_state == "falling" and t_conf >= self.confidence_threshold:
-                            has_falling = True
-                        elif t_state == "fallen" and t_conf >= self.confidence_threshold:
-                            has_fallen = True
-                            if person_id in incidents_by_person:
-                                incident = incidents_by_person[person_id]
+                        for person in frame_result.persons:
+                            if person.track_id < 0:
+                                continue
+                            if not _identity_is_confirmed(
+                                person.track_id, logical_ids, ambiguous_raw_ids
+                            ):
+                                continue
+                            person_id = logical_ids[person.track_id]
+                            t_state, t_conf = self.track_manager.get_classification(person_id)
+                            if t_state == "falling" and t_conf >= self.confidence_threshold:
+                                has_falling = True
+                            elif t_state == "fallen" and t_conf >= self.confidence_threshold:
+                                has_fallen = True
+                                if person_id in incidents_by_person:
+                                    incident = incidents_by_person[person_id]
+                                    alert_incident = incident
+                                    fallen_duration = max(
+                                        fallen_duration,
+                                        (frame_num - incident.start_frame)
+                                        / max(meta.fps, 1),
+                                    )
+
+                        # Keep the alert during a short detection loss, but never draw a stale bbox.
+                        for incident in self.incident_manager.active_incidents():
+                            if (
+                                incident.target_status
+                                in ("target_lost", "target_pending_confirmation")
+                                and frame_num - incident.last_seen_frame <= lost_timeout
+                            ):
+                                has_fallen = True
                                 alert_incident = incident
                                 fallen_duration = max(
                                     fallen_duration,
@@ -324,49 +451,52 @@ class FallDetectionPipeline:
                                     / max(meta.fps, 1),
                                 )
 
-                    # Keep the alert during a short detection loss, but never draw a stale bbox.
-                    for incident in self.incident_manager.active_incidents():
-                        if (
-                            incident.target_status in ("target_lost", "target_pending_confirmation")
-                            and frame_num - incident.last_seen_frame <= lost_timeout
-                        ):
-                            has_fallen = True
-                            alert_incident = incident
-                            fallen_duration = max(
-                                fallen_duration,
-                                (frame_num - incident.start_frame)
-                                / max(meta.fps, 1),
+                        if has_falling:
+                            draw_alert(
+                                frame, "!! FALL DETECTED !!",
+                                color=COLOR_RED,
+                                font_scale=1.2 * alert_scale,
+                                thickness=max(3, int(3 * alert_scale)),
+                            )
+                        elif has_fallen:
+                            event_label = "PERSON FALLEN"
+                            if alert_incident is not None:
+                                if alert_incident.target_status == "target_lost":
+                                    event_label = (
+                                        f"FALL EVENT #{alert_incident.event_id}: TARGET LOST"
+                                    )
+                                elif alert_incident.target_status == "target_pending_confirmation":
+                                    event_label = (
+                                        f"FALL EVENT #{alert_incident.event_id}: TARGET PENDING"
+                                    )
+                            draw_alert(
+                                frame,
+                                f"{event_label} ({fallen_duration:.1f}s)",
+                                color=COLOR_ORANGE,
+                                font_scale=1.2 * alert_scale,
+                                thickness=max(3, int(3 * alert_scale)),
                             )
 
-                    if has_falling:
-                        draw_alert(
-                            frame, "!! FALL DETECTED !!",
-                            color=COLOR_RED,
-                            font_scale=1.2 * alert_scale,
-                            thickness=max(3, int(3 * alert_scale)),
-                        )
-                    elif has_fallen:
-                        event_label = "PERSON FALLEN"
-                        if alert_incident is not None:
-                            if alert_incident.target_status == "target_lost":
-                                event_label = f"FALL EVENT #{alert_incident.event_id}: TARGET LOST"
-                            elif alert_incident.target_status == "target_pending_confirmation":
-                                event_label = (
-                                    f"FALL EVENT #{alert_incident.event_id}: TARGET PENDING"
-                                )
-                        draw_alert(
-                            frame,
-                            f"{event_label} ({fallen_duration:.1f}s)",
-                            color=COLOR_ORANGE,
-                            font_scale=1.2 * alert_scale,
-                            thickness=max(3, int(3 * alert_scale)),
-                        )
+                        # Reserve the banner and status-bar areas; cards may not
+                        # cover either of them.
+                        if self.hud_mode != "off" and hud_observations:
+                            self.hud_renderer.draw(
+                                frame,
+                                hud_observations,
+                                visible_boxes,
+                                top_reserved=(
+                                    int(70 * alert_scale)
+                                    if (has_falling or has_fallen)
+                                    else 0
+                                ),
+                                bottom_reserved=44,
+                            )
 
-                    # Status bar
-                    draw_status_bar(
-                        frame, frame_num, meta.total_frames,
-                        meta.fps, len(active_person_ids), falls_detected,
-                    )
+                        # Status bar
+                        draw_status_bar(
+                            frame, frame_num, meta.total_frames,
+                            meta.fps, len(active_person_ids), falls_detected,
+                        )
 
                     # Write annotated frame
                     if writer:
@@ -388,6 +518,8 @@ class FallDetectionPipeline:
                 "input_file": str(input_path),
                 "processing_date": datetime.now().isoformat(),
                 "model_version": "1.0",
+                "hud_mode": self.hud_mode,
+                "fast_hint_enabled": self.quick_hint_config.enabled,
                 "confidence_threshold": self.confidence_threshold,
                 "video_fps": meta.fps,
                 "video_duration": format_timestamp(meta.total_frames, meta.fps),

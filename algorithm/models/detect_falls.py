@@ -10,6 +10,7 @@ import logging
 import sys
 
 from src.pipeline import FallDetectionPipeline
+from src.quick_hint import QuickHintConfig
 
 logging.basicConfig(
     level=logging.INFO,
@@ -36,15 +37,31 @@ def main():
     parser.add_argument("--confidence", type=float, default=0.40, help="Fall confidence threshold")
     parser.add_argument("--cooldown", type=int, default=90, help="Cooldown frames between alerts")
     parser.add_argument("--device", default=None, help="Device: cuda, cpu, or auto")
+    parser.add_argument(
+        "--hud",
+        choices=("off", "compact", "detail"),
+        default="compact",
+        help="Annotated-video HUD: off (original labels), compact (default), detail",
+    )
+    parser.add_argument(
+        "--fast-hint",
+        choices=("on", "off"),
+        default=None,
+        help="Show the yellow motion hint before the LSTM/gate confirms a fall; "
+        "default follows FALL_FAST_HINT_ENABLED",
+    )
 
     args = parser.parse_args()
 
+    fast_hint_enabled = None if args.fast_hint is None else args.fast_hint == "on"
     pipeline = FallDetectionPipeline(
         yolo_model=args.yolo_model,
         lstm_checkpoint=args.model,
         device=args.device,
         confidence_threshold=args.confidence,
         cooldown_frames=args.cooldown,
+        hud_mode=args.hud,
+        quick_hint_config=QuickHintConfig.from_env(enabled=fast_hint_enabled),
     )
 
     result = pipeline.process_video(
