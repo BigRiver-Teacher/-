@@ -19,7 +19,7 @@ import { spawn } from 'node:child_process'
 import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { basename, join } from 'node:path'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 const PORT = Number(process.env.ALGO_DEMO_PORT || 8091)
@@ -27,7 +27,6 @@ const HOST = '127.0.0.1'
 const ALGO_BASE = process.env.ALGORITHM_ORIGIN || 'http://127.0.0.1:8001'
 const BACKEND_BASE = process.env.BACKEND_ORIGIN || 'http://127.0.0.1:8080'
 const CAMERA = process.env.CAMERA_NAME || 'Integrated Camera'
-const FFMPEG = process.env.FFMPEG_BIN || 'ffmpeg'
 const WIDTH = Number(process.env.DEMO_WIDTH || 640)
 const FPS = Number(process.env.DEMO_FPS || 12)
 const SLICE_SEC = Number(process.env.DEMO_SLICE_SEC || 3)
@@ -45,6 +44,58 @@ function resolveApiKey() {
   }
 }
 const API_KEY = resolveApiKey()
+
+/**
+ * 定位 ffmpeg：FFMPEG_BIN → PATH → 常见安装位置 → Python 环境自带的 imageio-ffmpeg。
+ * 演示机常常只装了 Python 版 ffmpeg（pip install imageio-ffmpeg），PATH 里并没有，
+ * 这里自动兜住，避免页面只报一句「无法启动 ffmpeg」。
+ */
+function resolveFfmpeg() {
+  const explicit = (process.env.FFMPEG_BIN || '').trim()
+  if (explicit) return explicit
+  const candidates = []
+  const home = homedir()
+  if (process.platform === 'win32') {
+    const localApp = process.env.LOCALAPPDATA
+    candidates.push('C:\\ffmpeg\\bin\\ffmpeg.exe', 'C:\\Program Files\\ffmpeg\\bin\\ffmpeg.exe')
+    if (localApp) candidates.push(join(localApp, 'Microsoft', 'WinGet', 'Links', 'ffmpeg.exe'))
+    // conda / venv 环境自带的 imageio-ffmpeg 二进制
+    const envRoots = [
+      join(home, 'miniconda3'),
+      join(home, 'anaconda3'),
+      join(home, 'AppData', 'Local', 'miniconda3'),
+      join(home, 'AppData', 'Local', 'anaconda3'),
+    ]
+    for (const envName of ['CONDA_PREFIX', 'VIRTUAL_ENV']) {
+      const base = process.env[envName]
+      if (base) envRoots.unshift(base)
+    }
+    for (const root of envRoots) {
+      candidates.push(join(root, 'lib', 'site-packages', 'imageio_ffmpeg', 'binaries', 'ffmpeg-win64-v4.2.2.exe'))
+      const envsDir = join(root, 'envs')
+      if (!existsSync(envsDir)) continue
+      try {
+        for (const envName of readdirSync(envsDir)) {
+          const binDir = join(envsDir, envName, 'lib', 'site-packages', 'imageio_ffmpeg', 'binaries')
+          if (!existsSync(binDir)) continue
+          for (const f of readdirSync(binDir)) {
+            if (f.toLowerCase().endsWith('.exe') && f.toLowerCase().includes('ffmpeg')) candidates.push(join(binDir, f))
+          }
+        }
+      } catch {
+        /* 目录不可读就跳过 */
+      }
+    }
+  } else {
+    candidates.push('/usr/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/opt/homebrew/bin/ffmpeg')
+  }
+  for (const c of candidates) {
+    if (existsSync(c)) return c
+  }
+  return 'ffmpeg' // 交给 PATH
+}
+const FFMPEG = resolveFfmpeg()
+const FFMPEG_FOUND = FFMPEG.includes('/') || FFMPEG.includes('\\') ? existsSync(FFMPEG) : true
 
 const ROOT = join(tmpdir(), 'zhaoxi-algo-demo')
 const SEG_DIR = join(ROOT, 'seg')
@@ -452,6 +503,9 @@ function publicState() {
 
 function startSession() {
   if (state.running) return publicState()
+  if (!FFMPEG_FOUND) {
+    throw new Error('未找到 ffmpeg，请安装 ffmpeg 或执行 pip install imageio-ffmpeg，或设置 FFMPEG_BIN 指向 ffmpeg.exe')
+  }
   state.running = true
   state.sessionId = `demo-${Date.now()}`
   state.startedAt = Date.now()
@@ -567,6 +621,7 @@ const server = createServer(async (req, res) => {
 server.listen(PORT, HOST, () => {
   console.log(`[algo-demo] relay listening on http://${HOST}:${PORT}  camera="${CAMERA}" ${WIDTH}px@${FPS}fps/${SLICE_SEC}s`)
   console.log(`[algo-demo] algorithm=${ALGO_BASE} backend=${BACKEND_BASE} apiKey=${API_KEY ? 'on' : 'off'}`)
+  console.log(`[algo-demo] ffmpeg=${FFMPEG}${FFMPEG_FOUND ? '' : '  （未找到，请设置 FFMPEG_BIN 或安装 ffmpeg）'}`)
 })
 
 process.on('SIGINT', () => {

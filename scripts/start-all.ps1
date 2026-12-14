@@ -7,21 +7,25 @@
     2) 后端 Spring Boot   -BackendPort   8080  —— 缺少 jar 时自动 mvn package
     3) 前端 Vite          -FrontendPort  5173  —— /api 由 Vite 代理到后端
     4) 算法 FastAPI       -AlgorithmPort 8001  —— 前端 /api/fall-detection 代理到它
+    5) 算法测试中转服务    -AlgoDemoPort  8091  —— 管理端「算法测试」页的摄像头采集/切片/SSE
 
   用法：
     双击项目根目录 start-all.bat
     或 powershell -ExecutionPolicy Bypass -File scripts\start-all.ps1
 
   可选参数：
-    -BackendPort 8080 -FrontendPort 5173 -AlgorithmPort 8001
+    -BackendPort 8080 -FrontendPort 5173 -AlgorithmPort 8001 -AlgoDemoPort 8091
     -SkipAlgorithm   只启动后端 + 前端
+    -SkipAlgoDemo    不启动算法测试中转服务（「算法测试」页会没有画面）
     -SkipDbCheck     跳过 MySQL 连通性检查（例如数据库在别的机器上）
 #>
 param(
     [int]$BackendPort = 8080,
     [int]$FrontendPort = 5173,
     [int]$AlgorithmPort = 8001,
+    [int]$AlgoDemoPort = 8091,
     [switch]$SkipAlgorithm,
+    [switch]$SkipAlgoDemo,
     [switch]$SkipDbCheck
 )
 
@@ -368,6 +372,7 @@ Write-Ok "前端已就绪：http://localhost:$FrontendPort"
 # ---------------------------------------------------------------
 # 算法
 $algoStarted = $false
+$demoStarted = $false
 if ($algoAlive) {
     Write-Ok '算法服务已在运行，跳过启动'
     $algoStarted = $true
@@ -405,11 +410,58 @@ if ($algoAlive) {
 }
 
 # ---------------------------------------------------------------
+# 算法测试中转服务（tools\algo-demo）
+# 管理端「算法测试」页的摄像头采集、3s 切片、SSE 推送都在这个进程里；
+# 它不在 8080/5173/8001 任一服务内，漏启时页面会一直「0 切片、0 人数」。
+if ($SkipAlgoDemo) {
+    Write-Warn2 '已跳过算法测试中转服务（-SkipAlgoDemo），「算法测试」页会没有画面'
+} elseif (-not $algoStarted) {
+    Write-Warn2 '算法服务未就绪，跳过算法测试中转服务（该页需要 8001 才能出检测结果）'
+} else {
+    $demoUrl = "http://127.0.0.1:$AlgoDemoPort/status"
+    if (Test-HttpOk $demoUrl) {
+        Write-Ok "算法测试中转服务已在运行（端口 $AlgoDemoPort），跳过启动"
+        $demoStarted = $true
+    } else {
+        $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
+        $demoScript = Join-Path $Root 'tools\algo-demo\server.mjs'
+        if (-not $nodeCmd) {
+            Write-Warn2 '未找到 node，跳过算法测试中转服务'
+        } elseif (-not (Test-Path $demoScript)) {
+            Write-Warn2 "未找到 $demoScript，跳过算法测试中转服务"
+        } else {
+            $demoOut = Join-Path $LogDir 'algo-demo.log'
+            $demoErr = Join-Path $LogDir 'algo-demo.error.log'
+            Write-Step "启动算法测试中转服务（端口 $AlgoDemoPort，日志 logs\algo-demo.log）..."
+            $env:ALGO_DEMO_PORT = "$AlgoDemoPort"
+            $env:ALGORITHM_ORIGIN = "http://127.0.0.1:$AlgorithmPort"
+            $env:BACKEND_ORIGIN = "http://127.0.0.1:$BackendPort"
+            $demoProc = Start-Process -FilePath $nodeCmd.Source `
+                -ArgumentList @((Join-Path $Root 'tools\algo-demo\server.mjs')) `
+                -WorkingDirectory $Root `
+                -RedirectStandardOutput $demoOut -RedirectStandardError $demoErr `
+                -WindowStyle Hidden -PassThru
+            $StartedPids += $demoProc.Id
+            if (Wait-Http $demoUrl 25 '算法测试中转服务') {
+                Write-Ok '算法测试中转服务已就绪（算法测试页可直接开始演示）'
+                $demoStarted = $true
+            } else {
+                Show-LogTail $demoErr
+                Write-Warn2 '算法测试中转服务未就绪，「算法测试」页点开始演示会报无法连接'
+            }
+        }
+    }
+}
+
+# ---------------------------------------------------------------
 Write-Title '启动完成'
 Write-Host "前端          http://localhost:$FrontendPort" -ForegroundColor Green
 Write-Host "后端接口文档  http://127.0.0.1:$BackendPort/doc.html" -ForegroundColor Green
 if ($algoStarted) {
     Write-Host "算法接口文档  http://127.0.0.1:$AlgorithmPort/docs" -ForegroundColor Green
+}
+if ($demoStarted) {
+    Write-Host "算法测试页    http://localhost:$FrontendPort/home/algo-test（点「开始演示」独占摄像头）" -ForegroundColor Green
 }
 Write-Host ''
 Write-Host '演示账号（密码均为 123456）：' -ForegroundColor Cyan
