@@ -421,6 +421,7 @@ import {
   Microphone,
 } from '@element-plus/icons-vue'
 import { getAlertList, processAlert, ignoreAlert, markAlertRead, batchProcessAlerts, batchIgnoreAlerts } from '@/api/alert'
+import { statusText } from '@/utils/statusText'
 
 // ===== 统计数据 =====
 const stats = reactive({
@@ -625,7 +626,7 @@ const ALERT_TYPE_TEXT = {
 }
 
 function getAlertTypeText(type) {
-  return ALERT_TYPE_TEXT[type] || type || '-'
+  return statusText(type, 'alertType')
 }
 
 function getAlertTypeColor(type) {
@@ -654,15 +655,7 @@ function getLevelType(level) {
 }
 
 function getLevelText(level) {
-  const map = {
-    high: '紧急',
-    medium: '重要',
-    low: '普通',
-    urgent: '紧急',
-    important: '重要',
-    normal: '普通',
-  }
-  return map[level] || level
+  return statusText(level, 'alertLevel')
 }
 
 function getStatusType(status) {
@@ -676,13 +669,7 @@ function getStatusType(status) {
 }
 
 function getStatusText(status) {
-  const map = {
-    pending: '待处理',
-    processing: '处理中',
-    resolved: '已处理',
-    ignored: '已忽略',
-  }
-  return map[status] || status
+  return statusText(status, 'alertStatus')
 }
 
 // ===== 操作函数 =====

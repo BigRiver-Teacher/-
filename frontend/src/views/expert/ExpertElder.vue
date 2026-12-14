@@ -129,7 +129,9 @@
               <el-table-column prop="recordTime" label="时间" width="150">
                 <template #default="{ row }">{{ fmt(row.recordTime) }}</template>
               </el-table-column>
-              <el-table-column prop="noteType" label="类型" width="100" />
+              <el-table-column label="类型" width="100">
+                <template #default="{ row }">{{ statusText(row.noteType, 'healthNoteType') }}</template>
+              </el-table-column>
               <el-table-column prop="recorder" label="记录人" width="100" />
               <el-table-column prop="content" label="内容" show-overflow-tooltip />
             </el-table>
@@ -162,6 +164,8 @@ import ElderPlanBoard from '@/components/ElderPlanBoard.vue'
 import { getElderList, addElder, type ElderVO } from '@/api/elder'
 import { getHealthNoteList, type HealthNote } from '@/api/healthNote'
 import { getFallList, type FallVO } from '@/api/fall'
+import { statusText as dictText } from '@/utils/statusText'
+import { statusText } from '@/utils/statusText'
 
 const elderList = ref<ElderVO[]>([])
 const loading = ref(false)
@@ -231,8 +235,8 @@ async function submitCreate() {
   }
 }
 
-const genderText = (g?: string) => ({ MALE: '男', FEMALE: '女' }[g as string] || g || '-')
-const residenceText = (r?: string) => ({ PERMANENT: '长期居住', TEMPORARY: '临时居住' }[r as string] || r || '-')
+const genderText = (g?: string) => dictText(g, 'gender')
+const residenceText = (r?: string) => dictText(r, 'residenceType')
 const fmt = (t?: string) => (t ? String(t).replace('T', ' ').slice(0, 16) : '-')
 const fmtDate = (t?: string) => (t ? String(t).slice(0, 10) : '-')
 

@@ -46,7 +46,7 @@
       <el-table :data="elderStore.elderList" stripe style="width: 100%" row-key="id" border v-loading="elderStore.loading">
         <el-table-column prop="name" label="姓名" width="80" align="center" />
         <el-table-column prop="gender" label="性别" width="70" align="center">
-          <template #default="{ row }"><el-tag :type="row.gender === '男' ? 'primary' : 'danger'" size="small">{{ row.gender }}</el-tag></template>
+          <template #default="{ row }"><el-tag :type="statusText(row.gender, 'gender') === '女' ? 'danger' : 'primary'" size="small">{{ statusText(row.gender, 'gender') }}</el-tag></template>
         </el-table-column>
         <el-table-column prop="age" label="年龄" width="70" align="center" />
         <el-table-column prop="idCard" label="身份证号" width="170" align="center">
@@ -125,6 +125,7 @@ import { User, Refresh, Plus, View, Edit, Delete, Filter, Document, CircleCheck,
 import { useElderStore, GENDER_CODE, RESIDENCE_CODE } from '@/stores/elderData'
 import { useDeviceStore } from '@/stores/deviceStore'
 import type { ElderVO, ElderDTO } from '@/api/elder'
+import { statusText } from '@/utils/statusText'
 
 const elderStore = useElderStore()
 const deviceStore = useDeviceStore()

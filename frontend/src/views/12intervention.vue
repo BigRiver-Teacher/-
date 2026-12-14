@@ -938,6 +938,7 @@ import {
   completeIntervention,
   addInterventionRecord,
 } from '@/api/intervention'
+import { statusText } from '@/utils/statusText'
 
 // ===== 统计数据 =====
 const stats = reactive({
@@ -1206,15 +1207,7 @@ function getStatusType(status) {
 }
 
 function getStatusText(status) {
-  const map = {
-    draft: '草稿',
-    pending: '待审核',
-    approved: '已通过',
-    ongoing: '执行中',
-    completed: '已完成',
-    terminated: '已终止',
-  }
-  return map[statusKey(status)] || status
+  return statusText(status, 'interventionStatus')
 }
 
 function getPriorityType(priority) {
@@ -1227,24 +1220,11 @@ function getPriorityType(priority) {
 }
 
 function getPriorityText(priority) {
-  const map = {
-    urgent: '紧急',
-    important: '重要',
-    normal: '普通',
-  }
-  return map[statusKey(priority)] || priority
-}
-
-/** 干预类型：库内是英文常量，展示走中文，未登记的类型退回原值 */
-const TYPE_LABELS: Record<string, string> = {
-  FALL_PREVENTION: '跌倒预防',
-  COGNITIVE_TRAINING: '认知训练',
-  CHRONIC_DISEASE: '慢性病管理',
+  return statusText(priority, 'priority')
 }
 
 function getTypeText(type) {
-  const key = norm(type).toUpperCase()
-  return TYPE_LABELS[key] || type || ''
+  return statusText(type, 'interventionType')
 }
 
 function getTypeColor(type) {
@@ -1256,18 +1236,8 @@ function getTypeColor(type) {
   return map[norm(type).toUpperCase()] || 'info'
 }
 
-/** 执行频率：库内是英文常量（init.sql 没枚举约束，seed 用 DAILY / THREE_TIMES_WEEKLY） */
-const FREQ_LABELS: Record<string, string> = {
-  DAILY: '每日',
-  THREE_TIMES_WEEKLY: '每周三次',
-  TWICE_WEEKLY: '每周两次',
-  WEEKLY: '每周一次',
-  MONTHLY: '每月一次',
-}
-
 function getFreqText(frequency) {
-  const key = norm(frequency).toUpperCase()
-  return FREQ_LABELS[key] || frequency || '-'
+  return statusText(frequency, 'interventionFrequency')
 }
 
 function getProgressColor(progress) {
@@ -1276,17 +1246,8 @@ function getProgressColor(progress) {
   return '#409eff'
 }
 
-// 执行记录状态：init.sql 的字段注释写明 NORMAL/PARTIAL/SKIPPED/ABNORMAL
-const EXEC_STATUS_LABELS: Record<string, string> = {
-  NORMAL: '正常',
-  PARTIAL: '部分执行',
-  SKIPPED: '未执行',
-  ABNORMAL: '异常',
-}
-
 function getExecStatusText(status) {
-  const key = norm(status).toUpperCase()
-  return EXEC_STATUS_LABELS[key] || status || '-'
+  return statusText(status, 'executeStatus')
 }
 
 function getExecStatusType(status) {

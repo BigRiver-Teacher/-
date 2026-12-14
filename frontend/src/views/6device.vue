@@ -154,6 +154,7 @@ import { Connection, Refresh, Plus, View, Delete, Filter, List, Link, User, Circ
 import { useDeviceStore } from '@/stores/deviceStore'
 import { useElderStore } from '@/stores/elderData'
 import type { DeviceVO, DeviceSaveDTO } from '@/api/device'
+import { statusText } from '@/utils/statusText'
 
 const deviceStore = useDeviceStore()
 const elderStore = useElderStore()
@@ -202,11 +203,7 @@ function getStatusType(status: string): 'success' | 'info' | 'danger' | 'warning
   return map[(status || '').toLowerCase()] || 'info'
 }
 function getStatusText(status: string) {
-  const map: Record<string, string> = {
-    online: '在线', offline: '离线', fault: '故障', maintenance: '维修中',
-    low_battery: '低电量', pending: '待激活',
-  }
-  return map[(status || '').toLowerCase()] || status
+  return statusText(status, 'deviceStatus')
 }
 function getDeviceTypeColor(type: string): 'success' | 'info' | 'danger' | 'warning' | 'primary' {
   const map: Record<string, 'success' | 'info' | 'danger' | 'warning' | 'primary'> = { '摄像头': 'primary', '智能手环': 'success', '定位器': 'warning', '紧急按钮': 'danger' }

@@ -119,6 +119,7 @@ import { Refresh } from '@element-plus/icons-vue'
 import ListManagePage from '@/components/ListManagePage.vue'
 import { getSpaceList, getSpaceById, addInspection, type SpaceVO, type InspectionRecordVO } from '@/api/space'
 import { getCaregiverMe } from '@/api/caregiverPortal'
+import { statusText as dictText } from '@/utils/statusText'
 
 const spaces = ref<SpaceVO[]>([])
 const loading = ref(false)
@@ -136,12 +137,10 @@ const records = ref<InspectionRecordVO[]>([])
 
 const fmt = (t?: string | null) => (t ? String(t).replace('T', ' ').slice(0, 10) : '-')
 const ratingType = (r?: string) => ({ A: 'success', B: 'primary', C: 'warning', D: 'danger' }[r as string] || 'info')
-const resultText = (r?: string) => ({ PASS: '合格', FAIL: '不合格', NEED_FIX: '需整改' }[r as string] || r || '-')
-const resultType = (r?: string) => ({ PASS: 'success', FAIL: 'danger', NEED_FIX: 'warning' }[r as string] || 'info')
-const typeText = (t?: string) =>
-  ({ DAILY: '日常巡查', MONTHLY: '月度检查', ROUTINE: '例行检查', SPECIAL: '专项检查', REPAIR: '整改复查' }[t as string] || t || '-')
-const repairText = (r?: string) =>
-  ({ PENDING: '待整改', DOING: '整改中', DONE: '已整改', NONE: '无需整改' }[r as string] || r || '-')
+const resultText = (r?: string) => dictText(r, 'inspectionResult')
+const resultType = (r?: string) => ({ PASS: 'success', QUALIFIED: 'success', FAIL: 'danger', UNQUALIFIED: 'danger', NEED_FIX: 'warning', NEED_RECTIFY: 'warning' }[(r || '').toUpperCase()] as any || 'info')
+const typeText = (t?: string) => dictText(t, 'inspectionType')
+const repairText = (r?: string) => dictText(r, 'repairStatus')
 
 const stats = computed(() => [
   { iconComponent: 'House', value: spaces.value.length, label: '空间总数', iconBgColor: '#e6f7ff', iconColor: '#409eff' },
@@ -213,8 +212,18 @@ async function loadHistory(spaceId: number) {
   try {
     const res = await getSpaceById(spaceId)
     const data = res.data.data
-    historySpace.value = (data?.space as SpaceVO) || historySpace.value
-    records.value = data?.inspectionHistory || []
+    const space = (data?.space as SpaceVO) || historySpace.value
+    const list = data?.inspectionHistory || []
+    records.value = list
+    // 摘要以实际巡检记录为准：空间冗余字段即使没回写成功，也不能出现「有记录但显示 -」
+    const latest = list[0]
+    historySpace.value = latest && space
+      ? {
+          ...space,
+          lastInspection: latest.date || space.lastInspection,
+          lastInspectionResult: latest.result || space.lastInspectionResult,
+        }
+      : space
   } catch {
     records.value = []
   } finally {

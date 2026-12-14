@@ -302,6 +302,7 @@ import {
   cleanOperationLog,
   type OperationLogVO,
 } from '@/api/operationLog'
+import { statusText } from '@/utils/statusText'
 
 // ===== 统计数据 =====
 const stats = reactive({
@@ -439,7 +440,7 @@ const TYPE_LABELS: Record<string, string> = {
 }
 
 function getTypeText(type) {
-  return TYPE_LABELS[type] || type || ''
+  return statusText(type, 'operateType')
 }
 
 function getTypeColor(type) {

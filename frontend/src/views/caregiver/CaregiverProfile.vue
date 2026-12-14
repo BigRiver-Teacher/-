@@ -17,14 +17,14 @@ import { useRouter } from 'vue-router'
 import ProfilePage from '@/components/ProfilePage.vue'
 import { useUserStore } from '@/stores/user'
 import { getCaregiverMe, getCaregiverWorkbench } from '@/api/caregiverPortal'
+import { statusText as dictText } from '@/utils/statusText'
 
 const router = useRouter()
 const userStore = useUserStore()
 const me = ref({ name: '', position: '', phone: '', community: '' })
 const wb = ref({ elderCount: 0, taskCount: 0, alertCount: 0 })
 
-const positionText = (p?: string) =>
-  ({ SENIOR_CAREGIVER: '高级护工', CAREGIVER: '护工', NURSING_SUPERVISOR: '护理主管', REHAB_NURSE: '康复护士', PSYCHO_COUNSELOR: '心理辅导员' }[p as string] || p || '护工')
+const positionText = (p?: string) => dictText(p, 'caregiverPosition')
 
 const userInfo = computed(() => ({
   name: me.value.name || '陪护人员',

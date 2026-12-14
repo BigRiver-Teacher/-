@@ -3,17 +3,16 @@ import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getElderProfile } from '@/api/elderPortal'
 import type { ElderProfile } from '@/api/elderPortal'
+import { statusText as dictText } from '@/utils/statusText'
 
 const profile = ref<ElderProfile | null>(null)
 const loading = ref(false)
 
-const genderText = (g?: string) => ({ MALE: '男', FEMALE: '女' }[g as string] || g || '-')
+const genderText = (g?: string) => dictText(g, 'gender')
 
-const residenceText = (r?: string) =>
-  ({ PERMANENT: '常居', TEMPORARY: '暂居', DAY_CARE: '日托', SHORT_STAY: '短住' }[r as string] || r || '-')
+const residenceText = (r?: string) => dictText(r, 'residenceType')
 
-const relationText = (r?: string) =>
-  ({ SON: '儿子', DAUGHTER: '女儿', SPOUSE: '配偶', GRANDCHILD: '孙辈', SIBLING: '兄弟姐妹', OTHER: '其他' }[r as string] || r || '-')
+const relationText = (r?: string) => dictText(r, 'familyRelation')
 
 async function load() {
   loading.value = true

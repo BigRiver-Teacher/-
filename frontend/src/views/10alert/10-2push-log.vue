@@ -164,7 +164,7 @@
               <el-icon v-else-if="row.channel === '短信推送'" color="#e6a23c"><Message /></el-icon>
               <el-icon v-else-if="row.channel === '电话语音'" color="#f56c6c"><Phone /></el-icon>
               <el-icon v-else-if="row.channel === '邮件推送'" color="#909399"><Message /></el-icon>
-              <span>{{ row.channel }}</span>
+              <span>{{ statusText(row.channel, 'pushChannel') }}</span>
             </div>
           </template>
         </el-table-column>
@@ -355,6 +355,7 @@ import {
   Phone,
 } from '@element-plus/icons-vue'
 import { getPushLogList, retryPushLog, batchRetryPushLogs } from '@/api/pushLog'
+import { statusText } from '@/utils/statusText'
 
 // ===== 统计数据 =====
 const stats = reactive({
@@ -431,7 +432,7 @@ async function loadLogs() {
       familyPhone: item.familyPhone || '',
       // 库里是 APP/SMS/WECHAT 大写码，映射表是小写键，取不到就会显示英文码
       channelCode: String(item.channel || '').toLowerCase(),
-      channel: channelNameMap[String(item.channel || '').toLowerCase()] || item.channel || '',
+      channel: statusText(item.channel, 'pushChannel'),
       scene: item.scence || (item as any).scene || '',
       content: item.content || '',
       fullContent: item.fullContent || '',
@@ -522,12 +523,7 @@ function getStatusType(status) {
 }
 
 function getStatusText(status) {
-  const map = {
-    success: '成功',
-    failed: '失败',
-    sending: '发送中',
-  }
-  return map[status] || status
+  return statusText(status, 'pushStatus')
 }
 
 const SCENE_TEXT = {

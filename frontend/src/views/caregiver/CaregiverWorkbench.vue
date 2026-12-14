@@ -98,6 +98,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getCaregiverWorkbench, getMySchedule, type CaregiverWorkbench, type CaregiverShift } from '@/api/caregiverPortal'
+import { statusText as dictText } from '@/utils/statusText'
 import { submitCaregiverApply, getMyApplies, type ScheduleApply } from '@/api/supervisorPortal'
 import WeekTimetable from '@/components/WeekTimetable.vue'
 
@@ -120,10 +121,9 @@ const applyForm = ref({
   reason: '',
 })
 
-const positionText = (p?: string) =>
-  ({ SENIOR_CAREGIVER: '高级护工', CAREGIVER: '护工', NURSING_SUPERVISOR: '护理主管', REHAB_NURSE: '康复护士', PSYCHO_COUNSELOR: '心理辅导员' }[p as string] || p || '')
+const positionText = (p?: string) => dictText(p, 'caregiverPosition')
 
-const statusText = (s?: string) => ({ PENDING: '待审批', APPROVED: '已通过', REJECTED: '已驳回' }[s as string] || s || '')
+const statusText = (s?: string) => dictText(s, 'applyStatus')
 const statusType = (s?: string) => ({ PENDING: 'warning', APPROVED: 'success', REJECTED: 'danger' }[s as string] as any || 'info')
 const fmt = (v?: string) => (v ? String(v).replace('T', ' ').slice(0, 16) : '-')
 

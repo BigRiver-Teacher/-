@@ -171,7 +171,7 @@
             <el-table-column prop="title" label="职称" width="120" align="center">
               <template #default="{ row }">
                 <el-tag :type="getTitleType(row.title)" size="small">
-                  {{ row.title }}
+                  {{ statusText(row.title, 'expertTitle') }}
                 </el-tag>
               </template>
             </el-table-column>
@@ -879,6 +879,7 @@ import {
   completeConsult as completeConsultApi,
   deleteConsult as deleteConsultApi,
 } from '@/api/consult'
+import { statusText } from '@/utils/statusText'
 
 // ===== 统计数据 =====
 const stats = reactive({
@@ -1300,13 +1301,7 @@ function getExpertStatusType(status) {
 }
 
 function getExpertStatusText(status) {
-  const map = {
-    online: '在线',
-    busy: '忙碌',
-    offline: '离线',
-    leave: '休假',
-  }
-  return map[status] || status
+  return statusText(status, 'expertStatus')
 }
 
 function getConsultTypeColor(type) {
@@ -1329,13 +1324,7 @@ function getConsultStatusType(status) {
 }
 
 function getConsultStatusText(status) {
-  const map = {
-    pending: '待分配',
-    ongoing: '进行中',
-    completed: '已完成',
-    cancelled: '已取消',
-  }
-  return map[status] || status
+  return statusText(status, 'consultStatus')
 }
 
 function getUrgencyType(urgency) {

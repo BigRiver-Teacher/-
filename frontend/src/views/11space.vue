@@ -402,8 +402,8 @@
                 class="inspection-record"
               >
                 <span class="inspection-date">{{ record.date }}</span>
-                <el-tag :type="record.result === '合格' ? 'success' : 'danger'" size="small">
-                  {{ record.result }}
+                <el-tag :type="statusText(record.result, 'inspectionResult') === '合格' ? 'success' : 'danger'" size="small">
+                  {{ statusText(record.result, 'inspectionResult') }}
                 </el-tag>
                 <span class="inspection-person">{{ record.inspector }}</span>
               </div>
@@ -666,6 +666,7 @@ import {
   Upload,
 } from '@element-plus/icons-vue'
 import { getSpaceList, getSpaceById, createSpace, updateSpace, deleteSpace, addInspection } from '@/api/space'
+import { statusText } from '@/utils/statusText'
 
 // ===== 统计数据 =====
 const stats = reactive({
@@ -993,13 +994,7 @@ function getStatusType(status) {
 }
 
 function getStatusText(status) {
-  const map = {
-    normal: '正常',
-    renovating: '改造中',
-    repair: '待维修',
-    inactive: '停用',
-  }
-  return map[status] || status
+  return statusText(status, 'spaceStatus')
 }
 
 // ===== 操作函数 =====

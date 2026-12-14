@@ -65,7 +65,9 @@
               <el-table-column prop="recordTime" label="时间" width="150">
                 <template #default="{ row }">{{ fmt(row.recordTime) }}</template>
               </el-table-column>
-              <el-table-column prop="noteType" label="类型" width="110" />
+              <el-table-column label="类型" width="110">
+                <template #default="{ row }">{{ statusText(row.noteType, 'healthNoteType') }}</template>
+              </el-table-column>
               <el-table-column prop="recorder" label="记录人" width="100" />
               <el-table-column prop="content" label="内容" show-overflow-tooltip />
             </el-table>
@@ -86,6 +88,8 @@ import ListManagePage from '@/components/ListManagePage.vue'
 import ElderPlanBoard from '@/components/ElderPlanBoard.vue'
 import { getMyElders, type CaregiverElder } from '@/api/caregiverPortal'
 import { getHealthNoteList, type HealthNote } from '@/api/healthNote'
+import { statusText as dictText } from '@/utils/statusText'
+import { statusText } from '@/utils/statusText'
 
 const elders = ref<CaregiverElder[]>([])
 const loading = ref(false)
@@ -96,7 +100,7 @@ const detail = ref<Partial<CaregiverElder>>({})
 const activeTab = ref('base')
 const healthNotes = ref<HealthNote[]>([])
 
-const genderText = (g?: string) => ({ MALE: '男', FEMALE: '女' }[g as string] || g || '-')
+const genderText = (g?: string) => dictText(g, 'gender')
 const fmt = (t?: string) => (t ? String(t).replace('T', ' ').slice(0, 16) : '-')
 
 const stats = computed(() => [

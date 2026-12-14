@@ -156,14 +156,14 @@
         <el-table-column prop="severity" label="严重程度" width="100" align="center">
           <template #default="{ row }">
             <el-tag :type="getSeverityType(row.severity)" size="small">
-              {{ row.severity }}
+              {{ statusText(row.severity, 'severity') }}
             </el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="status" label="恢复状态" width="100" align="center">
           <template #default="{ row }">
             <el-tag :type="getStatusType(row.status)" size="small">
-              {{ row.status }}
+              {{ statusText(row.status, 'recoverStatus') }}
             </el-tag>
           </template>
         </el-table-column>
@@ -368,6 +368,7 @@ import {
 } from '@element-plus/icons-vue'
 import { getFallList } from '@/api/fall'
 import { addFallRecord, updateFallRecord, deleteFallRecord } from '@/api/fallRecord'
+import { statusText } from '@/utils/statusText'
 
 // ===== 统计数据 =====
 const stats = reactive({

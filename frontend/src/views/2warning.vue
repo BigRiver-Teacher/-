@@ -199,15 +199,9 @@ const getStatusType = (status: string) => {
   return map[status] || 'info'
 }
 
-const getStatusText = (status: string) => {
-  const map: Record<string, string> = { pending: '待处理', processing: '处理中', resolved: '已处理', ignored: '已忽略' }
-  return map[status] || status
-}
+const getStatusText = (status: string) => statusText(status, 'alertStatus')
 
-const getPriorityText = (priority: string) => {
-  const map: Record<string, string> = { high: '高优先级', medium: '中优先级', low: '低优先级' }
-  return map[priority] || priority
-}
+const getPriorityText = (priority: string) => statusText(priority, 'alertLevel')
 
 const getPriorityType = (priority: string) => {
   const map: Record<string, string> = { high: 'danger', medium: 'warning', low: 'info' }

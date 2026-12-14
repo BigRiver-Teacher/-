@@ -218,7 +218,9 @@
 
       <el-table :data="paginatedElders" stripe border style="width: 100%" max-height="350">
         <el-table-column prop="name" label="姓名" width="88" align="center" />
-        <el-table-column prop="gender" label="性别" width="64" align="center" />
+        <el-table-column prop="gender" label="性别" width="64" align="center">
+          <template #default="{ row }">{{ statusText(row.gender, 'gender') }}</template>
+        </el-table-column>
         <el-table-column prop="age" label="年龄" width="64" align="center" />
         <el-table-column prop="idCard" label="身份证号" width="180" align="center">
           <template #default="{ row }">
@@ -276,20 +278,20 @@
           <el-table-column prop="severity" label="严重程度" width="100" align="center">
             <template #default="{ row }">
               <el-tag
-                :type="row.severity === '轻微' ? 'success' : row.severity === '中度' ? 'warning' : 'danger'"
+                :type="statusText(row.severity, 'severity') === '轻微' ? 'success' : statusText(row.severity, 'severity') === '中度' ? 'warning' : 'danger'"
                 size="small"
               >
-                {{ row.severity }}
+                {{ statusText(row.severity, 'severity') }}
               </el-tag>
             </template>
           </el-table-column>
           <el-table-column prop="status" label="恢复状态" width="100" align="center">
             <template #default="{ row }">
               <el-tag
-                :type="row.status === '已恢复' ? 'success' : row.status === '康复中' ? 'warning' : 'info'"
+                :type="statusText(row.status, 'recoverStatus') === '已恢复' ? 'success' : 'warning'"
                 size="small"
               >
-                {{ row.status }}
+                {{ statusText(row.status, 'recoverStatus') }}
               </el-tag>
             </template>
           </el-table-column>
@@ -311,6 +313,7 @@ import MonitorVideo from '@/components/MonitorVideo.vue'
 import { useElderStore } from '@/stores/elderData'
 import { getMonitorDeviceStatus, getMonitorHeartbeat } from '@/api/stats'
 import { deviceStatusLabel } from '@/utils/echartLabels'
+import { statusText } from '@/utils/statusText'
 import {
   BS_SEMANTIC,
   areaGradient,

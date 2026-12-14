@@ -162,7 +162,7 @@
               "
               size="small"
             >
-              {{ row.result }}
+              {{ statusText(row.result, 'evaluateResult') }}
             </el-tag>
           </template>
         </el-table-column>
@@ -346,6 +346,7 @@ import {
   TrendCharts,
 } from '@element-plus/icons-vue'
 import { getGaitList, addGait, deleteGait } from '@/api/gait'
+import { statusText } from '@/utils/statusText'
 
 // ===== 统计数据 =====
 const stats = reactive({

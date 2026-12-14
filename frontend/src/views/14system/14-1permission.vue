@@ -140,7 +140,7 @@
         <el-table-column prop="role" label="角色" width="120" align="center">
           <template #default="{ row }">
             <el-tag :type="getRoleType(row.role)" size="small">
-              {{ row.role }}
+              {{ statusText(row.role, 'role') }}
             </el-tag>
           </template>
         </el-table-column>
@@ -235,10 +235,12 @@
         </el-form-item>
         <el-form-item label="角色" prop="role">
           <el-select v-model="formData.role" placeholder="请选择角色" style="width: 100%">
-            <el-option label="管理员" value="管理员" />
-            <el-option label="社区主管" value="社区主管" />
-            <el-option label="工作人员" value="工作人员" />
-            <el-option label="专家" value="专家" />
+            <el-option
+              v-for="item in roleOptions.filter((o) => o.value)"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
           </el-select>
         </el-form-item>
         <el-form-item label="所属社区" prop="community">
@@ -292,6 +294,7 @@ import {
   resetUserPassword,
   type UserVO,
 } from '@/api/user'
+import { statusText, statusTagType } from '@/utils/statusText'
 
 // ===== 统计数据 =====
 const stats = reactive({
@@ -306,12 +309,13 @@ const userList = ref<UserVO[]>([])
 const loading = ref(false)
 
 // ===== 选项数据 =====
+// value 用后端编码（admin/staff/...），label 用中文，保证界面中文、落库编码
 const roleOptions = [
   { label: '全部', value: '' },
-  { label: '管理员', value: '管理员' },
-  { label: '社区主管', value: '社区主管' },
-  { label: '工作人员', value: '工作人员' },
-  { label: '专家', value: '专家' },
+  { label: '管理员', value: 'admin' },
+  { label: '社区主管', value: 'supervisor' },
+  { label: '工作人员', value: 'staff' },
+  { label: '专家', value: 'expert' },
 ]
 
 const communityOptions = [
@@ -386,13 +390,7 @@ function updateStats() {
 
 // ===== 工具函数 =====
 function getRoleType(role: string) {
-  const map: Record<string, string> = {
-    '管理员': 'danger',
-    '社区主管': 'warning',
-    '工作人员': 'primary',
-    '专家': 'success',
-  }
-  return map[role] || 'info'
+  return statusTagType(role, 'role')
 }
 
 // ===== 筛选数据 =====

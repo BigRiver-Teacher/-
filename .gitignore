@@ -2,6 +2,8 @@
 node_modules/
 dist/
 dist-ssr/
+# 前端构建自检产物（vite 输出目录，仅供本地核对，不入库）
+.build-check/
 build/
 target/
 out/

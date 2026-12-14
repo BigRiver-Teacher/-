@@ -586,6 +586,7 @@ import {
   Plus,
 } from '@element-plus/icons-vue'
 import { getScheduleTasks, getScheduleTaskById, processScheduleTask } from '@/api/schedule'
+import { statusText } from '@/utils/statusText'
 import TaskDispatchDialog from '@/components/TaskDispatchDialog.vue'
 
 // ===== 任务下发 =====
@@ -814,13 +815,7 @@ function getStatusType(status) {
 }
 
 function getStatusText(status) {
-  const map = {
-    pending: '待执行',
-    processing: '执行中',
-    completed: '已完成',
-    cancelled: '已取消',
-  }
-  return map[status] || status
+  return statusText(status, 'taskStatus')
 }
 
 function getPriorityType(priority) {
@@ -833,12 +828,7 @@ function getPriorityType(priority) {
 }
 
 function getPriorityText(priority) {
-  const map = {
-    urgent: '紧急',
-    important: '重要',
-    normal: '普通',
-  }
-  return map[priority] || priority
+  return statusText(priority, 'priority')
 }
 
 // ===== 操作函数 =====

@@ -123,6 +123,7 @@ import { Calendar, Plus, Refresh } from '@element-plus/icons-vue'
 import ListManagePage from '@/components/ListManagePage.vue'
 import WeekTimetable from '@/components/WeekTimetable.vue'
 import { getExpertMe } from '@/api/expertPortal'
+import { statusText as dictText } from '@/utils/statusText'
 import { submitApply, getMyApplies, type ExpertScheduleApply } from '@/api/expertSchedule'
 
 const DAY_MAP: Record<string, string> = { mon: '周一', tue: '周二', wed: '周三', thu: '周四', fri: '周五', sat: '周六', sun: '周日' }
@@ -139,8 +140,8 @@ const submitting = ref(false)
 const applyForm = ref({ applyType: 'LEAVE', startTime: '', endTime: '', reason: '' })
 const detail = ref<Partial<ExpertScheduleApply>>({})
 
-const typeText = (t?: string) => ({ LEAVE: '请假', SHIFT: '换班', SCHEDULE: '排班变更' }[t as string] || t || '-')
-const statusText = (s?: string) => ({ PENDING: '待审批', APPROVED: '已通过', REJECTED: '已驳回' }[s as string] || s || '-')
+const typeText = (t?: string) => dictText(t, 'applyType')
+const statusText = (s?: string) => dictText(s, 'applyStatus')
 const statusType = (s?: string) => ({ PENDING: 'warning', APPROVED: 'success', REJECTED: 'danger' }[s as string] as any || 'info')
 const fmt = (t?: string) => (t ? String(t).replace('T', ' ').slice(0, 16) : '-')
 

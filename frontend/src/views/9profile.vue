@@ -41,7 +41,7 @@
         </div>
         <div class="user-info">
           <div class="user-name">{{ userInfo.name }}</div>
-          <div class="user-role">{{ userInfo.role }}</div>
+          <div class="user-role">{{ statusText(userInfo.role, 'role') }}</div>
           <div class="user-contact">
             <span
               ><el-icon><Message /></el-icon> {{ userInfo.email }}</span
@@ -193,7 +193,7 @@
           <el-input v-model="editFormData.name" placeholder="请输入姓名" />
         </el-form-item>
         <el-form-item label="角色">
-          <el-input v-model="editFormData.role" disabled />
+          <el-input :model-value="statusText(userInfo.role, 'role')" disabled />
         </el-form-item>
         <el-form-item label="邮箱">
           <el-input v-model="editFormData.email" disabled />
@@ -395,6 +395,7 @@ import { useElderStore } from '@/stores/elderData'
 import { useAlertStore } from '@/stores/alertStore'
 import { useStatsStore } from '@/stores/statsStore'
 import { getSystemOverview } from '@/api/stats'
+import { statusText } from '@/utils/statusText'
 
 const router = useRouter()
 const notificationStore = useNotificationStore()

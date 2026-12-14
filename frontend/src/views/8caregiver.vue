@@ -145,7 +145,7 @@
         <el-table-column prop="age" label="年龄" width="80" align="center" />
         <el-table-column prop="position" label="职位" width="140" align="center">
           <template #default="{ row }">
-            <el-tag :type="getPositionType(row.position)" size="small">{{ row.position }}</el-tag>
+            <el-tag :type="getPositionType(row.position)" size="small">{{ statusText(row.position, 'caregiverPosition') }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="phone" label="电话号码" width="150" align="center" />
@@ -156,8 +156,8 @@
         </el-table-column>
         <el-table-column prop="status" label="状态" width="100" align="center">
           <template #default="{ row }">
-            <el-tag :type="row.status === '在职' ? 'success' : 'danger'" size="small">
-              {{ row.status }}
+            <el-tag :type="statusText(row.status, 'caregiverStatus') === '离职' ? 'danger' : 'success'" size="small">
+              {{ statusText(row.status, 'caregiverStatus') }}
             </el-tag>
           </template>
         </el-table-column>
@@ -281,6 +281,7 @@ import {
   Phone,
 } from '@element-plus/icons-vue'
 import { getCaregiverList, addCaregiver, updateCaregiver, deleteCaregiver } from '@/api/caregiver'
+import { statusText } from '@/utils/statusText'
 
 // ===== 统计数据 =====
 const stats = reactive({

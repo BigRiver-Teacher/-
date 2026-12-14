@@ -574,6 +574,7 @@ import {
   Upload,
 } from '@element-plus/icons-vue'
 import { getCommunityList, addCommunity, updateCommunity, deleteCommunity, reviewCommunity } from '@/api/community'
+import { statusText } from '@/utils/statusText'
 
 // ===== 用户角色（模拟） =====
 const userRole = ref('admin')
@@ -847,12 +848,7 @@ function getReviewStatusType(status) {
 }
 
 function getReviewStatusText(status) {
-  const map = {
-    pending: '待审核',
-    approved: '已通过',
-    rejected: '已驳回',
-  }
-  return map[status] || status
+  return statusText(status, 'communityReview')
 }
 
 // ===== 操作函数 =====

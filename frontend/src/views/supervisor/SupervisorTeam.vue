@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import * as echarts from 'echarts'
 import { getSupervisorTeam } from '@/api/supervisorPortal'
 import type { TeamMember } from '@/api/supervisorPortal'
+import { statusText as dictText } from '@/utils/statusText'
 import StatsCard from '@/components/StatsCard.vue'
 import TaskDispatchDialog from '@/components/TaskDispatchDialog.vue'
 import { Plus } from '@element-plus/icons-vue'
@@ -20,8 +21,7 @@ const pieRef = ref<HTMLDivElement>()
 let barChart: echarts.ECharts | null = null
 let pieChart: echarts.ECharts | null = null
 
-const positionText = (p?: string) =>
-  ({ SENIOR_CAREGIVER: '高级护工', CAREGIVER: '护工', NURSING_SUPERVISOR: '护理主管', REHAB_NURSE: '康复护士', PSYCHO_COUNSELOR: '心理辅导员' }[p as string] || p || '')
+const positionText = (p?: string) => dictText(p, 'caregiverPosition')
 
 // ===== 概览统计 =====
 const stats = computed(() => {
