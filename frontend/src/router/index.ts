@@ -83,6 +83,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'system/backup', component: () => import('../views/14system/14-3backup.vue'), meta: { title: '数据备份' } },
       { path: 'system/model', component: () => import('../views/14system/14-4model.vue'), meta: { title: '模型参数设置' } },
       { path: 'chat-monitor', component: () => import('../views/AdminChatMonitor.vue'), meta: { title: '对话监管' } },
+      { path: 'algo-test', component: () => import('../views/ai/AlgoTestDashboard.vue'), meta: { title: '算法测试' } },
       { path: 'custom/sidebar', component: () => import('../views/15custom/15-1sidebar.vue'), meta: { title: '侧边栏自定义' } },
       { path: 'custom/dashboard', component: () => import('../views/15custom/15-2dashboard.vue'), meta: { title: '首页看板布局' } },
       { path: 'custom/mobile', component: () => import('../views/15custom/15-3mobile.vue'), meta: { title: '移动端导航设置' } },

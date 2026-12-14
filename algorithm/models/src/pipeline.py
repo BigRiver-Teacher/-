@@ -15,6 +15,10 @@ from tqdm import tqdm
 
 from models.fall_detector import FallDetector
 from src.detector import PersonDetector
+from src.fall_motion_gate import FallMotionGate, FallMotionGateConfig
+
+# 跌倒候选的事后补证窗口（帧）：LSTM 触发时人往往刚开始倒，位移证据要晚几帧才出现
+PENDING_LOOKAHEAD_FRAMES = 30
 from src.fall_state import FallStateGate
 from src.feature_extraction import FeatureExtractor
 from src.feature_extraction_v2 import FeatureExtractorV2
@@ -89,6 +93,7 @@ class FallDetectionPipeline:
         tracker_config: str = "configs/botsort.yaml",
         hud_mode: str = "compact",
         quick_hint_config: QuickHintConfig | None = None,
+        motion_gate_config: FallMotionGateConfig | None = None,
     ):
         if device is None:
             self.device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -120,7 +125,6 @@ class FallDetectionPipeline:
         self.track_manager = TrackManager(window_size=30, stale_threshold=90)
         self.person_resolver = LogicalPersonResolver(max_gap_frames=60)
         self.incident_manager = FallIncidentManager()
-        self.fall_state_gate = FallStateGate()
 
         # Settings
         self.confidence_threshold = confidence_threshold
@@ -130,6 +134,17 @@ class FallDetectionPipeline:
         self.hud_renderer = HudRenderer(self.hud_mode)
         self.quick_hint_config = quick_hint_config or QuickHintConfig()
         self.quick_hint = QuickHintProcessor(self.quick_hint_config)
+
+        # 报警前的“时序动作 + 位置变化”校验门：躯干阈值复用快提示的既有常量，
+        # 不新增数值；关闭时确认门回到改造前的默认 3 帧。
+        self.motion_gate_config = motion_gate_config or FallMotionGateConfig.from_env(
+            torso_threshold_deg=self.quick_hint_config.torso_change_threshold_deg
+        )
+        self.motion_gate = FallMotionGate(self.motion_gate_config)
+        self.confirmation_frames = self.motion_gate.confirmation_frames
+        self.fall_state_gate = FallStateGate(
+            confirmation_frames=self.confirmation_frames
+        )
 
         # State
         self._interrupted = False
@@ -156,10 +171,14 @@ class FallDetectionPipeline:
         self.track_manager.reset()
         self.person_resolver.reset()
         self.incident_manager.reset()
-        self.fall_state_gate = FallStateGate()
+        self.fall_state_gate = FallStateGate(
+            confirmation_frames=self.confirmation_frames
+        )
         self.hud_renderer.reset()
         self.quick_hint.reset()
         self.detector.reset_tracker()
+        self._motion_suppressed_logged: dict[int, str] = {}
+        self._pending_fall: dict[int, tuple[int, str, float]] = {}
 
         # Setup signal handler for graceful Ctrl+C
         # signal 只能在主线程安装：异步检测运行在线程池里，
@@ -289,10 +308,96 @@ class FallDetectionPipeline:
                         # Handle fall events
                         incident = None
                         if state in ("falling", "fallen") and conf >= self.confidence_threshold:
-                            incident = self._handle_fall_event(
-                                person_id, raw_track_id, frame_num, state, conf, meta.fps
+                            # 报警前置校验：除确认门帧数外，还要求时序上真的发生了
+                            # “重心向下位移 + 躯干偏离竖直”。门不通过时不创建事件、
+                            # 不推进 incident，HUD 沿用既有中性显示（本门不改 HUD）。
+                            motion_decision = self.motion_gate.evaluate(
+                                features=features,
+                                sequence=seq,
+                                bbox=person.bbox,
+                                frame_height=meta.height,
+                                confirmation_count=decision.confirmation_count,
+                                feature_version=self.feature_version,
                             )
-                            falls_detected = len(self.incident_manager.all_incidents)
+                            # 已经建立的事件保持连续性：门只拦截“新建事件”，
+                            # 避免真实跌倒的事件中途丢标签、end_frame 提前冻结。
+                            if motion_decision.allowed or self.incident_manager.has_incident(
+                                person_id
+                            ):
+                                incident = self._handle_fall_event(
+                                    person_id, raw_track_id, frame_num, state, conf, meta.fps
+                                )
+                                falls_detected = len(self.incident_manager.all_incidents)
+                            else:
+                                # 同一人只在“抑制原因变化”时记一条，避免逐帧刷屏
+                                if self._motion_suppressed_logged.get(person_id) != motion_decision.reason:
+                                    self._motion_suppressed_logged[person_id] = motion_decision.reason
+                                    logger.info(
+                                        f"报警被时序动作门抑制: Person {person_id} "
+                                        f"frame {frame_num} reason={motion_decision.reason} "
+                                        f"com_drop={motion_decision.com_drop_ratio:.3f}"
+                                        f"/{motion_decision.com_drop_required:.3f} "
+                                        f"torso={motion_decision.torso_deviation_deg}/"
+                                        f"{motion_decision.torso_required_deg} "
+                                        f"window={motion_decision.window_frames}"
+                                    )
+                                # 记为待补证候选：后续 LOOKAHEAD 帧内若出现
+                                # “重心下移 + 躯干偏离”，以候选帧为起点补建事件
+                                self._pending_fall.setdefault(
+                                    person_id, (frame_num, state, conf)
+                                )
+
+                            if incident is None:
+                                # 展示层不登记跌倒类状态：顶部告警横幅只读这个分类，
+                                # 无事件时不应在标注视频里打出 PERSON FALLEN。
+                                # HUD 卡片读的是原始预测与确认门计数，不受影响。
+                                self.track_manager.set_classification(
+                                    person_id, "normal", 0.0
+                                )
+
+                        # 候选补证：触发当帧位移证据不足时，在随后的窗口内用
+                        # “事后位移 + 姿态”补证，通过后以候选帧作为事件起点，
+                        # 避免真实跌倒在“刚开始倒”的瞬间被门直接丢弃。
+                        if person_id in self._pending_fall:
+                            pending_frame = self._pending_fall[person_id][0]
+                            if (
+                                frame_num - pending_frame > PENDING_LOOKAHEAD_FRAMES
+                                or self.incident_manager.has_incident(person_id)
+                            ):
+                                self._pending_fall.pop(person_id, None)
+                            else:
+                                late_decision = self.motion_gate.evaluate(
+                                    features=features,
+                                    sequence=seq,
+                                    bbox=person.bbox,
+                                    frame_height=meta.height,
+                                    confirmation_count=None,
+                                    feature_version=self.feature_version,
+                                )
+                                if late_decision.allowed:
+                                    (
+                                        pending_frame,
+                                        pending_state,
+                                        pending_conf,
+                                    ) = self._pending_fall.pop(person_id)
+                                    self._handle_fall_event(
+                                        person_id,
+                                        raw_track_id,
+                                        pending_frame,
+                                        pending_state,
+                                        pending_conf,
+                                        meta.fps,
+                                    )
+                                    falls_detected = len(
+                                        self.incident_manager.all_incidents
+                                    )
+                                    logger.info(
+                                        f"跌倒候选补证通过: Person {person_id} "
+                                        f"start_frame={pending_frame} "
+                                        f"confirmed_frame={frame_num} "
+                                        f"com_drop={late_decision.com_drop_ratio:.3f} "
+                                        f"torso={late_decision.torso_deviation_deg}"
+                                    )
 
                         # Draw on frame — scale sizes to resolution
                         # Determine display state and color
@@ -520,6 +625,9 @@ class FallDetectionPipeline:
                 "model_version": "1.0",
                 "hud_mode": self.hud_mode,
                 "fast_hint_enabled": self.quick_hint_config.enabled,
+                "motion_gate_enabled": self.motion_gate_config.enabled,
+                "motion_gate_min_frames": self.motion_gate_config.min_frames,
+                "motion_gate_com_drop_ratio": self.motion_gate_config.com_drop_ratio,
                 "confidence_threshold": self.confidence_threshold,
                 "video_fps": meta.fps,
                 "video_duration": format_timestamp(meta.total_frames, meta.fps),

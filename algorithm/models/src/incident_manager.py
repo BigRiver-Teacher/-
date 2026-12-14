@@ -131,6 +131,10 @@ class FallIncidentManager:
     def active_incidents(self) -> list[FallIncident]:
         return list(self.all_incidents)
 
+    def has_incident(self, person_id: int) -> bool:
+        """该逻辑人是否已经有事件（用于保持已确认事件的告警连续性）。"""
+        return person_id in self._by_person
+
     def reset(self) -> None:
         self._next_event_id = 1
         self._by_person.clear()

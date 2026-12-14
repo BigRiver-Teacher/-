@@ -126,6 +126,13 @@ export default defineConfig({
         changeOrigin: true,
         headers: resolveFallApiKeyHeaders(),
       },
+      // 算法测试演示中转服务（tools/algo-demo，默认 8091）。必须排在 '/api' 之前，
+      // 否则会被后端 8080 规则吃掉；SSE 需要关闭缓冲（中转已带 X-Accel-Buffering）。
+      '/api/algo-demo': {
+        target: `http://127.0.0.1:${process.env.ALGO_DEMO_PORT || 8091}`,
+        changeOrigin: true,
+        ws: true,
+      },
       '/api': {
         target: BACKEND_ORIGIN,
         changeOrigin: true,
@@ -145,6 +152,11 @@ export default defineConfig({
         target: ALGORITHM_ORIGIN,
         changeOrigin: true,
         headers: resolveFallApiKeyHeaders(),
+      },
+      '/api/algo-demo': {
+        target: `http://127.0.0.1:${process.env.ALGO_DEMO_PORT || 8091}`,
+        changeOrigin: true,
+        ws: true,
       },
       '/api': {
         target: BACKEND_ORIGIN,

@@ -23,6 +23,7 @@ _IMPORT_ERROR: Exception | None = None
 try:
     import numpy as np
     import torch  # noqa: F401
+    from src.fall_motion_gate import FallMotionGate, FallMotionGateConfig
     from src.fall_state import FallStateGate
     from src.feature_extraction_v2 import FeatureVectorV2
     from src.hud import HudRenderer
@@ -161,12 +162,53 @@ class _RecordingHud:
         return frame
 
 
+class _ScriptedPoseExtractor:
+    """Pose scripted by the fake detector's current frame.
+
+    ``mode`` decides which evidence the motion gate sees after the LSTM starts
+    predicting a fall:
+    - ``fall``: hips go down and the torso leaves vertical (real fall);
+    - ``posture_only``: torso leaves vertical but the hips stay put (bending);
+    - ``descent_only``: hips go down while the torso stays vertical (sitting).
+    """
+
+    FALL_START = {1: 10, 2: 70}
+
+    def __init__(self, classifier: _FakeClassifier, mode: str = "fall") -> None:
+        self.classifier = classifier
+        self.mode = mode
+
+    def extract(self, keypoints, bbox, frame_height, prev_cog_height=None):
+        frame_num = self.classifier.frame_num
+        fall_start = self.FALL_START.get(1 if frame_num < 50 else 2, 10)
+        elapsed = max(0, frame_num - fall_start + 1)
+
+        cog = 0.10
+        torso_deg = 5.0
+        if self.mode in ("fall", "descent_only"):
+            cog = 0.10 + 0.06 * elapsed
+        if self.mode in ("fall", "posture_only"):
+            torso_deg = min(55.0, 5.0 + 12.0 * elapsed)
+
+        return FeatureVectorV2(
+            torso_angle=torso_deg / 180.0,
+            cog_height=cog,
+            vertical_velocity=0.0,
+            bbox_aspect_ratio=0.50,
+            keypoint_confidence=0.90,
+            leg_angle=0.10,
+            torso_visible=1.0,
+            legs_visible=1.0,
+        )
+
+
 def _build_pipeline(
     hud_mode: str,
     extractor=None,
     quick_hint_config: QuickHintConfig | None = None,
     window_size: int = 3,
     hud_renderer=None,
+    motion_gate_config: FallMotionGateConfig | None = None,
 ) -> FallDetectionPipeline:
     classifier = _FakeClassifier()
     pipeline = object.__new__(FallDetectionPipeline)
@@ -179,7 +221,14 @@ def _build_pipeline(
     pipeline.track_manager = TrackManager(window_size=window_size, stale_threshold=90)
     pipeline.person_resolver = LogicalPersonResolver(max_gap_frames=5)
     pipeline.incident_manager = FallIncidentManager()
-    pipeline.fall_state_gate = FallStateGate()
+    # HUD/快提示回归用静态姿态，不产生任何位移，因此显式关闭时序动作门，
+    # 让这些用例继续只验证“展示层开关不改变事件”的原语义。
+    pipeline.motion_gate_config = motion_gate_config or FallMotionGateConfig(enabled=False)
+    pipeline.motion_gate = FallMotionGate(pipeline.motion_gate_config)
+    pipeline.confirmation_frames = pipeline.motion_gate.confirmation_frames
+    pipeline.fall_state_gate = FallStateGate(
+        confirmation_frames=pipeline.confirmation_frames
+    )
     pipeline.confidence_threshold = 0.40
     pipeline.cooldown_frames = 90
     pipeline.alarm_lost_timeout_seconds = 10.0
@@ -310,6 +359,39 @@ class PipelineHudRegressionTests(unittest.TestCase):
         formal = [item for item in observations if item.formal_event]
         self.assertTrue(formal)
         self.assertTrue(all(not item.quick_hint_active for item in formal))
+
+
+    def test_motion_gate_blocks_posture_only_and_allows_real_displacement(self):
+        """The motion gate must run before alarm creation and only pass with motion."""
+
+        def run(mode: str) -> dict:
+            pipeline = _build_pipeline(
+                "compact",
+                motion_gate_config=FallMotionGateConfig(
+                    enabled=True, min_frames=3, com_drop_ratio=0.12
+                ),
+            )
+            pipeline.feature_extractor = _ScriptedPoseExtractor(
+                pipeline.detector.classifier, mode
+            )
+            return self._run_pipeline(pipeline)
+
+        fall_result = run("fall")
+        self.assertEqual(fall_result["summary"]["total_falls"], 2)
+        self.assertEqual([event["start_frame"] for event in fall_result["events"]], [12, 72])
+        self.assertTrue(fall_result["metadata"]["motion_gate_enabled"])
+        self.assertEqual(fall_result["metadata"]["motion_gate_min_frames"], 3)
+        self.assertEqual(fall_result["metadata"]["motion_gate_com_drop_ratio"], 0.12)
+
+        # 只有姿态变化（躯干偏离竖直）而没有重心下移：不许产生任何事件。
+        posture_only = run("posture_only")
+        self.assertEqual(posture_only["events"], [])
+        self.assertEqual(posture_only["summary"]["total_falls"], 0)
+
+        # 只有重心下移（坐下）而躯干仍然竖直：同样不许产生任何事件。
+        descent_only = run("descent_only")
+        self.assertEqual(descent_only["events"], [])
+        self.assertEqual(descent_only["summary"]["total_falls"], 0)
 
 
 if __name__ == "__main__":
