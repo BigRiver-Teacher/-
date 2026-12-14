@@ -461,7 +461,9 @@ class HudRenderer:
             return frame
 
         height, width = frame.shape[:2]
-        scale = min(max(height / 720.0, 0.85), 1.6)
+        # 字号随帧高真实缩放。下限收到 0.5，避免 480x270 这类小画面被强制
+        # 放大到 0.85 后，单张卡片就占掉半屏、把人物整个糊住。
+        scale = min(max(height / 720.0, 0.5), 1.6)
         font_scale = 0.55 * scale
         line_height = max(int(round(26 * scale)), 16)
         padding = max(6, int(round(7 * scale)))
@@ -480,6 +482,22 @@ class HudRenderer:
             ),
         )[: self.max_cards]
         detail = use_detail_view(self.mode, len(ordered), width, height, self.max_detail_cards)
+
+        # 画面不高或同屏不止一人时，卡片降级为单行标签：
+        # 只保留 "PERSON n + 状态"，把画面让给人形与骨架。
+        # 这是"检测看着劣质"的主因——原来每个目标铺 5 行面板，几个人就糊满屏。
+        header_only = height < 600 or len(ordered) > 1
+
+        def simplify(card: HudCard) -> HudCard:
+            if not header_only:
+                return card
+            return HudCard(
+                person_id=card.person_id,
+                status=card.status,
+                status_color=card.status_color,
+                rows=(),
+            )
+
 
         occupied: list[Rect] = []
         for box in person_boxes:
@@ -530,7 +548,7 @@ class HudRenderer:
             )
 
         for observation in ordered:
-            card = build_card(observation, detail=detail)
+            card = simplify(build_card(observation, detail=detail))
             (
                 card_width,
                 card_height,
@@ -548,7 +566,7 @@ class HudRenderer:
                 card_width > width - 2 * padding
                 or card_height > height - top_reserved - bottom_reserved - 2 * padding
             ):
-                card = build_card(observation, detail=False)
+                card = simplify(build_card(observation, detail=False))
                 (
                     card_width,
                     card_height,
@@ -577,7 +595,7 @@ class HudRenderer:
             ):
                 # If a detailed card cannot avoid other people/cards, reduce it
                 # to the compact form and try the placement again.
-                card = build_card(observation, detail=False)
+                card = simplify(build_card(observation, detail=False))
                 (
                     card_width,
                     card_height,

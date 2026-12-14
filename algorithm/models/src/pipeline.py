@@ -441,6 +441,8 @@ class FallDetectionPipeline:
 
                                 draw_skeleton(
                                     frame, person.keypoints, color=label_color,
+                                    confidence_threshold=0.5,
+                                    bbox=person.bbox,
                                     thickness=max(2, int(2 * scale)),
                                     point_radius=max(4, int(4 * scale)),
                                 )
@@ -489,6 +491,8 @@ class FallDetectionPipeline:
                                 )
                                 draw_skeleton(
                                     frame, person.keypoints, color=hud_color,
+                                    confidence_threshold=0.5,
+                                    bbox=person.bbox,
                                     thickness=max(2, int(2 * scale)),
                                     point_radius=max(4, int(4 * scale)),
                                 )
