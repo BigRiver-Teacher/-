@@ -197,10 +197,14 @@ class FallDetectionService:
         return False
 
     def _default_yolo_name(self) -> str:
-        """目录内自动择优：优先改进版 v2 权重，缺失则用原版 v1。"""
-        if (self.model_dir / self.YOLO_V2).exists():
-            return self.YOLO_V2
-        return self.YOLO_V1
+        """目录内自动择优：优先原版 v1（通用人形），缺失才退回 v2。
+
+        v2 微调版是在「躺地人体」合成集上训练的单类模型，只认躺姿，
+        对坐姿/站姿真人几乎 0 检出，因此不能作为默认权重。
+        """
+        if (self.model_dir / self.YOLO_V1).exists():
+            return self.YOLO_V1
+        return self.YOLO_V2
 
     def _pick_yolo(self) -> Path:
         """按“请求权重优先、缺失自动回退”策略选择实际使用的 YOLO 权重。

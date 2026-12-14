@@ -32,7 +32,10 @@ def main():
         "use models/checkpoints/best.pth for the v1 5-feature 3-class model)",
     )
     parser.add_argument(
-        "--yolo-model", default="yolo11n-pose-fallen.pt", help="YOLO pose model"
+        "--yolo-model",
+        default="yolo11n-pose.pt",
+        help="YOLO pose model（默认原版：坐姿/站姿/遮挡都能出人；"
+        "yolo11n-pose-fallen.pt 只认躺地人体，仅适合离线跑躺姿素材）",
     )
     parser.add_argument("--confidence", type=float, default=0.40, help="Fall confidence threshold")
     parser.add_argument("--cooldown", type=int, default=90, help="Cooldown frames between alerts")

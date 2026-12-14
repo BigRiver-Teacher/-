@@ -33,7 +33,8 @@ algorithm/models/
 │       └── training_report.json
 ├── configs/
 │   └── botsort.yaml           # 跟踪器配置
-└── yolo11n-pose-fallen.pt     # 改进版姿态权重（v2）
+├── yolo11n-pose.pt           # 默认姿态权重（官方基础版，通用人形）
+└── yolo11n-pose-fallen.pt     # 躺地人体微调权重，仅适用躺姿素材
 ```
 
 ## 配置对应关系
@@ -41,7 +42,7 @@ algorithm/models/
 | `.env` 配置项 | 默认值 | 对应文件 |
 | --- | --- | --- |
 | `FALL_MODEL_DIR` | `models` | 本目录 |
-| `FALL_YOLO_MODEL` | `yolo11n-pose-fallen.pt` | `models/yolo11n-pose-fallen.pt` |
+| `FALL_YOLO_MODEL` | `yolo11n-pose.pt` | `models/yolo11n-pose.pt`（`yolo11n-pose-fallen.pt` 只认躺姿，勿用于坐站姿） |
 | `FALL_LSTM_CHECKPOINT` | `models/checkpoints/best.pth` | `models/models/checkpoints/best.pth` |
 | `FALL_TRACKER_CONFIG` | `configs/botsort.yaml` | `models/configs/botsort.yaml` |
 | `FALL_HUD_MODE` | `compact` | 标注视频 HUD 展示层 |

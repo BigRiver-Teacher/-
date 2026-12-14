@@ -17,8 +17,12 @@ HUD 用可读卡片展示“模型当前看到什么、正在判断什么、为�
          → v2 八特征序列(窗口 30 帧) → LSTM 二分类 → 跌倒状态机 → 事件(12 字段) + 标注视频
          → HUD 展示层(off / compact / detail，仅绘制，不写回判断)
 
-- **姿态权重**：`yolo11n-pose-fallen.pt`（在 Simuletic_Person 躺地人体数据上冻结主干微调，
-  保持 COCO 17 关键点布局），缺失时自动回退 `yolo11n-pose.pt`，回退状态可在 `/models/status` 查看。
+- **姿态权重默认 `yolo11n-pose.pt`**（官方基础姿态权重，坐姿/站姿/遮挡场景都能出人）。
+  `yolo11n-pose-fallen.pt` 是在 Simuletic_Person「躺地人体」合成集上冻结主干微调的版本（COCO 17
+  关键点布局不变），**只认躺姿**：对坐姿/站姿真人实测 conf 从 0.5 降到 0.05 仍为 0 检出，
+  因此仅建议离线跑躺地素材时通过 `FALL_YOLO_MODEL` 显式切换，不要用于实时摄像头演示。
+  权重缺失时会自动回退到另一个版本，实际生效值可在 `/api/fall-detection/health` 的
+  `yolo_active_name` 查看。
 - **分类器 v2（默认）**：`models/checkpoints/v2_hard_samples_20260903/last.pth`，
   输入 8 维特征、输出 2 类（`normal` / `fallen`）。
 - **分类器 v1（可选）**：`models/checkpoints/best.pth`，输入 5 维特征、输出 3 类
@@ -88,10 +92,10 @@ v2 八特征（`src/feature_extraction_v2.py`，按 LSTM 输入顺序）：
 
 | 文件 | 放置路径（相对 `algorithm/`） | 必需性 | 说明 |
 | --- | --- | --- | --- |
-| `yolo11n-pose-fallen.pt` | `models/yolo11n-pose-fallen.pt` | 必需（缺失则回退 `yolo11n-pose.pt`） | v2 微调姿态权重，约 5.9 MB |
+| `yolo11n-pose.pt`（v1） | `models/yolo11n-pose.pt` | 默认姿态权重 | 官方基础姿态权重，通用人形检测 |
 | `last.pth`（v2） | `models/models/checkpoints/v2_hard_samples_20260903/last.pth` | 默认分类器 | 8 特征 2 分类，约 2.4 MB |
 | `best.pth`（v1） | `models/models/checkpoints/best.pth` | 可选 | 5 特征 3 分类，约 792 KB，用于回退对照 |
-| `yolo11n-pose.pt`（v1） | `models/yolo11n-pose.pt` | 可选 | 官方基础姿态权重，作为回退 |
+| `yolo11n-pose-fallen.pt` | `models/yolo11n-pose-fallen.pt` | 可选 | 躺地人体微调权重，约 5.9 MB，**仅适用躺姿素材**，对坐站姿 0 检出 |
 
 获取方式：
 
@@ -105,7 +109,7 @@ v2 八特征（`src/feature_extraction_v2.py`，按 LSTM 输入顺序）：
 放置后自检：
 
     cd algorithm
-    python -c "from pathlib import Path; p=Path('models'); print((p/'yolo11n-pose-fallen.pt').exists(), (p/'models/checkpoints/v2_hard_samples_20260903/last.pth').exists())"
+    python -c "from pathlib import Path; p=Path('models'); print((p/'yolo11n-pose.pt').exists(), (p/'models/checkpoints/v2_hard_samples_20260903/last.pth').exists())"
 
 ---
 
@@ -141,7 +145,7 @@ v2 八特征（`src/feature_extraction_v2.py`，按 LSTM 输入顺序）：
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
 | `FALL_MODEL_DIR` | `models` | 模型工程根目录，相对 `algorithm/`（也可写绝对路径），启动时 `resolve()` 为绝对路径 |
-| `FALL_YOLO_MODEL` | `yolo11n-pose-fallen.pt` | 姿态权重文件名；缺失自动回退 `yolo11n-pose.pt` |
+| `FALL_YOLO_MODEL` | `yolo11n-pose.pt` | 姿态权重文件名；缺失自动回退另一个版本。`yolo11n-pose-fallen.pt` 只认躺地人体，勿用于坐站姿场景 |
 | `FALL_LSTM_CHECKPOINT` | `models/checkpoints/v2_hard_samples_20260903/last.pth` | 默认 v2 八特征二分类（v2 缺失时自动回退 `models/checkpoints/best.pth`）；显式改为 v1 即三分类 |
 | `FALL_TRACKER_CONFIG` | `configs/botsort.yaml` | BoT-SORT 跟踪器配置 |
 | `FALL_DEVICE` | 空 | `cuda` / `cpu` / 留空自动选择 |

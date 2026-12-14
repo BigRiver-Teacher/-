@@ -56,7 +56,9 @@ def build_service() -> FallDetectionService:
             lstm_ckpt = "models/checkpoints/best.pth"
     return FallDetectionService(
         model_dir=model_dir,
-        yolo_model=os.getenv("FALL_YOLO_MODEL", "yolo11n-pose-fallen.pt"),
+        # 默认原版权重：v2 微调版只认躺地人体，对坐姿/站姿真人 0 检出，
+        # 不适合作为实时演示的默认值。
+        yolo_model=os.getenv("FALL_YOLO_MODEL", "yolo11n-pose.pt"),
         lstm_checkpoint=lstm_ckpt,
         device=os.getenv("FALL_DEVICE") or None,
         confidence_threshold=float(os.getenv("FALL_CONFIDENCE_THRESHOLD", "0.40")),
