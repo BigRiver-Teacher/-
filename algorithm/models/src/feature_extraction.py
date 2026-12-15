@@ -48,6 +48,9 @@ class FeatureVector:
     vertical_velocity: float
     bbox_aspect_ratio: float
     keypoint_confidence: float
+    # 辅助元数据：cog_height 是否来自真实髋部观测（False = 缺失关键点后的回填）。
+    # 不参与 5 维模型输入，不改变任何既有数值。
+    cog_valid: bool = True
 
     def to_array(self) -> np.ndarray:
         """Convert to numpy array of shape (5,)."""
@@ -129,7 +132,18 @@ class FeatureExtractor:
             vertical_velocity=vertical_velocity,
             bbox_aspect_ratio=bbox_aspect_ratio,
             keypoint_confidence=keypoint_confidence,
+            cog_valid=self._cog_is_observable(keypoints),
         )
+
+    def _cog_is_observable(self, keypoints: np.ndarray) -> bool:
+        """重心是否由真实髋部关键点算出（回填值不得作为下降证据）。"""
+        try:
+            return bool(
+                keypoints[LEFT_HIP][2] >= self.confidence_threshold
+                or keypoints[RIGHT_HIP][2] >= self.confidence_threshold
+            )
+        except (IndexError, TypeError, ValueError):
+            return False
 
     def _compute_body_angle(self, keypoints: np.ndarray) -> float:
         """Compute angle between hip-midpoint→nose line and vertical axis.

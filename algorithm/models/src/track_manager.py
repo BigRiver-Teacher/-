@@ -41,6 +41,18 @@ class TrackState:
             return None
         return np.array([fv.to_array() for fv in self.features], dtype=np.float32)
 
+    def get_partial_sequence(self) -> np.ndarray | None:
+        """Get **already observed** frames even before the window is full.
+
+        The LSTM must only ever see a complete ``window_size`` sequence, but the
+        early-evidence path (a fall that starts during warm-up) needs the frames
+        that already exist. Returning them here keeps the two consumers separate:
+        classification still waits for a full window, evidence does not.
+        """
+        if not self.features:
+            return None
+        return np.array([fv.to_array() for fv in self.features], dtype=np.float32)
+
     def is_ready(self) -> bool:
         """Check if the buffer has enough frames for classification."""
         return len(self.features) >= self.window_size
@@ -103,6 +115,25 @@ class TrackManager:
         if track_id not in self.tracks:
             return None
         return self.tracks[track_id].get_sequence()
+
+    def get_partial_sequence(self, track_id: int) -> np.ndarray | None:
+        """Get the buffered frames even when the window is not full yet.
+
+        Used **only** for early fall evidence during warm-up; the LSTM keeps
+        receiving ``get_sequence()`` so its input shape never changes.
+        """
+        if track_id not in self.tracks:
+            return None
+        return self.tracks[track_id].get_partial_sequence()
+
+    def get_partial_sequence_with_validity(self, track_id: int):
+        """Return partial model input and CoG validity metadata separately."""
+        if track_id not in self.tracks or not self.tracks[track_id].features:
+            return None, None
+        features = self.tracks[track_id].features
+        sequence = np.array([fv.to_array() for fv in features], dtype=np.float32)
+        validity = [bool(getattr(fv, "cog_valid", True)) for fv in features]
+        return sequence, validity
 
     def get_prev_cog_height(self, track_id: int) -> float | None:
         """Get the previous CoG height for velocity computation."""

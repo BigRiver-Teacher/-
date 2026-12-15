@@ -131,7 +131,6 @@ export default defineConfig({
       '/api/algo-demo': {
         target: `http://127.0.0.1:${process.env.ALGO_DEMO_PORT || 8091}`,
         changeOrigin: true,
-        ws: true,
       },
       '/api': {
         target: BACKEND_ORIGIN,
@@ -156,7 +155,6 @@ export default defineConfig({
       '/api/algo-demo': {
         target: `http://127.0.0.1:${process.env.ALGO_DEMO_PORT || 8091}`,
         changeOrigin: true,
-        ws: true,
       },
       '/api': {
         target: BACKEND_ORIGIN,

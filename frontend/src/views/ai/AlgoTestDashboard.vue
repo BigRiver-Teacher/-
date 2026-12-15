@@ -3,46 +3,49 @@
     <div class="head">
       <div class="title">
         <h2>算法测试</h2>
-        <span class="sub">本地摄像头 · 实时姿态与跌倒检测（算法服务零改动，秒级准实时）</span>
+        <span class="sub">本地摄像头 · 连续姿态与跌倒检测</span>
       </div>
       <div class="actions">
+        <el-input-number v-model="cameraIndex" :min="0" :max="20" :disabled="running || starting || stopping" aria-label="摄像头设备索引" />
         <el-tag :type="level.tag" effect="dark" size="large">{{ level.text }}</el-tag>
         <el-tag type="info" effect="plain" size="large">已运行 {{ durationText }}</el-tag>
-        <el-button type="primary" :loading="starting" :disabled="running" @click="startSession">
+        <el-button type="primary" :loading="starting" :disabled="running || stopping || sessionStatus === 'stopping'" @click="startSession">
           <el-icon><VideoPlay /></el-icon><span>开始演示</span>
         </el-button>
-        <el-button type="danger" plain :loading="stopping" :disabled="!running" @click="stopSession">
+        <el-button type="danger" plain :loading="stopping" :disabled="!running && !starting && sessionStatus !== 'stopping'" @click="stopSession">
           <el-icon><VideoPause /></el-icon><span>结束演示</span>
         </el-button>
+        <el-button :disabled="!diagnostics.length" @click="exportDiagnostics">导出性能记录</el-button>
       </div>
     </div>
 
     <el-alert v-if="errorMsg" :title="errorMsg" type="error" show-icon :closable="false" class="err" />
+    <el-alert v-if="performanceWarning" :title="performanceWarning" type="warning" show-icon :closable="false" class="err" />
 
     <el-row :gutter="12">
       <el-col :span="16">
         <el-card shadow="never" class="video-card" :body-style="{ padding: '0' }">
           <div class="video-wrap">
-            <img v-if="running && frameSrc" :src="frameSrc" class="live" alt="live" @error="onFrameError" />
-            <div v-else class="placeholder">
+            <video ref="videoRef" v-show="running" autoplay playsinline muted class="live" @pause="onVideoPause" @playing="videoPaused = false" />
+            <div v-if="!running" class="placeholder">
               <el-icon :size="42"><VideoCamera /></el-icon>
               <p>点击「开始演示」后将独占本机摄像头</p>
-              <p class="tip">画面实时预览，检测结果约 4~5 秒后出现在右侧与图表</p>
+              <p class="tip">选择本机摄像头索引；首次播放约缓冲 1.2 秒，检测窗口独立预热</p>
             </div>
             <div class="badge badge-left" :class="'lv-' + level.key">{{ level.text }}</div>
             <div class="badge badge-right">当前人数 <b>{{ persons }}</b></div>
             <div class="badge badge-bottom">
-              端到端 {{ (latencyMs / 1000).toFixed(1) }}s · 采集 {{ fps }}fps · 切片 {{ sliceSec }}s ·
-              {{ annotated ? '算法标注画面' : '原始画面（等待首个标注结果）' }}
+              采集 {{ fps }}fps · 分析 {{ analysisFps }}fps · 呈现 {{ presentedFps }}fps ·
+              视频延迟 {{ latencyMs === null ? '测量中' : `${(latencyMs / 1000).toFixed(2)}s` }} · {{ analysisLabel }}
             </div>
           </div>
         </el-card>
 
         <el-row :gutter="12" class="chips">
-          <el-col :span="6"><div class="chip"><span>已处理切片</span><b>{{ slices }}</b></div></el-col>
+          <el-col :span="6"><div class="chip"><span>已分析帧</span><b>{{ analyzed }}</b></div></el-col>
           <el-col :span="6"><div class="chip"><span>本次跌倒</span><b class="danger">{{ totalFalls }}</b></div></el-col>
-          <el-col :span="6"><div class="chip"><span>丢弃切片</span><b>{{ dropped }}</b></div></el-col>
-          <el-col :span="6"><div class="chip"><span>检测失败</span><b>{{ failed }}</b></div></el-col>
+          <el-col :span="6"><div class="chip"><span>采样缺口</span><b>{{ dropped }}</b></div></el-col>
+          <el-col :span="6"><div class="chip"><span>呈现掉帧</span><b>{{ browserDropped }}</b></div></el-col>
         </el-row>
       </el-col>
 
@@ -62,7 +65,7 @@
     <el-row :gutter="12" class="charts">
       <el-col :span="14">
         <el-card shadow="never">
-          <template #header><span>人员数量趋势</span><span class="hint">每个切片采样一次，保留最近 60 个点</span></template>
+          <template #header><span>人员数量趋势</span><span class="hint">显示画面人数，每秒采样一次</span></template>
           <div ref="lineRef" class="chart"></div>
         </el-card>
       </el-col>
@@ -80,64 +83,82 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import * as echarts from 'echarts'
 
-/**
- * 算法测试大屏：只做「展示 + 控制」。
- * 摄像头采集、切片、调用算法全部由 tools/algo-demo 中转服务完成，
- * 浏览器不碰 getUserMedia（Windows 摄像头独占，避免与 ffmpeg 抢设备）。
- */
-const BASE = '/api/algo-demo'
-
+const BASE = '/api/algo-demo/stream/sessions'
+const videoRef = ref<HTMLVideoElement | null>(null)
+const cameraIndex = ref(Number(localStorage.getItem('fallCameraIndex') || 0))
 const running = ref(false)
 const starting = ref(false)
 const stopping = ref(false)
+const sessionId = ref('')
+const sessionStatus = ref('stopped')
 const errorMsg = ref('')
 const persons = ref(0)
 const totalFalls = ref(0)
-const slices = ref(0)
+const analyzed = ref(0)
 const dropped = ref(0)
-const failed = ref(0)
-const latencyMs = ref(0)
-const fps = ref(12)
-const sliceSec = ref(3)
+const browserDropped = ref(0)
+const latencyMs = ref<number | null>(null)
+const fps = ref(0)
+const analysisFps = ref(0)
+const presentedFps = ref(0)
+const analysisState = ref('warming')
+const overlayStale = ref(true)
+const videoPaused = ref(false)
+const diagnostics = ref<any[]>([])
+const performanceWarning = computed(() => {
+  if (!running.value || Date.now() - startedAt.value < 10000) return ''
+  if (analysisFps.value < (latestState?.effective_config?.analysis_fps || 12) * .85)
+    return '分析性能不足，采样可能不连续；请降低分析分辨率或调整硬件后重新验证识别效果'
+  if (fps.value < 25 || presentedFps.value > 0 && presentedFps.value < 25)
+    return '当前画面帧率低于 25fps，请检查摄像头档位、浏览器负载和设备性能'
+  return ''
+})
 const events = ref<any[]>([])
 const samples = ref<{ ts: number; persons: number; falls: number }[]>([])
-const annotated = ref(false)
 const startedAt = ref(0)
 const now = ref(Date.now())
-const frameSrc = ref('')
-
-let es: EventSource | null = null
-let clockTimer: number | null = null
-let chartTimer: number | null = null
-let frameRetry = 0
 const lineRef = ref<HTMLElement | null>(null)
 const barRef = ref<HTMLElement | null>(null)
 let lineChart: echarts.ECharts | null = null
 let barChart: echarts.ECharts | null = null
+let peer: RTCPeerConnection | null = null
+let es: EventSource | null = null
+let generation = 0
+let clockTimer = 0
+let monitorTimer = 0
+let frameCallback = 0
+let lastSample = 0
+let latestState: any = null
+let mappedClockOffset = 0
+let clockUncertainty = Infinity
+let videoFrames: { at: number; rtp: number }[] = []
+let frameTimes: number[] = []
+let firstPresentedMs: number | null = null
+let clickAt = 0
+let connectionStats: any = {}
 
 const token = () => localStorage.getItem('token') || ''
-
+const fmtTime = (ts: number) => new Date(ts).toLocaleTimeString('zh-CN', { hour12: false })
 const durationText = computed(() => {
-  if (!startedAt.value) return '00:00'
-  const s = Math.max(0, Math.floor((now.value - startedAt.value) / 1000))
-  const m = String(Math.floor(s / 60)).padStart(2, '0')
-  return `${m}:${String(s % 60).padStart(2, '0')}`
+  const seconds = startedAt.value ? Math.max(0, Math.floor((now.value - startedAt.value) / 1000)) : 0
+  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
 })
-
-/** 状态徽标：15 秒内有跌倒事件 → 红；运行中 → 绿；未开始 → 灰 */
+const analysisLabel = computed(() => overlayStale.value ? '分析延迟' : analysisState.value === 'warming' ? '检测预热中' : '持续检测中')
 const level = computed(() => {
-  const latest = events.value[0]
-  if (latest && now.value - latest.ts < 15000) return { key: 'fall', text: '检测到跌倒', tag: 'danger' as const }
-  if (running.value) return { key: 'normal', text: '运行中 · 无异常', tag: 'success' as const }
+  if (sessionStatus.value === 'stopping') return { key: 'idle', text: '正在释放设备', tag: 'info' as const }
+  if (starting.value) return { key: 'idle', text: '正在启动摄像头与连接', tag: 'info' as const }
+  if (videoPaused.value) return { key: 'idle', text: '视频已暂停，请重新开始', tag: 'warning' as const }
+  if (events.value[0] && now.value - events.value[0].ts < 15000) return { key: 'fall', text: '检测到跌倒', tag: 'danger' as const }
+  if (running.value && (overlayStale.value || analysisState.value === 'warming')) return { key: 'idle', text: analysisLabel.value, tag: 'warning' as const }
+  if (running.value) return { key: 'normal', text: '持续检测中', tag: 'success' as const }
   return { key: 'idle', text: '未开始', tag: 'info' as const }
 })
 
-const fmtTime = (ts: number) => new Date(ts).toLocaleTimeString('zh-CN', { hour12: false })
-
-async function api(path: string, method = 'GET') {
+async function api(path = '', method = 'GET', payload?: any, keepalive = false) {
   const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers: { Authorization: `Bearer ${token()}` },
+    method, keepalive,
+    headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' },
+    body: payload === undefined ? undefined : JSON.stringify(payload),
   })
   const body = await res.json().catch(() => ({}))
   if (!res.ok || body.code !== 200) throw new Error(body.message || `请求失败(${res.status})`)
@@ -145,109 +166,265 @@ async function api(path: string, method = 'GET') {
 }
 
 function applyState(data: any) {
-  if (!data) return
-  running.value = !!data.running
-  persons.value = data.persons ?? 0
-  totalFalls.value = data.totalFalls ?? 0
-  slices.value = data.slices ?? 0
-  dropped.value = data.dropped ?? 0
-  failed.value = data.failed ?? 0
-  latencyMs.value = data.latencyMs ?? 0
-  fps.value = data.fps ?? fps.value
-  sliceSec.value = data.sliceSec ?? sliceSec.value
-  events.value = data.events ?? []
-  samples.value = data.samples ?? []
-  if (data.startedAt) startedAt.value = data.startedAt
-  annotated.value = !!data.annotated
+  latestState = data
+  sessionStatus.value = data.status
+  fps.value = data.capture_fps || 0
+  analysisFps.value = data.observed_analysis_fps || 0
+  analyzed.value = data.analyzed_frames || 0
+  dropped.value = data.skipped_samples || 0
+  persons.value = data.persons || 0
+  totalFalls.value = data.total_falls || 0
+  analysisState.value = data.analysis_state
+  overlayStale.value = data.overlay_stale
+  events.value = data.events || []
   if (data.error) errorMsg.value = data.error
-  renderCharts()
+  if (Date.now() - lastSample >= 1000) {
+    lastSample = Date.now()
+    samples.value = [...samples.value, { ts: lastSample, persons: persons.value, falls: totalFalls.value }].slice(-60)
+    renderCharts()
+  }
+  updateLatency()
+  if (data.status === 'stopped' || data.status === 'stopping') {
+    running.value = false
+    closeMedia()
+    if (data.status === 'stopped') es?.close()
+  }
 }
 
-function connectSse() {
-  closeSse()
-  es = new EventSource(`${BASE}/events?token=${encodeURIComponent(token())}`)
-  es.onmessage = (e) => {
-    try {
-      const msg = JSON.parse(e.data)
-      if (msg.type === 'stats') {
-        persons.value = msg.persons ?? persons.value
-        totalFalls.value = msg.totalFalls ?? totalFalls.value
-        slices.value = msg.slices ?? slices.value
-        dropped.value = msg.dropped ?? dropped.value
-        latencyMs.value = msg.latencyMs ?? latencyMs.value
-        events.value = msg.events ?? events.value
-        if (msg.sample) samples.value = [...samples.value, msg.sample].slice(-120)
-        errorMsg.value = ''
-        renderCharts()
-      } else if (msg.type === 'status') {
-        applyState(msg)
-      } else if (msg.type === 'error') {
-        errorMsg.value = msg.message
-      }
-    } catch {
-      /* 忽略无法解析的心跳 */
+function updateLatency() {
+  const state = latestState
+  if (!state || state.rtp_origin == null || !Number.isFinite(clockUncertainty)) return
+  const origin = state.rtp_origin
+  const values: number[] = []
+  for (const shown of videoFrames) {
+    const pts = (shown.rtp - origin + 0x100000000) % 0x100000000
+    const source = state.frame_mappings?.find((m: any) => Math.abs(m.rtp_pts - pts) <= 1)
+    if (source) values.push(shown.at - (source.capture_monotonic_ns / 1e6 + mappedClockOffset))
+  }
+  if (values.length) latencyMs.value = Math.round(values[values.length - 1]!)
+}
+
+function observeVideo(owner: number) {
+  const video = videoRef.value
+  if (!video || !('requestVideoFrameCallback' in video)) return
+  const callback = (_: number, meta: any) => {
+    if (owner !== generation) return
+    const at = performance.now()
+    if (firstPresentedMs === null) firstPresentedMs = at - clickAt
+    frameTimes.push(at)
+    frameTimes = frameTimes.filter(t => at - t < 2000)
+    if (frameTimes.length > 1) presentedFps.value = Math.round((frameTimes.length - 1) * 1000 / (at - frameTimes[0]!))
+    if (meta.rtpTimestamp !== undefined) {
+      videoFrames.push({ at: meta.presentationTime ?? at, rtp: meta.rtpTimestamp })
+      videoFrames = videoFrames.slice(-120)
+      updateLatency()
     }
+    browserDropped.value = video.getVideoPlaybackQuality?.().droppedVideoFrames || 0
+    frameCallback = video.requestVideoFrameCallback(callback)
+  }
+  frameCallback = video.requestVideoFrameCallback(callback)
+}
+
+function closeMedia() {
+  if (frameCallback) videoRef.value?.cancelVideoFrameCallback(frameCallback)
+  frameCallback = 0
+  peer?.close()
+  peer = null
+  const video = videoRef.value
+  if (video?.srcObject) {
+    (video.srcObject as MediaStream).getTracks().forEach(track => track.stop())
+    video.srcObject = null
+  }
+}
+
+function connectSse(id: string, owner: number) {
+  es?.close()
+  es = new EventSource(`${BASE}/${id}/events?token=${encodeURIComponent(token())}`)
+  es.onmessage = event => {
+    if (owner !== generation) return
+    try { applyState(JSON.parse(event.data)) } catch { /* SSE keepalive */ }
   }
   es.onerror = () => {
-    // 中转断开：3 次内自动重连，仍失败则提示
-    frameRetry += 1
-    if (frameRetry > 3) {
-      errorMsg.value = '与分析中转的连接中断，请点击「结束演示」后重新开始'
-      closeSse()
-    }
+    if (owner === generation) errorMsg.value = '统计连接中断，正在重连；长时间中断会释放摄像头'
   }
 }
 
-function closeSse() {
-  if (es) {
-    es.close()
-    es = null
-  }
+async function waitIce(pc: RTCPeerConnection) {
+  if (pc.iceGatheringState === 'complete') return
+  await new Promise<void>((resolve, reject) => {
+    const finish = (error?: Error) => {
+      clearTimeout(timer)
+      pc.removeEventListener('icegatheringstatechange', changed)
+      pc.removeEventListener('connectionstatechange', disconnected)
+      error ? reject(error) : resolve()
+    }
+    const changed = () => { if (pc.iceGatheringState === 'complete') finish() }
+    const disconnected = () => { if (pc.connectionState === 'closed') finish(new Error('连接已取消')) }
+    const timer = setTimeout(() => finish(new Error('本地网络协商超时，请重新开始')), 4000)
+    pc.addEventListener('icegatheringstatechange', changed)
+    pc.addEventListener('connectionstatechange', disconnected)
+  })
 }
 
 async function startSession() {
-  if (starting.value) return
+  if (starting.value || running.value || stopping.value || sessionStatus.value === 'stopping') return
+  const owner = ++generation
   starting.value = true
+  sessionId.value = ''
   errorMsg.value = ''
+  events.value = []
+  samples.value = []
+  frameTimes = []
+  videoFrames = []
+  latencyMs.value = null
+  presentedFps.value = 0
+  clockUncertainty = Infinity
+  diagnostics.value = []
+  firstPresentedMs = null
+  clickAt = performance.now()
+  videoPaused.value = false
+  let created = ''
   try {
-    const data = await api('/session/start', 'POST')
+    const data = await api('', 'POST', { camera_index: cameraIndex.value })
+    created = data.session_id
+    if (owner !== generation) {
+      const stopped = await api(`/${created}`, 'DELETE')
+      sessionId.value = created
+      sessionStatus.value = stopped.status
+      return
+    }
+    sessionId.value = created
     applyState(data)
-    startedAt.value = data?.startedAt || Date.now()
-    frameRetry = 0
-    frameSrc.value = `${BASE}/live.mjpg?token=${encodeURIComponent(token())}&ts=${Date.now()}`
-    connectSse()
-  } catch (e: any) {
-    errorMsg.value = e.message || '启动失败，请检查摄像头是否被其他程序占用'
+    localStorage.setItem('fallCameraIndex', String(cameraIndex.value))
+    startedAt.value = Date.now()
+    connectSse(created, owner)
+    const pc = new RTCPeerConnection({ iceServers: [] })
+    peer = pc
+    const transceiver = pc.addTransceiver('video', { direction: 'recvonly' })
+    const codecs = RTCRtpReceiver.getCapabilities('video')?.codecs
+    if (codecs && transceiver.setCodecPreferences) {
+      transceiver.setCodecPreferences([...codecs].sort((a, b) =>
+        Number(a.mimeType.toLowerCase() !== 'video/h264') - Number(b.mimeType.toLowerCase() !== 'video/h264')))
+    }
+    pc.ontrack = event => {
+      if (owner !== generation) return
+      const video = videoRef.value!
+      if (!video.srcObject) video.srcObject = new MediaStream([event.track])
+      event.track.onended = () => {
+        if (owner === generation) {
+          errorMsg.value = '视频轨道已结束，请重新开始'
+          stopSession().catch(() => {})
+        }
+      }
+      running.value = true
+      video.play().catch(() => { errorMsg.value = '浏览器暂停了播放，请重新开始' })
+      observeVideo(owner)
+    }
+    pc.onconnectionstatechange = () => {
+      if (owner !== generation) return
+      if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+        errorMsg.value = '视频连接中断，正在释放摄像头，请重新开始'
+        stopSession().catch(() => {})
+      }
+    }
+    await pc.setLocalDescription(await pc.createOffer())
+    await waitIce(pc)
+    if (owner !== generation) return
+    const answer = await api(`/${created}/offer`, 'POST', { sdp: pc.localDescription!.sdp, type: 'offer' })
+    if (owner !== generation) return
+    await pc.setRemoteDescription(answer)
+  } catch (error: any) {
+    if (created) await api(`/${created}`, 'DELETE').catch(() => {})
+    if (owner === generation) {
+      errorMsg.value = error.message || '摄像头启动失败'
+      running.value = false
+      closeMedia()
+      es?.close()
+    }
   } finally {
-    starting.value = false
+    if (owner === generation) starting.value = false
   }
 }
 
 async function stopSession() {
   if (stopping.value) return
+  generation += 1
+  starting.value = false
   stopping.value = true
+  running.value = false
+  sessionStatus.value = 'stopping'
+  closeMedia()
+  es?.close()
+  es = null
   try {
-    await api('/session/stop', 'POST')
-  } catch (e: any) {
-    errorMsg.value = e.message || '结束失败'
-  } finally {
-    running.value = false
-    frameSrc.value = ''
-    closeSse()
-    stopping.value = false
-  }
+    if (sessionId.value) applyState(await api(`/${sessionId.value}`, 'DELETE'))
+    else sessionStatus.value = 'stopped'
+  } catch (error: any) {
+    errorMsg.value = error.message || '停止请求失败，等待会话自动回收'
+  } finally { stopping.value = false }
 }
 
-function onFrameError() {
-  if (!running.value) return
-  if (frameRetry >= 5) {
-    errorMsg.value = '实时画面中断，请重新开始演示'
-    return
+function onVideoPause() {
+  if (running.value) videoPaused.value = true
+}
+
+async function pollState() {
+  const id = sessionId.value
+  if (!id || sessionStatus.value === 'stopped') return
+  const owner = generation
+  const sent = performance.now()
+  try {
+    const data = await api(`/${id}`)
+    const received = performance.now()
+    if (owner !== generation) return
+    // NTP-style midpoint mapping of monotonic clocks. Retain best RTT and
+    // record uncertainty; SSE arrival time alone is never a capture timestamp.
+    const uncertainty = (received - sent) / 2
+    if (uncertainty < clockUncertainty) {
+      clockUncertainty = uncertainty
+      mappedClockOffset = (sent + received) / 2 - data.server_monotonic_ns / 1e6
+    }
+    applyState(data)
+    if (peer) {
+      const stats = await peer.getStats()
+      stats.forEach(report => {
+        if (report.type === 'inbound-rtp' && report.kind === 'video') browserDropped.value = report.framesDropped || browserDropped.value
+        if (report.type === 'inbound-rtp' && report.kind === 'video') connectionStats = {
+          framesDecoded: report.framesDecoded, framesDropped: report.framesDropped,
+          packetsLost: report.packetsLost, jitter: report.jitter,
+          jitterBufferDelay: report.jitterBufferDelay, freezeCount: report.freezeCount,
+        }
+      })
+    }
+    diagnostics.value = [...diagnostics.value, {
+      at_ms: performance.now() - clickAt, capture_fps: data.capture_fps,
+      analysis_fps: data.observed_analysis_fps, output_fps: data.output_fps,
+      presented_fps: presentedFps.value, latency_ms: latencyMs.value,
+      clock_uncertainty_ms: clockUncertainty, buffer_bytes: data.buffer_bytes,
+      buffer_frames: data.buffer_frames, result_count: data.result_count,
+      skipped_samples: data.skipped_samples, continuity_epoch: data.continuity_epoch,
+      inference_p95_ms: data.inference_p95_ms, max_output_gap_ms: data.max_output_gap_ms,
+      last_frame_id: data.frame_mappings?.at(-1)?.frame_id,
+      ...connectionStats,
+    }].slice(-1800)
+  } catch (error: any) { if (owner === generation) errorMsg.value = error.message }
+}
+
+function exportDiagnostics() {
+  const delays = diagnostics.value.map(d => d.latency_ms).filter(v => v !== null && Number.isFinite(v)).sort((a, b) => a - b)
+  const payload = {
+    session_id: sessionId.value, first_presented_ms: firstPresentedMs,
+    latency_p95_ms: delays.length ? delays[Math.ceil(delays.length * .95) - 1] : null,
+    config: latestState?.effective_config,
+    note: '采集到呈现延迟按源帧/RTP映射及单调时钟中点校准；精度受 clock_uncertainty_ms 影响。事件确认延迟单独统计。',
+    events: events.value, samples: diagnostics.value,
   }
-  frameRetry += 1
-  setTimeout(() => {
-    frameSrc.value = `${BASE}/live.mjpg?token=${encodeURIComponent(token())}&ts=${Date.now()}`
-  }, 800)
+  const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }))
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = `camera-performance-${sessionId.value}.json`
+  anchor.click()
+  URL.revokeObjectURL(url)
 }
 
 function renderCharts() {
@@ -291,40 +468,35 @@ function resizeCharts() {
   barChart?.resize()
 }
 
-onMounted(async () => {
+onMounted(() => {
   lineChart = echarts.init(lineRef.value!)
   barChart = echarts.init(barRef.value!)
   renderCharts()
   window.addEventListener('resize', resizeCharts)
-  clockTimer = window.setInterval(() => {
-    now.value = Date.now()
-  }, 1000)
-  try {
-    const data = await api('/status')
-    applyState(data)
-    if (data?.running) {
-      running.value = true
-      frameSrc.value = `${BASE}/live.mjpg?token=${encodeURIComponent(token())}&ts=${Date.now()}`
-      connectSse()
-    }
-  } catch {
-    // 中转未启动时不打扰用户，开始演示时会给出明确错误
-  }
+  window.addEventListener('pagehide', leavePage)
+  clockTimer = window.setInterval(() => { now.value = Date.now() }, 1000)
+  monitorTimer = window.setInterval(pollState, 1000)
 })
 
+function leavePage() {
+  const id = sessionId.value
+  if (id && sessionStatus.value !== 'stopped') api(`/${id}`, 'DELETE', undefined, true).catch(() => {})
+}
+
 onBeforeUnmount(() => {
-  if (running.value) api('/session/stop', 'POST').catch(() => {})
-  closeSse()
-  if (clockTimer) window.clearInterval(clockTimer)
-  if (chartTimer) window.clearInterval(chartTimer)
+  leavePage()
+  generation += 1
+  running.value = false
+  closeMedia()
+  es?.close()
+  clearInterval(clockTimer)
+  clearInterval(monitorTimer)
+  window.removeEventListener('pagehide', leavePage)
   window.removeEventListener('resize', resizeCharts)
   lineChart?.dispose()
   barChart?.dispose()
-  lineChart = null
-  barChart = null
 })
 </script>
-
 <style scoped>
 .algo-demo { padding: 8px 4px 24px; }
 .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }

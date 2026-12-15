@@ -6,16 +6,19 @@ from __future__ import annotations
 import logging
 import os
 import tempfile
+import threading
 import time
 import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
-from fall_detection_service import FallModelNotFoundError, get_service
+from fall_detection_service import FallModelNotFoundError, InferenceBusyError, get_service
+from live_detection_service import LiveDetectionService, LiveSessionError
 
 logger = logging.getLogger(__name__)
 
@@ -145,6 +148,9 @@ async def detect_sync(
     - with_output=True 时额外返回标注视频（通过 /api/fall-detection/output/{file} 下载）。
     """
     conf, cooldown = _validate_infer_params(confidence, cooldown)
+    if get_service()._stream_reserved:
+        await file.close()
+        raise HTTPException(409, '实时检测运行中，请停止后再提交文件检测')
     _ensure_model()
 
     service = get_service()
@@ -169,6 +175,8 @@ async def detect_sync(
             input_path, output_path,
             confidence_threshold=conf, cooldown_frames=cooldown,
         )
+    except InferenceBusyError as exc:
+        raise HTTPException(409, str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         logger.exception("同步检测失败")
         raise HTTPException(status_code=500, detail="视频检测失败，请检查文件是否可正常解码") from exc
@@ -193,6 +201,9 @@ async def detect_async(
 ) -> Dict[str, Any]:
     """异步接口：提交任务后立即返回 task_id，结果通过任务查询接口获取。"""
     conf, cooldown = _validate_infer_params(confidence, cooldown)
+    if get_service()._stream_reserved:
+        await file.close()
+        raise HTTPException(409, '实时检测运行中，请停止后再提交文件检测')
     _ensure_model()
 
     service = get_service()
@@ -208,10 +219,14 @@ async def detect_async(
     if with_output:
         output_path = service.output_dir / (run_id + "_annotated.mp4")
 
-    task_id = service.process_video_async(
-        input_path, output_path,
-        confidence_threshold=conf, cooldown_frames=cooldown,
-    )
+    try:
+        task_id = service.process_video_async(
+            input_path, output_path,
+            confidence_threshold=conf, cooldown_frames=cooldown,
+        )
+    except InferenceBusyError as exc:
+        input_path.unlink(missing_ok=True)
+        raise HTTPException(409, str(exc)) from exc
     return _ok({"task_id": task_id, "status": "pending"}, "任务已提交")
 
 
@@ -282,3 +297,152 @@ async def detect_by_path(
     if output_path and output_path.exists():
         data["output_url"] = "/api/fall-detection/output/" + output_path.name
     return _ok(data, "检测完成")
+
+
+# ======================================================================
+# 摄像头实时会话（连续切片，不重复预热、不丢跨片证据）
+# ======================================================================
+
+class LiveSessionCreateBody(BaseModel):
+    """创建 live 会话的请求体。"""
+
+    fps: float = 12.0
+    width: int = 640
+    height: int = 480
+    confidence: float = 0.4
+    with_output: bool = False
+
+    model_config = {"extra": "forbid"}
+
+
+_live_service: Optional[LiveDetectionService] = None
+_live_service_lock = threading.Lock()
+
+
+def get_live_service() -> LiveDetectionService:
+    """进程内单例：摄像头是独占设备，只允许一个活动会话。"""
+    global _live_service
+    if _live_service is None:
+        with _live_service_lock:
+            if _live_service is None:
+                service = get_service()
+
+                def _env_float(name: str, default: float) -> float:
+                    try:
+                        return float(os.getenv(name, "") or default)
+                    except ValueError:
+                        return default
+
+                _live_service = LiveDetectionService(
+                    ensure_pipeline=service.ensure_live_pipeline,
+                    output_dir=service.output_dir,
+                    inference_lock=service._inference_lock,
+                    idle_ttl_seconds=_env_float(
+                        "FALL_LIVE_SESSION_IDLE_TTL_SECONDS", 30.0
+                    ),
+                    closed_handle_ttl_seconds=_env_float(
+                        "FALL_LIVE_CLOSED_HANDLE_TTL_SECONDS", 60.0
+                    ),
+                    max_queue_age_ms=_env_float("DEMO_MAX_QUEUE_AGE_MS", 6000.0),
+                )
+                service._legacy_camera_active = lambda: (
+                    _live_service._active is not None or _live_service._creating)
+    return _live_service
+
+
+def _live_error(exc: LiveSessionError) -> HTTPException:
+    """把服务层错误翻成 HTTP 状态；message 保留中文原因与错误码。"""
+    return HTTPException(
+        status_code=exc.status_code,
+        detail=f"{exc.message}（{exc.code}）",
+    )
+
+
+@router.post("/live/sessions", summary="创建摄像头实时会话")
+async def create_live_session(body: LiveSessionCreateBody) -> Any:
+    """创建一个活动 live 会话并加载独立 pipeline。
+
+    已存在活动会话返回 409；模型不可用返回 503；fps / 尺寸 / 置信度非法或被
+    ``motion_ttl`` 判定为注定预热超期时返回 400。
+    """
+    try:
+        def create_reserved():
+            service = get_service()
+            with service._camera_control_lock:
+                if service._stream_reserved:
+                    raise LiveSessionError(409, 'STREAM_BUSY', '连续视频会话运行中')
+                return get_live_service().create(fps=body.fps, width=body.width,
+                    height=body.height, confidence=body.confidence, with_output=body.with_output)
+        data = await run_in_threadpool(create_reserved)
+    except LiveSessionError as exc:
+        raise _live_error(exc) from exc
+    return _ok(data, "会话已创建")
+
+
+@router.post("/live/sessions/{session_id}/segments", summary="提交实时片段")
+async def submit_live_segment(
+    session_id: str,
+    file: UploadFile = File(..., description="本段视频文件"),
+    sequence: int = Form(..., description="会话内严格递增的片段序号"),
+    segment_id: str = Form(..., description="片段稳定标识，用于幂等重试"),
+    start_pts_ms: float = Form(..., description="本段源起点（毫秒）"),
+    end_pts_ms: float = Form(..., description="本段源终点（毫秒）"),
+    continuity_epoch: Optional[int] = Form(None, description="客户端掌握的连续性编号"),
+    queue_age_ms: Optional[float] = Form(None, description="排队时长，仅用于统计"),
+) -> Any:
+    """提交一段摄像头切片，等待推理完成后返回本段结果。
+
+    同一 ``segment_id`` 的重复提交返回缓存响应，不会二次推理；序号必须严格递增。
+    """
+    service = get_service()
+    filename = file.filename or "segment.mp4"
+    _validate_extension(filename)
+    temp_path = service.upload_dir / f"live_{uuid.uuid4().hex}{Path(filename).suffix}"
+    try:
+        await _validate_upload(file, temp_path)
+    finally:
+        await file.close()
+
+    try:
+        data = await run_in_threadpool(
+            get_live_service().submit,
+            session_id,
+            input_path=temp_path,
+            sequence=sequence,
+            segment_id=segment_id,
+            start_pts_ms=start_pts_ms,
+            end_pts_ms=end_pts_ms,
+            continuity_epoch=continuity_epoch,
+            queue_age_ms=queue_age_ms,
+        )
+    except LiveSessionError as exc:
+        raise _live_error(exc) from exc
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("live 片段处理失败")
+        raise HTTPException(
+            status_code=500, detail="片段处理失败，请检查文件是否可正常解码"
+        ) from exc
+    finally:
+        temp_path.unlink(missing_ok=True)
+    return _ok(data, "片段处理完成")
+
+
+@router.get("/live/sessions/{session_id}", summary="查询实时会话状态")
+async def get_live_session(session_id: str) -> Any:
+    try:
+        data = await run_in_threadpool(get_live_service().get, session_id)
+    except LiveSessionError as exc:
+        raise _live_error(exc) from exc
+    return _ok(data)
+
+
+@router.delete("/live/sessions/{session_id}", summary="关闭实时会话")
+async def close_live_session(session_id: str) -> Any:
+    """设置取消标志并等待执行中的片段退出，幂等。"""
+    try:
+        data = await run_in_threadpool(get_live_service().close, session_id)
+    except LiveSessionError as exc:
+        raise _live_error(exc) from exc
+    if data["status"] == "closing":
+        return JSONResponse(status_code=202, content=_ok(data, "会话正在关闭"))
+    return _ok(data, "会话已关闭")

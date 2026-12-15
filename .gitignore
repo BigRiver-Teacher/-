@@ -74,6 +74,8 @@ application-local.properties
 
 # ===== 本地测试产物（截图等，不属于交付内容）=====
 scripts/shots/
+# 算法演示中转自带的 ffmpeg（105MB，按需本地放置，不入库）
+tools/algo-demo/bin/
 
 # ===== WorkBuddy 工作区数据（记忆/截图统一存放在工作区根目录 D:\GitHub\.workbuddy，不入库）=====
 .workbuddy/

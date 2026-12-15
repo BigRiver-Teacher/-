@@ -18,6 +18,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -34,6 +35,10 @@ class FallModelNotFoundError(FileNotFoundError):
     def __init__(self, path: str) -> None:
         self.missing_path = path
         super().__init__("模型文件不存在: " + path)
+
+
+class InferenceBusyError(RuntimeError):
+    pass
 
 
 class FallDetectionService:
@@ -112,8 +117,14 @@ class FallDetectionService:
 
         # 模型对象（延迟加载）
         self._pipeline: Any = None
+        # 摄像头实时链路专用实例：与上传实例隔离，首次创建 live 会话时加载
+        self._live_pipeline: Any = None
         self._load_lock = threading.Lock()
         self._inference_lock = threading.Lock()
+        self._camera_control_lock = threading.Lock()
+        self._stream_reserved = False
+        self._legacy_camera_active = lambda: False
+        self.stream_warmed = False
 
         # 异步任务执行器与状态表
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="fall-detect")
@@ -247,40 +258,96 @@ class FallDetectionService:
         with self._load_lock:
             if self._pipeline is not None:
                 return
-            yolo_path, lstm_path = self._resolve_model_paths()
-            logger.info(
-                "开始加载摔倒检测模型: yolo=%s (active=%s), lstm=%s, device=%s",
-                yolo_path, self._active_yolo_name, lstm_path, self.device or "auto",
-            )
-            # 将模型项目目录加入模块搜索路径，保证可导入其 src 包（src.pipeline 等）
-            model_dir_str = str(self.model_dir)
-            if model_dir_str not in sys.path:
-                sys.path.insert(0, model_dir_str)
-
-            # 延迟导入：仅在实际运行时依赖 torch / ultralytics，避免影响无模型的启动
-            from src.pipeline import FallDetectionPipeline
-            from src.quick_hint import QuickHintConfig
-
-            old_cwd = os.getcwd()
-            os.chdir(self.model_dir)  # 切换工作目录，保证模型内部相对路径（缓存/配置）可用
-            try:
-                pipeline = FallDetectionPipeline(
-                    yolo_model=str(yolo_path),
-                    lstm_checkpoint=str(lstm_path),
-                    device=self.device,
-                    confidence_threshold=self.confidence_threshold,
-                    cooldown_frames=self.cooldown_frames,
-                    tracker_config=str(self.model_dir / self.tracker_config),
-                    hud_mode=self.hud_mode,
-                    quick_hint_config=QuickHintConfig.from_env(
-                        enabled=self.fast_hint_enabled
-                    ),
-                )
-            finally:
-                os.chdir(old_cwd)
-            self._pipeline = pipeline
+            self._pipeline = self._build_pipeline(label="上传检测")
             logger.info("摔倒检测模型加载完成")
             self.cleanup_old_outputs()
+
+    def _build_pipeline(self, *, label: str):
+        """构造一个独立的 pipeline 实例（模型权重各自加载，推理锁共用）。"""
+        yolo_path, lstm_path = self._resolve_model_paths()
+        logger.info(
+            "开始加载摔倒检测模型[%s]: yolo=%s (active=%s), lstm=%s, device=%s",
+            label, yolo_path, self._active_yolo_name, lstm_path, self.device or "auto",
+        )
+        # 将模型项目目录加入模块搜索路径，保证可导入其 src 包（src.pipeline 等）
+        model_dir_str = str(self.model_dir)
+        if model_dir_str not in sys.path:
+            sys.path.insert(0, model_dir_str)
+
+        # 延迟导入：仅在实际运行时依赖 torch / ultralytics，避免影响无模型的启动
+        from src.pipeline import FallDetectionPipeline
+        from src.quick_hint import QuickHintConfig
+
+        old_cwd = os.getcwd()
+        os.chdir(self.model_dir)  # 切换工作目录，保证模型内部相对路径（缓存/配置）可用
+        try:
+            pipeline = FallDetectionPipeline(
+                yolo_model=str(yolo_path),
+                lstm_checkpoint=str(lstm_path),
+                device=self.device,
+                confidence_threshold=self.confidence_threshold,
+                cooldown_frames=self.cooldown_frames,
+                tracker_config=str(self.model_dir / self.tracker_config),
+                hud_mode=self.hud_mode,
+                quick_hint_config=QuickHintConfig.from_env(
+                    enabled=self.fast_hint_enabled
+                ),
+            )
+        finally:
+            os.chdir(old_cwd)
+        return pipeline
+
+    def ensure_live_pipeline(self):
+        """按需构建摄像头实时链路专用的 pipeline（与上传实例隔离）。
+
+        为什么必须独立实例：Ultralytics 的 BoT-SORT tracker 挂在 predictor 内部，
+        上传检测每次 ``reset_tracker()`` 会清空 live 会话的人体历史。两个实例各自
+        持有 tracker/LSTM 窗口，同时通过 ``self._inference_lock`` 串行推理。
+
+        模型缺失时抛 ``FallModelNotFoundError``；调用方应转成 503 而不是悄悄
+        回退到上传实例。
+        """
+        if self._live_pipeline is not None:
+            return self._live_pipeline
+        with self._load_lock:
+            if self._live_pipeline is not None:
+                return self._live_pipeline
+            self._live_pipeline = self._build_pipeline(label="摄像头实时")
+            logger.info("摄像头实时 pipeline 加载完成")
+        return self._live_pipeline
+
+    def warm_stream(self):
+        """Run both models once without inventing temporal observations."""
+        import numpy as np
+        pipeline = self.ensure_live_pipeline()
+        pipeline.detector.detect_frame(np.zeros((480, 640, 3), dtype=np.uint8), 0)
+        pipeline._classify(np.zeros((30, pipeline.lstm.lstm.input_size), dtype=np.float32))
+        pipeline.reset_runtime()
+        self.stream_warmed = True
+
+    @contextmanager
+    def file_inference(self):
+        while True:
+            if self._stream_reserved:
+                raise InferenceBusyError('实时检测运行中，请停止后再提交文件检测')
+            if self._inference_lock.acquire(timeout=.1):
+                break
+        try:
+            if self._stream_reserved:
+                raise InferenceBusyError('实时检测运行中，请停止后再提交文件检测')
+            yield
+        finally:
+            self._inference_lock.release()
+
+    @property
+    def has_live_pipeline(self) -> bool:
+        return self._live_pipeline is not None
+
+    def release_live_pipeline(self) -> None:
+        """释放 live pipeline（服务关闭或需要回收内存时调用）。"""
+        with self._load_lock:
+            self._live_pipeline = None
+            self.stream_warmed = False
 
     def cleanup_old_outputs(self) -> int:
         """清理超过保留期的标注视频，返回删除数量。
@@ -334,6 +401,7 @@ class FallDetectionService:
 
         return {
             "loaded": self.is_loaded,
+            "stream_warmed": self.stream_warmed,
             "yolo_requested": display_path(requested_path),
             "yolo_requested_exists": requested_path.exists(),
             "yolo_model": display_path(self.model_dir / active),
@@ -373,7 +441,7 @@ class FallDetectionService:
             self.load()
         # 每次检测前顺带清理过期输出，避免 outputs 无限增长
         self.cleanup_old_outputs()
-        with self._inference_lock:
+        with self.file_inference():
             # 阶段3：按请求覆盖参数，推理结束后恢复默认值；锁内执行避免并发串扰。
             old_conf = self.confidence_threshold
             old_cooldown = self.cooldown_frames
@@ -418,6 +486,8 @@ class FallDetectionService:
         Returns:
             str: 任务 ID，可用 get_task_status 查询结果。
         """
+        if self._stream_reserved:
+            raise InferenceBusyError('实时检测运行中，请停止后再提交文件检测')
         self._prune_tasks()
         task_id = uuid.uuid4().hex
         with self._tasks_lock:

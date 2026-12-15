@@ -95,6 +95,9 @@ class FallMotionDecision:
     confirmation_count: int = 0
     confirmation_required: int = MIN_CONFIRMATION_FRAMES
     window_frames: int = 0
+    # 基准来源：WINDOW = 当前特征窗口最小值；FROZEN = 候选冻结的动作前基准；
+    # NULL = 无法确定基准。仅供日志/诊断，不参与判定。
+    baseline_source: str = "WINDOW"
 
 
 def _finite(value: Any) -> float | None:
@@ -169,11 +172,18 @@ class FallMotionGate:
         frame_height: float,
         confirmation_count: int | None = None,
         feature_version: str = "v2",
+        frozen_baseline_cog: float | None = None,
     ) -> FallMotionDecision:
         """判断当前帧是否允许形成/推进 alarm 事件。
 
         ``confirmation_count`` 传 ``None`` 时跳过“连续帧数”检查，只校验位移与
         姿态——用于候选事件的事后补证（连续帧证据在触发那一刻已经成立）。
+
+        ``frozen_baseline_cog`` 传入候选在动作起点之前冻结的有效重心时，用它作为
+        下降基准，而不是当前窗口内的最小值。这样“快速跌倒在 LSTM 窗口填满之前就
+        已经倒下去”的位移证据不会因为窗口滚动而丢失；此时也不再因为基准不在当前
+        窗口内而返回 ``NO_WINDOW_HISTORY``。基准必须由调用方保证来自真实观测
+        （缺失关键点回填的 0.5 不得传入），当前帧重心与 bbox 仍按原规则校验。
 
         Args:
             features: 当前帧已提取的特征向量（v1 ``body_angle`` / v2 ``torso_angle``）。
@@ -223,7 +233,9 @@ class FallMotionGate:
             )
 
         window_frames = _window_frames(sequence, max(required, confirmation_count, LOOKBACK_FRAMES))
-        if window_frames < max(2, required):
+        frozen_baseline = _finite(frozen_baseline_cog)
+        # 有候选冻结基准时，历史窗口不足不再是否决理由：基准本身来自动作前真实观测。
+        if window_frames < max(2, required) and frozen_baseline is None:
             return FallMotionDecision(
                 allowed=False,
                 reason=REASON_NO_HISTORY,
@@ -238,7 +250,12 @@ class FallMotionGate:
         # 基准取「窗口内重心的最高位置」（cog_height 向下增大，故取最小值为站立基准），
         # 而不是固定回溯 N 帧：LSTM 往往在人体真正下坠前就已输出跌倒类，
         # 用“与几帧前相比”会把正在倒下的人判成位移不足，导致真实跌倒漏报。
-        reference = _min_cog(_window_slice(sequence, window_frames))
+        if frozen_baseline is not None:
+            reference = frozen_baseline
+            baseline_source = "FROZEN"
+        else:
+            reference = _min_cog(_window_slice(sequence, window_frames))
+            baseline_source = "WINDOW"
         current = _cog_at(sequence, -1)
         if reference is None or current is None:
             return FallMotionDecision(
@@ -250,6 +267,7 @@ class FallMotionGate:
                 confirmation_count=confirmation_count,
                 confirmation_required=required,
                 window_frames=window_frames,
+                baseline_source="NULL",
             )
 
         # cog_height 按画面高度归一化且 1.0 表示画面底部，故正值 = 向下位移。
@@ -265,6 +283,7 @@ class FallMotionGate:
             confirmation_count=confirmation_count,
             confirmation_required=required,
             window_frames=window_frames,
+            baseline_source=baseline_source,
         )
         if drop_ratio < config.com_drop_ratio:
             return FallMotionDecision(allowed=False, reason=REASON_COM, **common)

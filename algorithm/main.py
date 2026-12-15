@@ -29,6 +29,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from fall_detection_routes import router as fall_detection_router
 from fall_detection_service import FallDetectionService
+from camera_stream_routes import router as camera_stream_router
 
 # 加载 .env 环境变量（若存在）
 load_dotenv()
@@ -82,12 +83,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     try:
         service.load()
+        if os.getenv('FALL_STREAM_PRELOAD', 'true').lower() == 'true':
+            service.warm_stream()
         logger.info("模型预加载成功: %s", service.model_status())
     except Exception as exc:  # noqa: BLE001 —— 模型缺失时服务仍可启动，接口会返回明确错误
         logger.error("模型预加载失败: %s", exc)
-    yield
-    service.shutdown()
-    logger.info("摔倒检测服务已退出")
+    try:
+        yield
+    finally:
+        from camera_stream_routes import shutdown as shutdown_stream
+        await shutdown_stream()
+        service.shutdown()
+        logger.info("摔倒检测服务已退出")
 
 
 def _result(code: int, message: str, data=None) -> dict:
@@ -142,6 +149,7 @@ app.add_middleware(
 
 # 挂载摔倒检测路由
 app.include_router(fall_detection_router)
+app.include_router(camera_stream_router)
 
 
 @app.exception_handler(HTTPException)

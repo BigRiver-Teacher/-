@@ -222,5 +222,83 @@ class FallMotionGateConfigTests(unittest.TestCase):
         self.assertFalse(config.enabled)
 
 
+class TestFrozenBaseline(unittest.TestCase):
+    """候选冻结基准：窗口不足时仍能用动作前真实观测验证位移。"""
+
+    def _gate(self) -> FallMotionGate:
+        return _gate()
+
+    def test_missing_history_still_rejects_without_baseline(self):
+        gate = self._gate()
+        decision = gate.evaluate(
+            features=_features(60.0),
+            sequence=_sequence([0.30]),
+            bbox=BBOX,
+            frame_height=FRAME_HEIGHT,
+            confirmation_count=3,
+            feature_version="v2",
+        )
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reason, "NO_WINDOW_HISTORY")
+
+    def test_frozen_baseline_bypasses_window_requirement(self):
+        gate = self._gate()
+        decision = gate.evaluate(
+            features=_features(60.0),
+            sequence=_sequence([0.30]),
+            bbox=BBOX,
+            frame_height=FRAME_HEIGHT,
+            confirmation_count=3,
+            feature_version="v2",
+            frozen_baseline_cog=0.10,
+        )
+        self.assertTrue(decision.allowed)
+        self.assertEqual(decision.baseline_source, "FROZEN")
+        # 原公式不变：(current - reference) * frame_height / bbox_height
+        expected = (0.30 - 0.10) * FRAME_HEIGHT / (BBOX[3] - BBOX[1])
+        self.assertAlmostEqual(decision.com_drop_ratio, expected, places=5)
+
+    def test_frozen_baseline_still_requires_torsion(self):
+        gate = self._gate()
+        decision = gate.evaluate(
+            features=_features(10.0),
+            sequence=_sequence([0.30]),
+            bbox=BBOX,
+            frame_height=FRAME_HEIGHT,
+            confirmation_count=3,
+            feature_version="v2",
+            frozen_baseline_cog=0.10,
+        )
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reason, "TORSO_TOO_VERTICAL")
+
+    def test_frozen_baseline_still_requires_descent(self):
+        gate = self._gate()
+        decision = gate.evaluate(
+            features=_features(60.0),
+            sequence=_sequence([0.30]),
+            bbox=BBOX,
+            frame_height=FRAME_HEIGHT,
+            confirmation_count=3,
+            feature_version="v2",
+            frozen_baseline_cog=0.28,
+        )
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reason, "COM_DROP_TOO_SMALL")
+
+    def test_window_baseline_is_default(self):
+        gate = self._gate()
+        decision = gate.evaluate(
+            features=_features(60.0),
+            sequence=_sequence([0.10, 0.10, 0.30]),
+            bbox=BBOX,
+            frame_height=FRAME_HEIGHT,
+            confirmation_count=3,
+            feature_version="v2",
+        )
+        self.assertTrue(decision.allowed)
+        self.assertEqual(decision.baseline_source, "WINDOW")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -21,6 +21,7 @@ class FallIncident:
     last_seen_frame: int = 0
     person_history: set[int] = field(default_factory=set)
     candidate_person_ids: set[int] = field(default_factory=set)
+    confirmed_frame: int | None = None
 
     def update(self, person_id: int, raw_track_id: int, frame_num: int, confidence: float) -> None:
         self.person_id = person_id
@@ -43,6 +44,7 @@ class FallIncident:
             "target_status": self.target_status,
             "start_frame": self.start_frame,
             "end_frame": self.end_frame,
+            "confirmed_frame": self.confirmed_frame if self.confirmed_frame is not None else self.start_frame,
             "timestamp_start": format_timestamp(self.start_frame, fps),
             "timestamp_end": format_timestamp(self.end_frame, fps),
             "confidence": round(self.confidence, 3),
@@ -65,6 +67,7 @@ class FallIncidentManager:
         frame_num: int,
         confidence: float,
         appearance_similarity: float | None = None,
+        start_frame: int | None = None,
     ) -> FallIncident:
         """Create/update an incident.
 
@@ -83,11 +86,12 @@ class FallIncidentManager:
                     event_id=self._next_event_id,
                     person_id=person_id,
                     raw_track_ids={raw_track_id},
-                    start_frame=frame_num,
+                    start_frame=frame_num if start_frame is None else min(start_frame, frame_num),
                     end_frame=frame_num,
                     confidence=confidence,
                     last_seen_frame=frame_num,
                     person_history={person_id},
+                    confirmed_frame=frame_num,
                 )
                 self._next_event_id += 1
                 self.all_incidents.append(incident)

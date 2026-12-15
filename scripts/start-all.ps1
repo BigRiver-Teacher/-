@@ -7,7 +7,7 @@
     2) 后端 Spring Boot   -BackendPort   8080  —— 缺少 jar 时自动 mvn package
     3) 前端 Vite          -FrontendPort  5173  —— /api 由 Vite 代理到后端
     4) 算法 FastAPI       -AlgorithmPort 8001  —— 前端 /api/fall-detection 代理到它
-    5) 算法测试中转服务    -AlgoDemoPort  8091  —— 管理端「算法测试」页的摄像头采集/切片/SSE
+    5) 算法测试中转服务    -AlgoDemoPort  8091  —— 管理端「算法测试」页的 WebRTC 信令与 SSE
 
   用法：
     双击项目根目录 start-all.bat
@@ -121,14 +121,7 @@ function Get-PortOwnerPid([int]$Port) {
 function Wait-Http([string]$Url, [int]$TimeoutSec, [string]$Name) {
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
     while ((Get-Date) -lt $deadline) {
-        try {
-            $resp = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 3
-            if ($resp.StatusCode -ge 200 -and $resp.StatusCode -lt 500) { return $true }
-        } catch {
-            # 401 说明服务已起来（后端默认拒绝匿名访问），同样算就绪
-            $r = $_.Exception.Response
-            if ($r -and [int]$r.StatusCode -eq 401) { return $true }
-        }
+        if (Test-HttpOk $Url) { return $true }
         Start-Sleep -Seconds 2
     }
     Write-Warn2 "$Name 在 ${TimeoutSec}s 内未就绪：$Url"
@@ -138,13 +131,13 @@ function Wait-Http([string]$Url, [int]$TimeoutSec, [string]$Name) {
 function Test-HttpOk([string]$Url, [int]$TimeoutSec = 3) {
     try {
         $resp = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec $TimeoutSec
-        return ($resp.StatusCode -ge 200 -and $resp.StatusCode -lt 500)
+        return (($resp.StatusCode -ge 200 -and $resp.StatusCode -lt 300) -or $resp.StatusCode -in @(401, 403))
     } catch {
         # 401/403 说明服务已在监听，只是拒绝匿名访问
         $r = $_.Exception.Response
         if ($r) {
             $code = [int]$r.StatusCode
-            if ($code -ge 200 -and $code -lt 500) { return $true }
+            if ($code -in @(401, 403)) { return $true }
         }
         return $false
     }
@@ -347,9 +340,10 @@ if (-not (Test-Path $nodeModules)) {
     Write-Ok '前端依赖安装完成'
 }
 
-# 让 Vite 代理跟随本次实际端口（vite.config.ts 读取这两个变量）
+# 子进程启动时继承环境；三个代理目标都必须在启动 Vite 之前确定。
 $env:BACKEND_ORIGIN = "http://localhost:$BackendPort"
 $env:ALGORITHM_ORIGIN = "http://localhost:$AlgorithmPort"
+$env:ALGO_DEMO_PORT = "$AlgoDemoPort"
 
 $frontendOut = Join-Path $LogDir 'frontend.log'
 $frontendErr = Join-Path $LogDir 'frontend.error.log'
@@ -411,8 +405,8 @@ if ($algoAlive) {
 
 # ---------------------------------------------------------------
 # 算法测试中转服务（tools\algo-demo）
-# 管理端「算法测试」页的摄像头采集、3s 切片、SSE 推送都在这个进程里；
-# 它不在 8080/5173/8001 任一服务内，漏启时页面会一直「0 切片、0 人数」。
+# 管理端「算法测试」页的鉴权、WebRTC 信令与 SSE 由此代理；
+# 摄像头和连续模型状态由 Python 8001 持有，漏启时页面会提示连接失败。
 if ($SkipAlgoDemo) {
     Write-Warn2 '已跳过算法测试中转服务（-SkipAlgoDemo），「算法测试」页会没有画面'
 } elseif (-not $algoStarted) {

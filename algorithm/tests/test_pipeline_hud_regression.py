@@ -26,6 +26,7 @@ try:
     from src.fall_motion_gate import FallMotionGate, FallMotionGateConfig
     from src.fall_state import FallStateGate
     from src.feature_extraction_v2 import FeatureVectorV2
+    from src.fall_candidate import FallCandidateManager
     from src.hud import HudRenderer
     from src.incident_manager import FallIncidentManager
     from src.person_identity import LogicalPersonResolver
@@ -237,6 +238,8 @@ def _build_pipeline(
     pipeline.hud_renderer = hud_renderer or HudRenderer(hud_mode)
     pipeline.quick_hint_config = quick_hint_config or QuickHintConfig(enabled=False)
     pipeline.quick_hint = QuickHintProcessor(pipeline.quick_hint_config)
+    pipeline.candidates = FallCandidateManager()
+    pipeline.runtime_epoch = 0
     return pipeline
 
 
@@ -345,7 +348,12 @@ class PipelineHudRegressionTests(unittest.TestCase):
         self.assertEqual(hint_result["events"], no_hint_result["events"])
         self.assertEqual(hint_result["events"], off_result["events"])
         self.assertEqual(hint_result["summary"]["total_falls"], 2)
-        self.assertEqual(hint_result["events"][0]["start_frame"], 12)
+        # 事件起点取「动作起点」：脚本姿态在第 3 帧首次同时满足下移+倾斜，
+        # 因此 start_frame=3，而不是 LSTM 窗口填满后的确认帧 12。
+        # 这正是修复“预热期冻结基准没接通”后应有的语义（方案 B01）。
+        first = hint_result["events"][0]
+        self.assertEqual(first["start_frame"], 3)
+        self.assertLess(first["start_frame"], 10, "事件起点必须早于窗口填满")
         self.assertEqual(off_hud.frames, [])
 
         observations = [item for frame in hint_hud.frames for item in frame]
