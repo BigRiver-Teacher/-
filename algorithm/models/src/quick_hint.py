@@ -206,6 +206,12 @@ class QuickHintProcessor:
         state.last_seen_frame = frame_num
 
         cog = _finite(getattr(features, "cog_height", None))
+        # ``cog_height`` is filled with a fallback value when both hips are
+        # unavailable. That value remains valid model input, but it is not
+        # motion evidence for the presentation-only hint.
+        cog_valid = bool(getattr(features, "cog_valid", True))
+        if not cog_valid:
+            cog = None
         torso_raw = _finite(getattr(features, "torso_angle", None))
         torso_valid = bool(getattr(features, "torso_visible", 0.0))
         torso_deg = (

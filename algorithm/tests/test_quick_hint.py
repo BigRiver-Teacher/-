@@ -23,9 +23,12 @@ from src.quick_hint import (  # noqa: E402
 )
 
 
-def _features(cog: float, torso_deg: float, visible: bool = True):
+def _features(
+    cog: float, torso_deg: float, visible: bool = True, cog_valid: bool = True
+):
     return SimpleNamespace(
         cog_height=cog,
+        cog_valid=cog_valid,
         torso_angle=torso_deg / 180.0,
         torso_visible=1.0 if visible else 0.0,
         vertical_velocity=0.0,
@@ -127,6 +130,23 @@ class QuickHintTriggerTests(unittest.TestCase):
                 (4, 0.80, 80.0, False),
             ],
         )
+        self.assertFalse(status.active)
+
+    def test_invalid_cog_never_triggers_from_fallback_value(self):
+        processor = QuickHintProcessor(_config())
+        status = INACTIVE
+        samples = [
+            (0, 0.50, 0.0, True),
+            (1, 0.54, 10.0, True),
+            (2, 0.60, 30.0, True),
+            (3, 0.70, 60.0, True),
+            (4, 0.80, 80.0, True),
+        ]
+        for frame_num, cog, torso, visible in samples:
+            status = processor.update(
+                1, _features(cog, torso, visible, cog_valid=False),
+                frame_num, 10.0, "v2"
+            )
         self.assertFalse(status.active)
 
     def test_small_jitter_does_not_trigger(self):
