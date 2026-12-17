@@ -11,6 +11,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AddressInput: typeof import('./src/components/AddressInput.vue')['default']
     BigScreenShell: typeof import('./src/components/BigScreenShell.vue')['default']
     ChatPanel: typeof import('./src/components/ChatPanel.vue')['default']
     CountUp: typeof import('./src/components/CountUp.vue')['default']
@@ -74,6 +75,8 @@ declare module 'vue' {
     ProfilePage: typeof import('./src/components/ProfilePage.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
+    ScreenMap: typeof import('./src/components/screen3d/ScreenMap.vue')['default']
+    SouthSeaInset: typeof import('./src/components/screen3d/SouthSeaInset.vue')['default']
     StatsCard: typeof import('./src/components/StatsCard.vue')['default']
     TaskDispatchDialog: typeof import('./src/components/TaskDispatchDialog.vue')['default']
     WeekTimetable: typeof import('./src/components/WeekTimetable.vue')['default']

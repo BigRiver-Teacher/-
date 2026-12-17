@@ -10,6 +10,7 @@
     "format": "prettier --write --experimental-cli src/"
   },
   "dependencies": {
+    "@amap/amap-jsapi-loader": "^1.0.1",
     "@element-plus/icons-vue": "^2.3.2",
     "axios": "^1.18.1",
     "echarts": "^6.1.0",
@@ -17,12 +18,14 @@
     "html2canvas": "^1.4.1",
     "jspdf": "^2.5.2",
     "pinia": "^3.0.4",
+    "three": "^0.187.0",
     "vue": "^3.5.38",
     "vue-router": "^5.1.0",
     "vuedraggable": "4.1.0"
   },
   "devDependencies": {
     "@types/node": "^26.1.1",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-vue": "^6.0.7",
     "prettier": "3.8.4",
     "typescript": "^7.0.2",

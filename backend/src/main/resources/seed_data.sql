@@ -4,7 +4,8 @@
 -- 使用方式: 先在 init.sql 建库和表，再执行本脚本
 --
 -- 【重要声明】本文件所有数据均为虚构演示数据：
---   * 姓名、身份证号、电话、地址、机构名均为编造，不指向任何真实个人或机构；
+--   * 姓名、身份证号、电话、机构名均为编造，不指向任何真实个人或机构；
+--   * 地址使用南昌真实小区名，仅用于地图演示，不含真实住户信息；
 --   * 身份证号后四位已统一置为 0000（校验位无效），仅保留出生日期用于年龄演示；
 --   * 医疗机构名称已替换为「示例市XX医院」等通用虚构名。
 --   严禁将本文件数据用于任何真实业务或对外发布。
@@ -28,12 +29,12 @@ VALUES
 -- =====================================================
 INSERT INTO `elder` (`name`, `gender`, `age`, `id_card`, `birth_date`, `ethnicity`, `phone`, `address`, `residence_type`, `remark`, `device_bound`, `create_time`)
 VALUES
-('张建国', 'MALE',   78, '110101194505120000', '1945-05-12', '汉族', '13900001111', '北京市朝阳区朝阳路3栋501室', 'PERMANENT', '高血压、冠心病史，需定期测量血压', 1, DATE_SUB(NOW(), INTERVAL 200 DAY)),
-('李秀英', 'FEMALE', 82, '110101194208200000', '1942-08-20', '汉族', '13900002222', '北京市朝阳区朝阳路3栋502室', 'PERMANENT', '轻度认知障碍，需要日常陪护', 1, DATE_SUB(NOW(), INTERVAL 180 DAY)),
-('王德发', 'MALE',   75, '110101194903080000', '1949-03-08', '汉族', '13900003333', '北京市海淀区学院路8号', 'PERMANENT', '2型糖尿病史，需严格控制饮食', 0, DATE_SUB(NOW(), INTERVAL 160 DAY)),
-('赵玉兰', 'FEMALE', 85, '110101193903150000', '1939-03-15', '汉族', '13900004444', '北京市西城区XX胡同12号', 'PERMANENT', '高血压、糖尿病史，行动不便', 1, DATE_SUB(NOW(), INTERVAL 120 DAY)),
-('刘德胜', 'MALE',   71, '110101195311020000', '1953-11-02', '汉族', '13900005555', '北京市海淀区XX小区4栋502', 'PERMANENT', '轻度认知障碍，需防走失', 1, DATE_SUB(NOW(), INTERVAL 100 DAY)),
-('陈阿妹', 'FEMALE', 92, '110101193207280000', '1932-07-28', '壮族', '13900006666', '北京市丰台区XX街道8号', 'PERMANENT', '行动不便，需轮椅辅助', 0, DATE_SUB(NOW(), INTERVAL 180 DAY));
+('张建国', 'MALE',   78, '110101194505120000', '1945-05-12', '汉族', '13900001111', '江西省南昌市南昌县昌东镇瑶湖西三路湖城大境金地广场3栋501', 'PERMANENT', '高血压、冠心病史，需定期测量血压', 1, DATE_SUB(NOW(), INTERVAL 200 DAY)),
+('李秀英', 'FEMALE', 82, '110101194208200000', '1942-08-20', '汉族', '13900002222', '江西省南昌市南昌县昌东镇瑶湖西三路湖城大境金地广场3栋502', 'PERMANENT', '轻度认知障碍，需要日常陪护', 1, DATE_SUB(NOW(), INTERVAL 180 DAY)),
+('王德发', 'MALE',   75, '110101194903080000', '1949-03-08', '汉族', '13900003333', '江西省南昌市南昌县昌东镇瑶湖东巅峰锦泷府2栋1201', 'PERMANENT', '2型糖尿病史，需严格控制饮食', 0, DATE_SUB(NOW(), INTERVAL 160 DAY)),
+('赵玉兰', 'FEMALE', 85, '110101193903150000', '1939-03-15', '汉族', '13900004444', '江西省南昌市红谷滩区丰和南大道地中海阳光小区6栋302', 'PERMANENT', '高血压、糖尿病史，行动不便', 1, DATE_SUB(NOW(), INTERVAL 120 DAY)),
+('刘德胜', 'MALE',   71, '110101195311020000', '1953-11-02', '汉族', '13900005555', '江西省南昌市红谷滩区九龙大道九溪嘉园一区1栋801', 'PERMANENT', '轻度认知障碍，需防走失', 1, DATE_SUB(NOW(), INTERVAL 100 DAY)),
+('陈阿妹', 'FEMALE', 92, '110101193207280000', '1932-07-28', '壮族', '13900006666', '江西省南昌市东湖区南京西路恒茂城市花园5栋202', 'PERMANENT', '行动不便，需轮椅辅助', 0, DATE_SUB(NOW(), INTERVAL 180 DAY));
 
 -- =====================================================
 -- 3. 告警表 (alert) — 3 条
@@ -414,8 +415,8 @@ INSERT INTO `alert` (`elder_name`, `elder_id`, `alert_type`, `level`, `descripti
 
 -- 补充老人（人员统计更丰满）
 INSERT INTO `elder` (`name`, `gender`, `age`, `id_card`, `birth_date`, `ethnicity`, `phone`, `address`, `residence_type`, `remark`, `device_bound`, `create_time`) VALUES
-('钱淑珍', 'FEMALE', 79, '110101194704010000', '1947-04-01', '汉族', '13900007777', '北京市东城区XX胡同5号', 'ALONE', '高血压史，每日需服药', 0, DATE_SUB(NOW(), INTERVAL 30 DAY)),
-('孙启明', 'MALE', 83, '110101194310250000', '1943-10-25', '汉族', '13900008888', '北京市朝阳区幸福小区8栋', 'WITH_FAMILY', '慢阻肺，注意保暖防感冒', 0, DATE_SUB(NOW(), INTERVAL 5 DAY));
+('钱淑珍', 'FEMALE', 79, '110101194704010000', '1947-04-01', '汉族', '13900007777', '江西省南昌市青山湖区洪都北大道金域名都4栋901', 'ALONE', '高血压史，每日需服药', 0, DATE_SUB(NOW(), INTERVAL 30 DAY)),
+('孙启明', 'MALE', 83, '110101194310250000', '1943-10-25', '汉族', '13900008888', '江西省南昌市新建区礼步湖大道礼步湖壹号2栋601', 'WITH_FAMILY', '慢阻肺，注意保暖防感冒', 0, DATE_SUB(NOW(), INTERVAL 5 DAY));
 
 -- 补充健康记录
 INSERT INTO `health_note` (`elder_id`, `elder_name`, `record_time`, `recorder`, `note_type`, `content`, `importance`, `fallow_status`, `create_time`) VALUES
@@ -436,12 +437,12 @@ INSERT INTO `caregiver` (`name`, `age`, `position`, `phone`, `address`, `status`
 ('陈志强', 50, 'NURSING_SUPERVISOR', '13800006668', '北京市海淀区XX路8号', 'ACTIVE', DATE_SUB(NOW(), INTERVAL 300 DAY)),
 ('徐丽萍', 29, 'CAREGIVER', '13800006669', '北京市丰台区XX街道6号', 'ACTIVE', DATE_SUB(NOW(), INTERVAL 90 DAY));
 INSERT INTO `elder` (`name`, `gender`, `age`, `id_card`, `birth_date`, `ethnicity`, `phone`, `address`, `residence_type`, `remark`, `device_bound`, `create_time`) VALUES
-('周秀兰', 'FEMALE', 62, '110101196210010000', '1962-10-01', '汉族', '13900009901', '北京市朝阳区A小区', 'ALONE', '健康状况良好', 0, DATE_SUB(NOW(), INTERVAL 60 DAY)),
-('吴建国', 'MALE', 67, '110101195705020000', '1957-05-02', '汉族', '13900009902', '北京市海淀区B小区', 'WITH_FAMILY', '轻度高血压', 0, DATE_SUB(NOW(), INTERVAL 50 DAY)),
-('郑淑英', 'FEMALE', 72, '110101195212030000', '1952-12-03', '汉族', '13900009903', '北京市西城区C小区', 'ALONE', '冠心病史', 1, DATE_SUB(NOW(), INTERVAL 40 DAY)),
-('冯德昌', 'MALE', 77, '110101194701040000', '1947-01-04', '汉族', '13900009904', '北京市丰台区D小区', 'WITH_FAMILY', '2型糖尿病', 1, DATE_SUB(NOW(), INTERVAL 30 DAY)),
-('蒋玉兰', 'FEMALE', 86, '110101193803050000', '1938-03-05', '汉族', '13900009905', '北京市东城区E小区', 'ALONE', '行动不便', 1, DATE_SUB(NOW(), INTERVAL 20 DAY)),
-('沈国华', 'MALE', 89, '110101193506060000', '1935-06-06', '汉族', '13900009906', '北京市朝阳区F小区', 'NURSING_HOME', '长期卧床', 0, DATE_SUB(NOW(), INTERVAL 10 DAY));
+('周秀兰', 'FEMALE', 62, '110101196210010000', '1962-10-01', '汉族', '13900009901', '江西省南昌市安义县龙津镇蔚蓝嘉园3栋501', 'ALONE', '健康状况良好', 0, DATE_SUB(NOW(), INTERVAL 60 DAY)),
+('吴建国', 'MALE', 67, '110101195705020000', '1957-05-02', '汉族', '13900009902', '江西省南昌市进贤县民和镇康盛阳光尊邸2栋902', 'WITH_FAMILY', '轻度高血压', 0, DATE_SUB(NOW(), INTERVAL 50 DAY)),
+('郑淑英', 'FEMALE', 72, '110101195212030000', '1952-12-03', '汉族', '13900009903', '江西省南昌市西湖区九洲街道中海朝阳郡铂宫2栋301', 'ALONE', '冠心病史', 1, DATE_SUB(NOW(), INTERVAL 40 DAY)),
+('冯德昌', 'MALE', 77, '110101194701040000', '1947-01-04', '汉族', '13900009904', '江西省南昌市青云谱区岱山街道江铃梨园小区2栋302', 'WITH_FAMILY', '2型糖尿病', 1, DATE_SUB(NOW(), INTERVAL 30 DAY)),
+('蒋玉兰', 'FEMALE', 86, '110101193803050000', '1938-03-05', '汉族', '13900009905', '江西省南昌市南昌县昌东镇瑶湖东巅峰锦泷府3栋701', 'ALONE', '行动不便', 1, DATE_SUB(NOW(), INTERVAL 20 DAY)),
+('沈国华', 'MALE', 89, '110101193506060000', '1935-06-06', '汉族', '13900009906', '江西省南昌市高新区紫阳大道城泰凡尔赛宫8栋1602', 'NURSING_HOME', '长期卧床', 0, DATE_SUB(NOW(), INTERVAL 10 DAY));
 INSERT INTO `consult` (`elder_name`, `type`, `expert_id`, `expert_name`, `status`, `urgency`, `consult_time`, `content`, `reply`, `rating`, `feedback`, `create_time`) VALUES
 ('周秀兰', '健康咨询', 5, '刘慧敏', 'completed', 'normal', DATE_SUB(NOW(), INTERVAL 5 DAY), '血糖控制咨询', '建议低糖饮食并每日监测', 4, '有帮助', DATE_SUB(NOW(), INTERVAL 5 DAY)),
 ('吴建国', '康复建议', 6, '赵国庆', 'completed', 'normal', DATE_SUB(NOW(), INTERVAL 6 DAY), '肩部康复训练咨询', '建议每日肩部拉伸', 5, '很好', DATE_SUB(NOW(), INTERVAL 6 DAY)),

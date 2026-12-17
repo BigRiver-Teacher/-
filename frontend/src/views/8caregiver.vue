@@ -245,7 +245,7 @@
           <el-input v-model="formData.phone" placeholder="请输入电话号码" />
         </el-form-item>
         <el-form-item label="地址" prop="address">
-          <el-input v-model="formData.address" placeholder="请输入地址" />
+          <AddressInput v-model="formData.address" placeholder="请输入地址，或点击右侧地图选址" />
         </el-form-item>
         <el-form-item label="状态" prop="status">
           <el-select v-model="formData.status" placeholder="请选择状态" style="width: 100%">
@@ -282,6 +282,7 @@ import {
 } from '@element-plus/icons-vue'
 import { getCaregiverList, addCaregiver, updateCaregiver, deleteCaregiver } from '@/api/caregiver'
 import { statusText } from '@/utils/statusText'
+import AddressInput from '@/components/AddressInput.vue'
 
 // ===== 统计数据 =====
 const stats = reactive({

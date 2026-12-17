@@ -110,6 +110,7 @@ const DICT: Record<StatusKind, Record<string, string>> = {
     ['副主任医师', ['DEPUTY_CHIEF', 'deputy_chief']],
     ['主治医师', ['ATTENDEE', 'attendee']],
     ['康复师', ['REHAB_THERAPIST', 'rehab_therapist']],
+    ['教授', ['PROFESSOR', 'professor']],
   ]),
   expertStatus: makeDict([
     ['在线', ['ONLINE', 'online']],
