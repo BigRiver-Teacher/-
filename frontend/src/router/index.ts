@@ -3,6 +3,16 @@ import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
 import layout from '../views/layout.vue'
 import placeholder from '../views/placeholder.vue'
+import { setBigScreenOrigin, clearBigScreenOrigin } from '../utils/bigScreenOrigin'
+
+/** 大屏模块路径 → 展示名称（用于右下角返回按钮的提示文案） */
+const BIG_SCREEN_LABELS: Record<string, string> = {
+  '/echart/monitor': '监控管理',
+  '/echart/device': '设备管理',
+  '/echart/person': '人员管理',
+  '/echart/export': '专家管理',
+  '/echart/map': '地图预览',
+}
 
 // 角色 → 默认首页（登录后按此重定向）
 const ROLE_HOME: Record<string, string> = {
@@ -54,6 +64,11 @@ const routes: RouteRecordRaw[] = [
     path: '/echart/export',
     component: () => import('../views/Echart-export.vue'),
     meta: { roles: ['admin', 'staff'] },
+  },
+  {
+    path: '/echart/map',
+    component: () => import('../views/Echart-map.vue'),
+    meta: { title: '地图预览', roles: ['admin', 'staff'] },
   },
   // ===== 管理员端 =====
   {
@@ -238,6 +253,31 @@ router.beforeEach(async (to, _from, next) => {
     return
   }
   next()
+})
+
+/**
+ * 记录/清理“返回大屏”来源：
+ * - 从 /echart/* 跳到后台页面时记录来源模块；
+ * - 在后台页内部切换到其他页面（左侧导航）时清除，按钮随之消失；
+ * - 仅清理 query 的同页跳转（如基础档案消费 elderId）不清除。
+ */
+router.afterEach((to, from) => {
+  const fromBigScreen = from.path.startsWith('/echart')
+  const toBigScreen = to.path.startsWith('/echart')
+  if (fromBigScreen && !toBigScreen && to.path.startsWith('/home')) {
+    setBigScreenOrigin({
+      path: from.path,
+      label: BIG_SCREEN_LABELS[from.path] || '数据',
+    })
+    return
+  }
+  if (to.path === '/login') {
+    clearBigScreenOrigin()
+    return
+  }
+  if (!fromBigScreen && !toBigScreen && to.path !== from.path) {
+    clearBigScreenOrigin()
+  }
 })
 
 export default router

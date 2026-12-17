@@ -1,0 +1,119 @@
+{
+  "profile": {
+    "name": "BigRiver",
+    "title": "BigRiver · 前端学习者",
+    "tagline": "计算机科学与技术 · 大二",
+    "identity": "大二学生 · 计算机科学与技术",
+    "location": "江西南昌",
+    "strength": "前端页面美化",
+    "hobby": "羽毛球",
+    "github": "https://github.com/BigRiver-Teacher",
+    "bio": [
+      "我是 BigRiver，计算机科学与技术专业的大二学生，现居江西南昌。平时用 HTML / CSS 打底，用 Vue 2、Vue 3 做页面，也在补 TypeScript 和 uni-app 的部分。",
+      "最花心思的是页面美化：布局、配色、间距和交互细节，希望把界面做得干净、舒服。这个博客用来记录学习过程中做过的页面，以及踩过的坑。"
+    ],
+    "skills": [
+      "语言：HTML、CSS、JavaScript、TypeScript",
+      "框架：Vue 2、Vue 3",
+      "数据交互：Ajax",
+      "跨端：uni-app",
+      "擅长：前端页面美化"
+    ]
+  },
+  "orbs": [
+    {
+      "label": "BigRiver",
+      "kicker": "About",
+      "title": "BigRiver · 前端学习者",
+      "text": "大二在读，计算机科学与技术专业，现居江西南昌。喜欢把页面做得干净、好看、好用。",
+      "points": [
+        "身份：大二学生 · 计算机科学与技术",
+        "所在地：江西南昌",
+        "擅长：前端页面美化"
+      ]
+    },
+    {
+      "label": "技术栈",
+      "kicker": "Stack",
+      "title": "我在用的前端技术",
+      "text": "以 HTML / CSS 打底，用 Vue 做页面，也在补 TypeScript、Ajax 与跨端开发的部分。",
+      "points": [
+        "语言：HTML、CSS、JavaScript、TypeScript",
+        "框架：Vue 2、Vue 3",
+        "数据交互：Ajax",
+        "跨端：uni-app"
+      ]
+    },
+    {
+      "label": "擅长",
+      "kicker": "Strength",
+      "title": "把页面做好看",
+      "text": "最花心思的地方是页面美化：布局、配色、间距与细节状态，尽量让界面看起来舒服。",
+      "points": [
+        "页面美化与视觉细节",
+        "HTML / CSS 布局与还原",
+        "响应式适配与基础动效"
+      ]
+    },
+    {
+      "label": "在校学习",
+      "kicker": "Study",
+      "title": "计算机科学与技术 · 大二",
+      "text": "在校学习计算机科学与技术，课程之外用做小页面的方式练习前端，边做边补基础。",
+      "points": [
+        "专业：计算机科学与技术",
+        "年级：大二",
+        "方向：Web 前端"
+      ]
+    },
+    {
+      "label": "喜好",
+      "kicker": "Hobby",
+      "title": "写代码之外",
+      "text": "喜欢打羽毛球，跑动和挥拍的时候脑子最放松，回来写页面也更有耐心。",
+      "points": [
+        "爱好：羽毛球",
+        "习惯：边做项目边记笔记"
+      ]
+    },
+    {
+      "label": "联系方式",
+      "kicker": "Contact",
+      "title": "想聊聊？随时找我",
+      "text": "技术交流、项目合作或者页面上的想法，都欢迎来 GitHub 找我。",
+      "points": [
+        "GitHub：github.com/BigRiver-Teacher",
+        "城市：江西南昌"
+      ]
+    }
+  ],
+  "posts": [
+    {
+      "slug": "static-blog",
+      "title": "用纯静态页面搭一个够用的个人博客",
+      "date": "2026-12-14",
+      "summary": "没有构建、没有数据库、没有后端，三个 HTML 文件也能撑起一个长期维护的写作空间。",
+      "tags": ["工程实践", "静态站点"],
+      "url": "posts/static-blog.html",
+      "body": ""
+    },
+    {
+      "slug": "web-performance",
+      "title": "前端性能优化清单：从指标到落地",
+      "date": "2026-12-08",
+      "summary": "把「页面有点慢」拆成可量化的问题，再按投入产出比排序，逐条落地。",
+      "tags": ["性能", "Core Web Vitals"],
+      "url": "posts/web-performance.html",
+      "body": ""
+    },
+    {
+      "slug": "project-structure",
+      "title": "我如何组织一个会活三年的前端项目",
+      "date": "2026-11-29",
+      "summary": "目录结构不是审美问题，而是六个月后还要不要重构的问题。",
+      "tags": ["架构", "可维护性"],
+      "url": "posts/project-structure.html",
+      "body": ""
+    }
+  ]
+}

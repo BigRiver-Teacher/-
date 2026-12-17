@@ -96,7 +96,7 @@
             <el-input v-model="createForm.idCard" placeholder="选填" />
           </el-form-item>
           <el-form-item label="家庭住址">
-            <el-input v-model="createForm.address" placeholder="选填" />
+            <AddressInput v-model="createForm.address" placeholder="选填，或点击右侧地图选址" />
           </el-form-item>
           <el-form-item label="备注">
             <el-input v-model="createForm.remark" type="textarea" :rows="2" placeholder="既往病史、过敏史等" />
@@ -161,6 +161,7 @@ import { ElMessage } from 'element-plus'
 import { Plus, Refresh } from '@element-plus/icons-vue'
 import ListManagePage from '@/components/ListManagePage.vue'
 import ElderPlanBoard from '@/components/ElderPlanBoard.vue'
+import AddressInput from '@/components/AddressInput.vue'
 import { getElderList, addElder, type ElderVO } from '@/api/elder'
 import { getHealthNoteList, type HealthNote } from '@/api/healthNote'
 import { getFallList, type FallVO } from '@/api/fall'

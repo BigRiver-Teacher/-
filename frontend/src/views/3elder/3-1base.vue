@@ -87,7 +87,9 @@
         </el-row>
         <el-form-item label="身份证号"><el-input v-model="formData.idCard" placeholder="请输入身份证号" /></el-form-item>
         <el-form-item label="联系电话" prop="phone"><el-input v-model="formData.phone" placeholder="请输入联系电话" /></el-form-item>
-        <el-form-item label="居住地址"><el-input v-model="formData.address" placeholder="请输入详细地址" /></el-form-item>
+        <el-form-item label="居住地址">
+          <AddressInput v-model="formData.address" placeholder="请输入详细地址，或点击右侧地图选址" />
+        </el-form-item>
         <el-form-item label="居住类型">
           <el-select v-model="formData.residenceType" placeholder="请选择居住类型" style="width:100%">
             <el-option label="常住" value="常住" /><el-option label="临时居住" value="临时居住" /><el-option label="独居" value="独居" /><el-option label="与子女同住" value="与子女同住" /><el-option label="养老院" value="养老院" />
@@ -119,14 +121,18 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, watch } from 'vue'
+import { ref, reactive, onMounted, onActivated, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { User, Refresh, Plus, View, Edit, Delete, Filter, Document, CircleCheck, List } from '@element-plus/icons-vue'
 import { useElderStore, GENDER_CODE, RESIDENCE_CODE } from '@/stores/elderData'
 import { useDeviceStore } from '@/stores/deviceStore'
 import type { ElderVO, ElderDTO } from '@/api/elder'
 import { statusText } from '@/utils/statusText'
+import AddressInput from '@/components/AddressInput.vue'
 
+const route = useRoute()
+const router = useRouter()
 const elderStore = useElderStore()
 const deviceStore = useDeviceStore()
 
@@ -234,8 +240,41 @@ async function submitForm() {
 
 function resetFilter() { filterForm.name = ''; filterForm.gender = ''; filterForm.residenceType = ''; loadWithFilter() }
 
+/** 从地图页跳转时携带 elderId：列表加载完成后自动打开对应老人的详情 */
+async function openElderFromQuery() {
+  const raw = route.query.elderId
+  const elderId = Number(Array.isArray(raw) ? raw[0] : raw)
+  if (!elderId) return
+  // 参数用后清除，避免刷新页面时反复弹出详情
+  await router.replace({ path: route.path })
+  let row: any = elderStore.elderList.find((e) => e.id === elderId)
+  if (!row) {
+    try {
+      const detail = await elderStore.fetchElderById(elderId)
+      if (detail) {
+        row = {
+          ...detail,
+          gender: statusText(detail.gender, 'gender'),
+          residenceType: statusText(detail.residenceType, 'residenceType'),
+        }
+      }
+    } catch {
+      row = null
+    }
+  }
+  if (row) {
+    detailData.value = row
+    detailVisible.value = true
+  }
+}
+
 onMounted(async () => {
   await Promise.all([loadWithFilter(), deviceStore.fetchStats()])
+})
+
+// 页面被 keep-alive 缓存：再次从地图跳转回来时 onMounted 不会触发，需在激活时处理
+onActivated(() => {
+  void openElderFromQuery()
 })
 </script>
 

@@ -3,8 +3,8 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import '@/assets/bigscreen.css'
 
-/** 当前所属页面：monitor / device / person / expert */
-const props = defineProps<{ active: 'monitor' | 'device' | 'person' | 'expert' }>()
+/** 当前所属页面：monitor / device / person / expert / map */
+const props = defineProps<{ active: 'monitor' | 'device' | 'person' | 'expert' | 'map' }>()
 
 const router = useRouter()
 
@@ -13,6 +13,7 @@ const NAV = [
   { key: 'device', label: '设备管理', path: '/echart/device', icon: 'Cpu' },
   { key: 'person', label: '人员管理', path: '/echart/person', icon: 'User' },
   { key: 'expert', label: '专家管理', path: '/echart/export', icon: 'FirstAidKit' },
+  { key: 'map', label: '地图预览', path: '/echart/map', icon: 'Location' },
 ] as const
 
 const clock = ref('')

@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>用纯静态页面搭一个够用的个人博客 · Big River的个人博客</title>
+  <meta name="description" content="没有构建、没有数据库、没有后端，三个 HTML 文件也能撑起一个长期维护的写作空间。" />
+  <link rel="stylesheet" href="../assets/style.css?v=2026121618" />
+  <script src="../assets/main.js?v=2026121618"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="../index.html">Big River<span>的个人博客</span></a>
+      <nav class="nav">
+        <a href="../index.html" class="active">文章</a>
+        <a href="../about.html">简介</a>
+        <button class="theme-btn" type="button" aria-label="切换主题">☾</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap article">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>用纯静态页面搭一个够用的个人博客</h1>
+    <div class="post-meta">
+      <time datetime="2026-12-14">2026-12-14</time>
+      <span class="tag">工程实践</span>
+      <span class="tag">静态站点</span>
+      <span>约 6 分钟</span>
+    </div>
+
+    <p>
+      搭博客最常见的死法是：先花两周选框架、配主题、写构建脚本，然后一篇正式文章都没发出来。
+      我这次的做法正好反过来——先用最少的技术让它上线，再决定要不要加东西。
+    </p>
+
+    <h2>先把「不需要」的划掉</h2>
+    <p>我把博客的需求压到只剩三条：</p>
+    <ul>
+      <li>能写长文，排版舒服，手机上也好看；</li>
+      <li>发新文章的流程短到不会拖延；</li>
+      <li>打开速度快，不需要为它维护服务器。</li>
+    </ul>
+    <p>
+      这三条需求里没有一条真正需要数据库或后端渲染。评论区可以外接，搜索可以以后再说，
+      于是技术栈就落到了最朴素的一档：静态 HTML、一份 CSS、几十行 JavaScript。
+    </p>
+
+    <h2>为什么不上框架</h2>
+    <p>
+      框架解决的是「大量页面 + 大量动态数据」的增长问题。个人博客一篇篇写下去，
+      页面数量增长很慢，内容本身才是要长期投入的部分。上框架的代价是：
+      依赖会过期、构建会失败、主题要跟着升级，而这些成本全部落在「想写点东西」这件事前面。
+    </p>
+    <blockquote>
+      如果一项技术只服务于写博客的人，而没服务于读博客的人，那它大概率是负债。
+    </blockquote>
+
+    <h2>真正需要写好的只有三件事</h2>
+    <h3>1. 排版尺度</h3>
+    <p>
+      正文宽度控制在 65～75 个字符，行高 1.7 左右，字号 16px 起步，段间距大于行高。
+      这几个数字决定了长文读起来累不累，比任何动效都重要。
+    </p>
+
+    <h3>2. 深色与浅色</h3>
+    <p>
+      用 CSS 变量把颜色收拢到一处，切换主题时只改根节点上的一个属性即可，不需要重新渲染任何东西：
+    </p>
+    <pre><code>html[data-theme="dark"] {
+  --bg: #0e1116;
+  --text: #e6e9ef;
+  --accent: #7aa2ff;
+}</code></pre>
+    <p>默认跟随系统偏好，用户手动切换后写入 localStorage，下次进来保持一致。</p>
+
+    <h3>3. 文章模板</h3>
+    <p>
+      每篇新文章就是复制一份旧文件、换掉标题和时间。听起来很原始，但它永远不会坏，
+      而且任何一个编辑器都能直接改。
+    </p>
+
+    <h2>什么时候该升级</h2>
+    <p>只有出现下面这些信号时，才值得引入构建工具：</p>
+    <ul>
+      <li>文章超过几十篇，手动维护列表开始出错；</li>
+      <li>需要多语言、RSS、站内搜索等结构化能力；</li>
+      <li>同一段 HTML 需要在多个页面重复三次以上。</li>
+    </ul>
+    <p>
+      在那之前，手写页面的成本远低于维护一套工具链的成本。先让它上线，
+      再让它变复杂——顺序反过来，通常就不会有上线这一步了。
+    </p>
+
+    <hr />
+    <p>
+      本文提到的做法就是你现在看到的这个站点：三个页面、一份样式、一个脚本。
+      如果你也想开始写，最省事的起点是复制它。
+    </p>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>© <span data-year>2026</span> Big River的个人博客</span>
+      <span><a href="../index.html">返回文章列表</a></span>
+    </div>
+  </footer>
+</body>
+</html>

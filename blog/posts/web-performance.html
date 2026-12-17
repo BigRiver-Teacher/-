@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>前端性能优化清单：从指标到落地 · Big River的个人博客</title>
+  <meta name="description" content="把「页面有点慢」拆成可量化的问题，再按投入产出比排序，逐条落地。" />
+  <link rel="stylesheet" href="../assets/style.css?v=2026121618" />
+  <script src="../assets/main.js?v=2026121618"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="../index.html">Big River<span>的个人博客</span></a>
+      <nav class="nav">
+        <a href="../index.html" class="active">文章</a>
+        <a href="../about.html">简介</a>
+        <button class="theme-btn" type="button" aria-label="切换主题">☾</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap article">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>前端性能优化清单：从指标到落地</h1>
+    <div class="post-meta">
+      <time datetime="2026-12-08">2026-12-08</time>
+      <span class="tag">性能</span>
+      <span class="tag">Core Web Vitals</span>
+      <span>约 8 分钟</span>
+    </div>
+
+    <p>
+      「这个页面有点慢」不是一句可以开工的话。性能优化的第一步永远不是改代码，
+      而是把它变成一个有时间、有位置、有对照组的数字。
+    </p>
+
+    <h2>一、先定义「慢」</h2>
+    <p>我一般按三类指标拆：</p>
+    <ul>
+      <li><strong>加载</strong>：LCP，用户看到主要内容的时间；</li>
+      <li><strong>稳定</strong>：CLS，内容有没有跳来跳去；</li>
+      <li><strong>响应</strong>：INP，点击和输入之后多久有反应。</li>
+    </ul>
+    <p>
+      三个指标的优化手段几乎不重叠，混在一起讨论只会得出「再压缩一下图片」这种结论。
+      分别看数据，才能知道该先动哪一层。
+    </p>
+
+    <h2>二、按投入产出排序</h2>
+    <h3>高收益、低成本</h3>
+    <ul>
+      <li>图片换成合适尺寸与现代格式，补上 <code>width</code> / <code>height</code>；</li>
+      <li>首屏关键字体预加载，非关键字体延迟加载；</li>
+      <li>为静态资源加上长缓存和内容哈希；</li>
+      <li>给首屏之外的图片加 <code>loading="lazy"</code>。</li>
+    </ul>
+    <p>这一档通常能拿走一半以上的收益，而且几乎不引入回归风险。</p>
+
+    <h3>中收益、中成本</h3>
+    <ul>
+      <li>路由级代码分割，把非首屏页面踢出主包；</li>
+      <li>长列表虚拟滚动，避免一次渲染上千个节点；</li>
+      <li>把重复的请求合并、缓存，减少瀑布链路。</li>
+    </ul>
+
+    <h3>低收益、高成本</h3>
+    <ul>
+      <li>自己实现一套状态管理或渲染调度；</li>
+      <li>为几十毫秒的差距重构组件树；</li>
+      <li>在没有监控和基线的情况下盲目换框架。</li>
+    </ul>
+    <p>这一档不是不能做，而是必须等前两档做完、并且有数据证明它确实是瓶颈。</p>
+
+    <h2>三、几个常被忽略的细节</h2>
+    <p>
+      渲染阻塞资源比体积更致命。一个 30KB 但同步加载的脚本，可能比 300KB 异步图片更拖慢首屏。
+      检查 HTML 里所有同步 <code>&lt;script&gt;</code> 和样式表，能延后的都延后。
+    </p>
+    <p>
+      另一个是布局抖动：图片没写尺寸、广告位后插入、字体切换导致行高变化。
+      这类问题在实验室环境里看不出来，只在真实网络下暴露，所以一定要看现场数据而不是本地测速。
+    </p>
+
+    <h2>四、优化之后要能证明</h2>
+    <p>
+      每次优化都记录三件事：改了什么、指标前后变化、是否引入新的错误。
+      没有对照组的数据不可信，尤其在网络波动大的时候，单次测量经常骗人。
+    </p>
+    <blockquote>
+      性能不是一次冲刺，而是一条需要持续盯住的曲线。
+    </blockquote>
+    <p>
+      把清单固化成流程，比记住某一时刻的最佳实践更有用——因为最佳实践每年都在变，
+      而「先量化、再排序、后验证」这套顺序几乎不会过时。
+    </p>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>© <span data-year>2026</span> Big River的个人博客</span>
+      <span><a href="../index.html">返回文章列表</a></span>
+    </div>
+  </footer>
+</body>
+</html>
