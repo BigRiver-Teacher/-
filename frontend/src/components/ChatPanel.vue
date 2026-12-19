@@ -152,7 +152,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, nextTick } from 'vue'
+import { useRoute } from 'vue-router'
+import { ref, computed, onMounted, nextTick, watch } from 'vue'
 import { Picture, Plus } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
@@ -355,7 +356,16 @@ function previewImage(att: Attachment) {
   previewVisible.value = true
 }
 
-onMounted(loadConversations)
+const route=useRoute()
+async function openFromWork(){
+  await loadConversations()
+  if(route?.query.id && route.path.endsWith('/consult')){
+    const conversation=conversations.value.find(c=>String(c.id)===route.query.id)
+    if(conversation)await openConversation(conversation)
+  }
+}
+onMounted(openFromWork)
+watch(()=>route?.fullPath,()=>{if(route?.path.endsWith('/consult'))void openFromWork()})
 </script>
 
 <style scoped>

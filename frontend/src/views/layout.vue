@@ -16,6 +16,7 @@
           text-color="rgba(255,255,255,0.65)"
           active-text-color="#fff"
         >
+          <el-menu-item v-for="item in careMenu" :key="item.path" :index="item.path"><el-icon><component :is="item.icon"/></el-icon>{{ item.name }}</el-menu-item>
           <!-- ★ 侧边栏由后端动态菜单驱动（按角色），本地配置仅作兜底 -->
           <template v-for="item in sidebarMenuItems" :key="item.id">
             <el-sub-menu
@@ -207,6 +208,8 @@
 
       <!-- 内容区域 -->
       <section class="content">
+        <nav class="care-mobile"><button v-for="item in careMenu" :key="item.path" @click="router.push(item.path)">{{item.name}}</button><button v-if="isElder" class="sos" @click="handleSos">紧急呼叫</button></nav>
+        <WorkSummary v-if="['/home/management','/expert/workbench','/caregiver/workbench','/elder/home'].includes(route.path)"/>
         <RouterView v-slot="{ Component }">
           <keep-alive :max="10">
             <component :is="Component" />
@@ -268,6 +271,8 @@ import {
   ArrowDown,
   RefreshLeft,
 } from '@element-plus/icons-vue'
+import WorkSummary from './care/WorkSummary.vue'
+import './care/care.css'
 import { RouterView, useRouter, useRoute } from 'vue-router'
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -363,6 +368,12 @@ async function handleSos() {
 }
 
 // ===== 侧边栏菜单（优先后端动态菜单，兜底本地配置） =====
+const careMenu = computed(()=>{
+  const role=currentRole()
+  const items=[{path:'/care/work',icon:'List',name:'工作中心'}]
+  if(['admin','staff','supervisor'].includes(role)) items.push({path:'/care/primary',icon:'User',name:'主责护工'})
+  return items
+})
 const sidebarMenuItems = computed(() => {
   if (menuStore.dynamicSidebarItems.length > 0) {
     return menuStore.dynamicSidebarItems as any
@@ -594,7 +605,7 @@ const handleSelect = (index: string) => {
   if (path) {
     // 切换左侧导航后返回大屏按钮应立即消失
     if (path !== route.path) clearBigScreenOrigin()
-    const name = menuStore.findMenuNameByPath(path) || path
+    const name = menuStore.findMenuNameByPath(path) || careMenu.value.find(item=>item.path===path)?.name || path
     const exists = tabs.value.some((tab) => tab.path === path)
     if (!exists) {
       tabs.value.push({ index: path, path: path, name: name })
@@ -1556,7 +1567,11 @@ onUnmounted(() => {
   }
 }
 
+.care-mobile {display:none}
 @media (max-width: 480px) {
+  .care-mobile{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+  .care-mobile button{min-height:40px;border-radius:8px;background:white;color:#135f68;border:1px solid #cae2e1;font-size:14px;padding:6px 10px}
+  .care-mobile .sos{background:#cc3949;color:white}
   .sidebar {
     display: none;
   }

@@ -163,6 +163,14 @@ const routes: RouteRecordRaw[] = [
       { path: 'profile', component: () => import('../views/elder/ElderProfile.vue'), meta: { title: '个人档案' } },
     ],
   },
+  {
+    path: '/care', component: layout, redirect: '/care/work',
+    meta: {roles: ['admin','staff','supervisor','caregiver','expert','elder']},
+    children: [
+      {path:'work',component:()=>import('../views/care/Work.vue'),meta:{title:'工作中心'}},
+      {path:'primary',component:()=>import('../views/care/Primary.vue'),meta:{title:'主责护工', roles:['admin','staff','supervisor']}},
+    ],
+  },
   // ===== 兜底 404 =====
   // 必须放在最后：通知/邮件里的历史链接（如 /health/weekly-report）可能指向已下线页面，
   // 没有这条规则时 router 匹配不到任何路由，router-view 渲染空白，表现为整页白屏/黑屏。
