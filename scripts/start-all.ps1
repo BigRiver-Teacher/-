@@ -56,8 +56,9 @@ $Root = Split-Path -Parent $PSScriptRoot
 $BackendDir = Join-Path $Root 'backend'
 $FrontendDir = Join-Path $Root 'frontend'
 $AlgorithmDir = Join-Path $Root 'algorithm'
-$LogDir = Join-Path $Root 'logs'
-$JarPath = Join-Path $BackendDir 'target\javapratice-0.0.1-SNAPSHOT.jar'
+$LogDir = if ($env:ZX_LOG_DIR) { $env:ZX_LOG_DIR } else { Join-Path $Root 'logs' }
+$AlgorithmHost = if ($env:FALL_HOST) { $env:FALL_HOST } else { '0.0.0.0' }
+$JarPath = Join-Path $BackendDir 'target\javapratice-0.0.2-SNAPSHOT.jar'
 $StartedPids = @()
 
 function Write-Title($text) {
@@ -281,6 +282,7 @@ if ($backendAlive) {
     Write-Step '后端已在运行，跳过启动（需要重启请先 taskkill 对应 PID）'
 } else {
 Write-Step '准备后端'
+Write-Step '升级旧库前，请先备份并按 docs/智慧照护V1交付.md 执行增量迁移。启动不会重置或初始化原库。'
 $backendBuildInputs = @(
     (Get-Item (Join-Path $BackendDir 'pom.xml'))
 )
@@ -291,7 +293,7 @@ if (Test-Path $backendSourceDir) {
 $backendNeedsBuild = -not (Test-Path $JarPath)
 if (-not $backendNeedsBuild) {
     $jarLastWrite = (Get-Item $JarPath).LastWriteTime
-    $backendNeedsBuild = @($backendBuildInputs | Where-Object { $_.LastWriteTime -gt $jarLastWrite }).Count -gt 0
+    $backendNeedsBuild = (Get-Item $JarPath).Length -lt 1MB -or @($backendBuildInputs | Where-Object { $_.LastWriteTime -gt $jarLastWrite }).Count -gt 0
 }
 if ($backendNeedsBuild) {
     $mvnCmd = Get-Command mvn -ErrorAction SilentlyContinue
@@ -318,6 +320,9 @@ if (-not $env:DB_PASSWORD -and -not (Test-Path $envFile)) {
 
 $backendOut = Join-Path $LogDir 'backend.log'
 $backendErr = Join-Path $LogDir 'backend.error.log'
+if ($FrontendPort -ne 5173 -and !$env:APP_CORS_ALLOWED_ORIGINS) {
+    $env:APP_CORS_ALLOWED_ORIGINS = "http://localhost:$FrontendPort,http://127.0.0.1:$FrontendPort"
+}
 Write-Step "启动后端（端口 $BackendPort，日志 logs\backend.log）..."
 $backendProc = Start-Process -FilePath $javaCmd.Source `
     -ArgumentList @('-jar', "`"$JarPath`"", "--server.port=$BackendPort") `
@@ -402,7 +407,7 @@ if ($algoAlive) {
     $algoErr = Join-Path $LogDir 'algorithm.error.log'
     Write-Step "启动算法服务（端口 $AlgorithmPort，日志 logs\algorithm.log）..."
     $algoProc = Start-Process -FilePath $pythonExe `
-        -ArgumentList @('-m', 'uvicorn', 'main:app', '--host', '0.0.0.0', '--port', "$AlgorithmPort") `
+        -ArgumentList @('-m', 'uvicorn', 'main:app', '--host', $AlgorithmHost, '--port', "$AlgorithmPort") `
         -WorkingDirectory $AlgorithmDir `
         -RedirectStandardOutput $algoOut -RedirectStandardError $algoErr `
         -WindowStyle Hidden -PassThru
