@@ -91,6 +91,7 @@ class AlgorithmSettings:
     output_retention_days: int = 3
     task_ttl_seconds: int = 3600
     task_timeout_seconds: int = 600
+    live_max_queue_age_ms: float = 6000.0
     stream_preload: bool = True
     camera_index: int = 0
     stream_width: int = 640
@@ -219,6 +220,7 @@ def load_settings(*, env: Mapping[str, str] | None = None, config_file: str | Pa
         stream_height=integer("FALL_STREAM_HEIGHT", 480, 120, 1080),
         stream_analysis_fps=number("FALL_STREAM_ANALYSIS_FPS", 12.0, 8.0, 30.0),
         stream_delay_ms=integer("FALL_STREAM_DELAY_MS", 1200, 1000, 1800),
+        live_max_queue_age_ms=number("DEMO_MAX_QUEUE_AGE_MS", 6000.0, 1.0),
         stream_idle_ttl_seconds=number("FALL_LIVE_SESSION_IDLE_TTL_SECONDS", 30.0, 0.0),
         stream_closed_handle_ttl_seconds=number("FALL_LIVE_CLOSED_HANDLE_TTL_SECONDS", 60.0, 0.0),
         fast_hint_lookback_seconds=number("FALL_FAST_HINT_LOOKBACK_SECONDS", 0.45, 0.05),

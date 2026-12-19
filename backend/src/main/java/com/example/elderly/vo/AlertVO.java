@@ -58,4 +58,12 @@ import java.time.LocalDateTime;
     /** 建议措施 */
     @Schema(description = "建议措施")
     private String suggestedAction;
+
+    private String detectionTaskId;
+    private Long eventId;
+    private Double confidence;
+    private String modelVersion;
+    private String videoId;
+    private Integer startFrame;
+    private Integer endFrame;
 }

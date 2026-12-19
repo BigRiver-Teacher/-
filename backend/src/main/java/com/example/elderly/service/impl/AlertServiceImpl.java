@@ -6,6 +6,8 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.example.elderly.common.AlertHandleStatusEnum;
+import com.example.elderly.common.AlertLevelEnum;
+import com.example.elderly.common.exception.BusinessException;
 import com.example.elderly.dto.alert.AlertBatchDTO;
 import com.example.elderly.dto.alert.AlertProcessDTO;
 import com.example.elderly.dto.alert.AlertQueryDTO;
@@ -31,6 +33,9 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
     @Resource
     private DataScopeUtil dataScopeUtil;
 
+    @Resource
+    private com.example.elderly.mapper.ElderMapper elderMapper;
+
     @Override
     public IPage<Alert> pageList(AlertQueryDTO dto) {
         Page<Alert> page = new Page<>(dto.getPage(), dto.getSize());
@@ -40,7 +45,9 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
         }
 
         if(StringUtils.hasLength(dto.getLevel())){
-            wrapper.eq(Alert::getLevel,normalizeLevel(dto.getLevel()));
+            var levels = AlertLevelEnum.require(dto.getLevel()).getAliases();
+            wrapper.apply("LOWER(TRIM(level)) IN (" + java.util.stream.IntStream.range(0, levels.size())
+                    .mapToObj(i -> "{" + i + "}").collect(java.util.stream.Collectors.joining(",")) + ")", levels.toArray());
         }
         if(StringUtils.hasLength(dto.getStatus())){
             wrapper.eq(Alert::getStatus,dto.getStatus().trim().toLowerCase());
@@ -69,20 +76,6 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
         }
         wrapper.orderByDesc(Alert::getAlertTime);
         return baseMapper.selectPage(page,wrapper);
-    }
-
-    /**
-     * 兼容前端历史取值：urgent/important/normal 与库内 high/medium/low 不一致，
-     * 统一归一化后再比较，避免「选了级别但查不到」。
-     */
-    private static String normalizeLevel(String level) {
-        String value = level.trim().toLowerCase();
-        return switch (value) {
-            case "urgent", "critical", "high" -> "high";
-            case "important", "medium" -> "medium";
-            case "normal", "low" -> "low";
-            default -> value;
-        };
     }
 
     @Override
@@ -130,6 +123,7 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
     }
 
     @Override
+    @Transactional
     public boolean batchProcess(AlertBatchDTO dto) {
         for (Long aid : dto.getIds()) {
             Alert alert = getById(aid);
@@ -165,13 +159,6 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
         return true;
     }
 
-    /**
-     * 创建告警。
-     *
-     * 供视频检测等外部能力写入：跌倒属于最高优先级，默认 urgent + pending + 未读；
-     * 前端列表的类型筛选用 'FALL'、级别筛选用 urgent/important/normal，
-     * 因此这里不使用 AlertTypeEnum 里的历史拼写码。
-     */
     @Override
     @Transactional
     public Long createAlert(AlertCreateDTO dto) {
@@ -179,7 +166,7 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
         alert.setElderName(dto.getElderName());
         alert.setElderId(dto.getElderId());
         alert.setAlertType(StringUtils.hasText(dto.getAlertType()) ? dto.getAlertType() : "FALL");
-        alert.setLevel(StringUtils.hasText(dto.getLevel()) ? dto.getLevel() : "urgent");
+        alert.setLevel(StringUtils.hasText(dto.getLevel()) ? AlertLevelEnum.require(dto.getLevel()).getCode() : "high");
         alert.setDescription(dto.getDescription());
         alert.setAlertTime(dto.getAlertTime() != null ? dto.getAlertTime() : LocalDateTime.now());
         alert.setLocation(dto.getLocation());
@@ -188,7 +175,38 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
         alert.setSuggestedAction(dto.getSuggestedAction());
         alert.setStatus(AlertHandleStatusEnum.PENDING.getCode());
         alert.setRead(0);
-        save(alert);
+        boolean detection = dto.getDetectionTaskId() != null || dto.getEventId() != null;
+        if (detection) {
+            if (dto.getDetectionTaskId() == null || !dto.getDetectionTaskId().matches("[a-zA-Z0-9_-]{1,64}")
+                    || dto.getEventId() == null || dto.getEventId() < 0 || dto.getElderId() == null
+                    || dto.getConfidence() == null || !Double.isFinite(dto.getConfidence())
+                    || dto.getConfidence() < 0 || dto.getConfidence() > 1 || dto.getStartFrame() == null
+                    || dto.getEndFrame() == null || dto.getStartFrame() < 0 || dto.getEndFrame() < dto.getStartFrame()
+                    || (dto.getVideoId() != null && !dto.getVideoId().matches("[a-zA-Z0-9_.-]{1,255}"))) {
+                throw new BusinessException(400, "请检查检测任务、事件、老人及帧范围");
+            }
+            var elder = elderMapper.selectById(dto.getElderId());
+            if (elder == null) throw new BusinessException(404, "老人不存在");
+            alert.setElderName(elder.getName());
+            alert.setAlertType("FALL");
+            alert.setLevel("high");
+            alert.setDetectionTaskId(dto.getDetectionTaskId());
+            alert.setEventId(dto.getEventId());
+            alert.setConfidence(dto.getConfidence());
+            alert.setModelVersion(dto.getModelVersion());
+            alert.setVideoId(dto.getVideoId());
+            alert.setStartFrame(dto.getStartFrame());
+            alert.setEndFrame(dto.getEndFrame());
+        }
+        try {
+            if (!save(alert)) throw new BusinessException(500, "告警写入失败，请重试");
+        } catch (org.springframework.dao.DuplicateKeyException ex) {
+            if (!detection) throw ex;
+            Alert prior = baseMapper.lockEvent(dto.getDetectionTaskId(), dto.getEventId());
+            if (prior == null || !dto.getElderId().equals(prior.getElderId()))
+                throw new BusinessException(409, "该事件已关联其他记录，请核对");
+            return prior.getId();
+        }
         return alert.getId();
     }
 }

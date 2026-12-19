@@ -31,4 +31,6 @@ public class SpaceInspectionSaveDTO {
     private String repairStatus;
     @Schema(description = "整改期限")
     private LocalDate deadline;
+    @jakarta.validation.constraints.Pattern(regexp="[A-Za-z0-9_-]{8,64}")
+    private String requestId;
 }

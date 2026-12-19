@@ -34,4 +34,7 @@ public class SpaceInspection {
     @Schema(description = "创建时间")
     private LocalDateTime createTime;
 
+    private String requestId;
+    @com.baomidou.mybatisplus.annotation.TableField(exist=false)
+    private java.util.List<java.util.Map<String,Object>> attachments = new java.util.ArrayList<>();
 }

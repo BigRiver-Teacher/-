@@ -312,6 +312,11 @@
             </el-tag>
           </div>
           <div class="detail-item">
+            <span v-if="detailData.detectionTaskId" style="overflow-wrap:anywhere">
+              检测任务 {{ detailData.detectionTaskId }} · 事件 #{{ detailData.eventId }}<br>
+              第 {{ detailData.startFrame }}–{{ detailData.endFrame }} 帧 · 置信度 {{ (detailData.confidence * 100).toFixed(1) }}%
+              · 模型 {{ detailData.modelVersion || '未记录' }}
+            </span>
             <span class="detail-label">告警描述</span>
             <span class="detail-value">{{ detailData.description }}</span>
           </div>
@@ -342,6 +347,7 @@
             <span class="detail-value">{{ detailData.handleNote }}</span>
           </div>
         </div>
+        <DetectionReview v-if="detailData.detectionTaskId" :id="detailData.id" />
       </div>
       <template #footer>
         <el-button @click="detailVisible = false">关闭</el-button>
@@ -420,6 +426,7 @@ import {
   Search,
   Microphone,
 } from '@element-plus/icons-vue'
+import DetectionReview from '@/components/DetectionReview.vue'
 import { getAlertList, processAlert, ignoreAlert, markAlertRead, batchProcessAlerts, batchIgnoreAlerts } from '@/api/alert'
 import { statusText } from '@/utils/statusText'
 
@@ -518,7 +525,7 @@ async function loadAlerts() {
     const list = data?.list ?? []
     const prevIds = new Set(alertList.value.map((i: any) => i.id))
     alertList.value = list.map((item) => ({
-      id: item.id,
+      ...item,
       elderName: item.elderlyName,
       alertType: item.warningType,
       level: item.priority,

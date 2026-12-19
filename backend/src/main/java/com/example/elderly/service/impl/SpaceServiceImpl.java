@@ -28,11 +28,15 @@ import java.util.Objects;
 @RequiredArgsConstructor
 public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements SpaceService {
     private final SpaceInspectionMapper inspectionMapper;
+    private final com.example.elderly.service.InspectionFiles files;
+    private final com.example.elderly.util.DataScopeUtil scope;
 
     @Override
     public PageVO<Space> pageList(SpaceQueryDTO dto) {
         Page<Space> page = new Page<>(dto.getPage(), dto.getSize());
         var wrapper = Wrappers.lambdaQuery(Space.class);
+        var ids = scope.getAccessibleElderIds(com.example.elderly.util.LoginUserUtil.getUserId());
+        if (ids != null) wrapper.in(Space::getElderId, ids.isEmpty() ? List.of(-1L) : ids);
         if (StringUtils.hasText(dto.getKeyword())) {
             wrapper.and(w -> w.like(Space::getName, dto.getKeyword()).or().like(Space::getCode, dto.getKeyword()));
         }
@@ -76,11 +80,15 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
         // 表单里选了老人要一起落库，否则新增/编辑后「入住老人」会丢
         entity.setElderName(dto.getElderName());
         entity.setElderId(dto.getElderId());
+        if (dto.getId() != null && dto.getElderId() == null && !"vacant".equalsIgnoreCase(dto.getOccupancyStatus())) {
+            Space old = getById(dto.getId());
+            if (old != null && Objects.equals(old.getElderName(),dto.getElderName())) entity.setElderId(old.getElderId());
+        }
         entity.setMoveInDate(dto.getMoveInDate());
         entity.setFacilities(dto.getFacilities());
         entity.setRisks(dto.getRisks());
         entity.setStatus(dto.getStatus());
-        entity.setSafetyRating(dto.getSafetyRating());
+        if (entity.getId() == null) entity.setSafetyRating("待评估");
         entity.setNextInspection(dto.getNextInspection());
         entity.setRemark(dto.getRemark());
         // 编号优先用前端生成的「A-101」样式，没传再兜底
@@ -99,6 +107,7 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteSpace(Long id) {
+        files.cleanup(id);
         inspectionMapper.delete(Wrappers.lambdaQuery(SpaceInspection.class).eq(SpaceInspection::getSpaceId, id));
         removeById(id);
     }
@@ -144,6 +153,7 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
                 space.setLastInspection(record.getDate().atStartOfDay());
             }
             space.setLastInspectionResult(record.getResult());
+            space.setSafetyRating(com.example.elderly.common.InspectionResult.parse(record.getResult()).rating);
         }
     }
 }

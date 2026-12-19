@@ -3,6 +3,7 @@ package com.example.elderly.controller;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.example.elderly.annotation.RequireRole;
 import com.example.elderly.common.PageResult;
+import com.example.elderly.common.AlertLevelEnum;
 import com.example.elderly.common.Result;
 import com.example.elderly.dto.alert.AlertBatchDTO;
 import com.example.elderly.dto.alert.AlertProcessDTO;
@@ -33,8 +34,9 @@ public class AlertController {
      */
     @PostMapping("/create")
     @RequireRole({"admin", "staff"})
-    public Result<Long> create(@Valid @RequestBody AlertCreateDTO dto) {
-        return Result.success(alertService.createAlert(dto));
+    public Result<Object> create(@Valid @RequestBody AlertCreateDTO dto) {
+        Long id = alertService.createAlert(dto);
+        return Result.success(id > 9007199254740991L ? id.toString() : id);
     }
 
     @GetMapping("/list")    public Result<PageResult<AlertVO>> list(@Valid AlertQueryDTO dto){
@@ -44,22 +46,13 @@ public class AlertController {
         return Result.success(result);
     }
 
-    private static String mapLevel(String level) {
-        if (level == null) return null;
-        return switch (level.toUpperCase()) {
-            case "CRITICAL", "HIGH" -> "high";
-            case "MEDIUM" -> "medium";
-            default -> "low";
-        };
-    }
-
     private static AlertVO toVO(Alert a) {
         AlertVO vo = new AlertVO();
         vo.setId(a.getId());
         vo.setElderlyName(a.getElderName());
         vo.setElderlyId(a.getElderId());
         vo.setWarningType(a.getAlertType());
-        vo.setPriority(mapLevel(a.getLevel()));
+        vo.setPriority(AlertLevelEnum.getByCode(a.getLevel()).map(AlertLevelEnum::getCode).orElse("unknown"));
         vo.setDescription(a.getDescription());
         vo.setTime(a.getAlertTime());
         vo.setLocation(a.getLocation());
@@ -69,6 +62,13 @@ public class AlertController {
         vo.setContactPhone(a.getContactPhone());
         vo.setEmergencyContact(a.getEmergencyContact());
         vo.setSuggestedAction(a.getSuggestedAction());
+        vo.setDetectionTaskId(a.getDetectionTaskId());
+        vo.setEventId(a.getEventId());
+        vo.setConfidence(a.getConfidence());
+        vo.setModelVersion(a.getModelVersion());
+        vo.setVideoId(a.getVideoId());
+        vo.setStartFrame(a.getStartFrame());
+        vo.setEndFrame(a.getEndFrame());
         return vo;
     }
     @PutMapping("/process/{id}")

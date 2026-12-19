@@ -2,7 +2,17 @@ import request from '@/utils/request'
 import type { Result, PageVO } from '@/utils/request'
 
 // ===== 类型定义 =====
-export interface AlertVO {
+export interface DetectionLink {
+  detectionTaskId?: string
+  eventId?: number
+  confidence?: number
+  modelVersion?: string
+  videoId?: string
+  startFrame?: number
+  endFrame?: number
+}
+
+export interface AlertVO extends DetectionLink {
   /** 后端按字符串返回，兼容历史雪花 ID（19 位，超过 JS 安全整数） */
   id: string
   elderlyName: string
@@ -63,7 +73,7 @@ export function batchIgnoreAlerts(ids: Array<string | number>) {
 }
 
 // ===== 创建告警（供视频检测等能力写入） =====
-export interface AlertCreatePayload {
+export interface AlertCreatePayload extends DetectionLink {
   elderName: string
   elderId?: number
   /** 默认 FALL */
@@ -80,5 +90,5 @@ export interface AlertCreatePayload {
 }
 
 export function createAlert(data: AlertCreatePayload) {
-  return request.post<Result<number>>('/alert/create', data)
+  return request.post<Result<number | string>>('/alert/create', data)
 }

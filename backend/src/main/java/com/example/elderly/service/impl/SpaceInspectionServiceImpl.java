@@ -12,6 +12,10 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.elderly.common.InspectionResult;
+import com.example.elderly.common.exception.BusinessException;
+import com.example.elderly.service.InspectionFiles;
+import org.springframework.web.multipart.MultipartFile;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -21,42 +25,54 @@ import java.util.List;
 public class SpaceInspectionServiceImpl extends ServiceImpl<SpaceInspectionMapper, SpaceInspection> implements SpaceInspectionService {
 
     private final SpaceMapper spaceMapper;
+    private final InspectionFiles files;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void addInspection(SpaceInspectionSaveDTO dto) {
+    public Space addInspection(SpaceInspectionSaveDTO dto, List<MultipartFile> before, List<MultipartFile> after) {
+        Space space = spaceMapper.selectOne(Wrappers.lambdaQuery(Space.class).eq(Space::getId, dto.getSpaceId()).last("FOR UPDATE"));
+        files.access(dto.getSpaceId());
+        if (dto.getRequestId() != null) {
+            var old = getOne(Wrappers.lambdaQuery(SpaceInspection.class).eq(SpaceInspection::getSpaceId,dto.getSpaceId())
+                .eq(SpaceInspection::getRequestId,dto.getRequestId()));
+            if (old != null) {
+                if (!old.getResult().equals(InspectionResult.require(dto.getResult()))) throw new BusinessException(409,"检查已提交，请刷新");
+                files.add(old.getId(),"BEFORE",before);
+                files.add(old.getId(),"AFTER",after);
+                return space;
+            }
+        }
         LocalDate inspectDate = dto.getDate() != null ? dto.getDate() : LocalDate.now();
         SpaceInspection entity = new SpaceInspection();
         entity.setSpaceId(dto.getSpaceId());
         entity.setDate(inspectDate);
-        entity.setResult(dto.getResult());
+        entity.setRequestId(dto.getRequestId());
+        entity.setResult(InspectionResult.require(dto.getResult()));
         entity.setInspector(dto.getInspector());
         entity.setType(dto.getType());
         entity.setIssue(dto.getIssue());
         entity.setRepairStatus(dto.getRepairStatus());
         entity.setDeadline(dto.getDeadline());
         entity.setCreateTime(LocalDateTime.now());
-        save(entity);
-
-        // 回写空间的「最近检查/结果/下次检查」等字段，保证列表与巡检记录一致
-        Space space = spaceMapper.selectById(dto.getSpaceId());
-        if (space != null) {
-            space.setLastInspection(inspectDate.atStartOfDay());
-            space.setLastInspectionResult(dto.getResult());
-            space.setNextInspection(inspectDate.plusMonths(1).atStartOfDay());
-            if ("FAIL".equalsIgnoreCase(dto.getResult())) {
-                space.setSafetyRating("C");
-            } else if ("PASS".equalsIgnoreCase(dto.getResult()) && space.getSafetyRating() == null) {
-                space.setSafetyRating("A");
-            }
-            spaceMapper.updateById(space);
-        }
+        if (!save(entity)) throw new BusinessException(500,"保存检查失败");
+        files.add(entity.getId(),"BEFORE",before);
+        files.add(entity.getId(),"AFTER",after);
+        var latest = getOne(Wrappers.lambdaQuery(SpaceInspection.class).eq(SpaceInspection::getSpaceId, dto.getSpaceId())
+            .orderByDesc(SpaceInspection::getDate, SpaceInspection::getCreateTime, SpaceInspection::getId).last("LIMIT 1"));
+        space.setLastInspection(latest.getDate().atStartOfDay());
+        space.setLastInspectionResult(latest.getResult());
+        space.setNextInspection(latest.getDate().plusMonths(1).atStartOfDay());
+        space.setSafetyRating(InspectionResult.parse(latest.getResult()).rating);
+        if (spaceMapper.updateById(space) != 1) throw new BusinessException(409,"空间已发生变化");
+        return space;
     }
 
     @Override
     public List<SpaceInspection> listBySpaceId(Long spaceId) {
-        return list(Wrappers.lambdaQuery(SpaceInspection.class)
+        var entries = list(Wrappers.lambdaQuery(SpaceInspection.class)
                 .eq(SpaceInspection::getSpaceId, spaceId)
-                .orderByDesc(SpaceInspection::getDate));
+                .orderByDesc(SpaceInspection::getDate, SpaceInspection::getCreateTime, SpaceInspection::getId));
+        files.attach(spaceId, entries);
+        return entries;
     }
 }

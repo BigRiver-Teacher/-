@@ -20,7 +20,7 @@ public class AlertCreateDTO {
     @Schema(description = "告警类型，默认 FALL（跌倒）")
     private String alertType;
 
-    @Schema(description = "级别：urgent / important / normal，默认 urgent")
+    @Schema(description = "级别：high / medium / low，兼容旧编码，默认 high")
     private String level;
 
     @Schema(description = "告警描述")
@@ -40,4 +40,12 @@ public class AlertCreateDTO {
 
     @Schema(description = "建议措施")
     private String suggestedAction;
+
+    private String detectionTaskId;
+    private Long eventId;
+    private Double confidence;
+    private String modelVersion;
+    private String videoId;
+    private Integer startFrame;
+    private Integer endFrame;
 }

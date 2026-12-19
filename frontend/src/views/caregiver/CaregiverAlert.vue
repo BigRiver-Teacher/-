@@ -93,7 +93,7 @@ import { Refresh } from '@element-plus/icons-vue'
 import ListManagePage from '@/components/ListManagePage.vue'
 import { getAlertList, processAlert, ignoreAlert, type AlertVO } from '@/api/alert'
 import { getCaregiverMe } from '@/api/caregiverPortal'
-import { statusText as dictText } from '@/utils/statusText'
+import { statusText as dictText, statusTagType } from '@/utils/statusText'
 
 const list = ref<AlertVO[]>([])
 const loading = ref(false)
@@ -105,8 +105,8 @@ const currentAlert = ref<AlertVO | null>(null)
 const myName = ref('')
 
 const typeText = (t: string) => dictText(t, 'alertType')
-const priorityText = (p: string) => dictText(p, 'priority')
-const priorityType = (p: string) => ({ URGENT: 'danger', HIGH: 'warning', IMPORTANT: 'warning', MEDIUM: 'primary', NORMAL: 'info', LOW: 'info' }[(p || '').toUpperCase()] as any || 'info')
+const priorityText = (p: string) => dictText(p, 'alertLevel')
+const priorityType = (p: string) => statusTagType(p, 'alertLevel') as any
 const statusText = (s: string) => dictText(s, 'alertStatus')
 const statusType = (s: string) => ({ PENDING: 'warning', PROCESSING: 'primary', RESOLVED: 'success', IGNORED: 'info' }[(s || '').toUpperCase()] as any || 'info')
 const fmt = (t?: string) => (t ? String(t).replace('T', ' ').slice(0, 16) : '-')

@@ -136,9 +136,10 @@ const DICT: Record<StatusKind, Record<string, string>> = {
     ['紧急求助', ['EMERGENCY', 'emergency']],
   ]),
   alertLevel: makeDict([
-    ['紧急', ['URGENT', 'urgent']],
-    ['重要', ['IMPORTANT', 'important']],
-    ['普通', ['NORMAL', 'normal']],
+    ['紧急', ['URGENT', 'CRITICAL', 'HIGH']],
+    ['重要', ['IMPORTANT', 'MEDIUM']],
+    ['普通', ['NORMAL', 'LOW']],
+    ['等级未知', ['UNKNOWN']],
   ]),
 
   interventionStatus: makeDict([
@@ -401,7 +402,7 @@ export function statusTagType(code?: string | null, kind: StatusKind = 'taskStat
       RESOLVED: 'success',
       IGNORED: 'info',
     },
-    alertLevel: { URGENT: 'danger', IMPORTANT: 'warning', NORMAL: 'info' },
+    alertLevel: { URGENT: 'danger', HIGH: 'danger', CRITICAL: 'danger', MEDIUM: 'warning', IMPORTANT: 'warning', NORMAL: 'info', LOW: 'info' },
     interventionStatus: {
       ONGOING: 'primary',
       PENDING: 'warning',

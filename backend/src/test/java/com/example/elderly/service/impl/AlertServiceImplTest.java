@@ -104,7 +104,7 @@ class AlertServiceImplTest {
         verify(alertMapper).insert(captor.capture());
         Alert saved = captor.getValue();
         assertThat(saved.getAlertType()).isEqualTo("FALL");
-        assertThat(saved.getLevel()).isEqualTo("urgent");
+        assertThat(saved.getLevel()).isEqualTo("high");
         assertThat(saved.getStatus()).isEqualTo("pending");
         assertThat(saved.getRead()).isZero();
         assertThat(saved.getAlertTime()).isNotNull();

@@ -96,6 +96,9 @@
               <el-tag :type="resultType(row.result)" size="small">{{ resultText(row.result) }}</el-tag>
             </template>
           </el-table-column>
+          <el-table-column label="检查附件" min-width="230">
+            <template #default="{ row }"><InspectionFiles :record="row" @refresh="loadHistory(row.spaceId)" /></template>
+          </el-table-column>
           <el-table-column prop="issue" label="问题描述" min-width="200" show-overflow-tooltip />
           <el-table-column label="整改状态" width="100">
             <template #default="{ row }">{{ repairText(row.repairStatus) }}</template>
@@ -117,6 +120,7 @@ import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import ListManagePage from '@/components/ListManagePage.vue'
+import InspectionFiles from '@/components/InspectionFiles.vue'
 import { getSpaceList, getSpaceById, addInspection, type SpaceVO, type InspectionRecordVO } from '@/api/space'
 import { getCaregiverMe } from '@/api/caregiverPortal'
 import { statusText as dictText } from '@/utils/statusText'

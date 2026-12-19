@@ -349,7 +349,7 @@ def get_live_service() -> LiveDetectionService:
                     inference_lock=service._inference_lock,
                     idle_ttl_seconds=settings.stream_idle_ttl_seconds,
                     closed_handle_ttl_seconds=settings.stream_closed_handle_ttl_seconds,
-                    max_queue_age_ms=_env_float("DEMO_MAX_QUEUE_AGE_MS", 6000.0),
+                    max_queue_age_ms=settings.live_max_queue_age_ms,
                 )
                 service._legacy_camera_active = lambda: (
                     _live_service._active is not None or _live_service._creating)

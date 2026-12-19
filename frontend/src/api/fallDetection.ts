@@ -76,6 +76,7 @@ export function getModelStatus() {
 }
 
 export interface DetectOptions {
+  signal?: AbortSignal
   /** 跌倒置信度阈值，0~1，留空用服务默认 */
   confidence?: number
   /** 是否返回标注视频 */
@@ -113,7 +114,7 @@ export function resolveOutputUrl(url?: string) {
 export interface DetectTaskStatus {
   id: string
   /** pending 排队 / running 推理中 / done 完成 / failed 失败 */
-  status: 'pending' | 'running' | 'done' | 'failed'
+  status: 'pending' | 'running' | 'done' | 'failed' | 'timed_out'
   created_at?: string
   finished_at?: string | null
   result?: FallDetectResult | null
@@ -137,6 +138,7 @@ export function detectVideoAsync(file: File, options: DetectOptions = {}) {
   form.append('with_output', String(withOutput))
 
   return detectApi.post<Result<string | { task_id: string }>>('/detect/async', form, {
+    signal: options.signal,
     onUploadProgress: (e) => {
       if (onProgress && e.total) {
         onProgress(Math.round((e.loaded / e.total) * 100))
@@ -146,6 +148,6 @@ export function detectVideoAsync(file: File, options: DetectOptions = {}) {
 }
 
 /** 查询异步任务状态 */
-export function getDetectTask(taskId: string) {
-  return detectApi.get<Result<DetectTaskStatus>>(`/detect/task/${taskId}`, { timeout: 15000 })
+export function getDetectTask(taskId: string, signal?: AbortSignal) {
+  return detectApi.get<Result<DetectTaskStatus>>(`/detect/task/${taskId}`, { signal, timeout: 15000 })
 }

@@ -33,6 +33,7 @@ public class Space {
     @Schema(description = "入住老人姓名")
     private String elderName;
     @Schema(description = "入住老人ID")
+    @TableField(updateStrategy=com.baomidou.mybatisplus.annotation.FieldStrategy.ALWAYS)
     private Long elderId;
     @Schema(description = "入住时间")
     private LocalDateTime moveInDate;

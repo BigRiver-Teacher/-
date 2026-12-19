@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { onBeforeUnmount, computed, ref, watch } from 'vue'
+import { alertPayload, pollDetection } from './detectionTask'
+import type { FallEvent } from '@/api/fallDetection'
+import { ElMessageBox, ElMessage } from 'element-plus'
 import { UploadFilled, QuestionFilled } from '@element-plus/icons-vue'
 import type { UploadFile, UploadInstance } from 'element-plus'
 import {
@@ -42,9 +44,23 @@ const videoError = ref(false)
 /** 老人列表：检测到跌倒时把结果挂到具体老人名下 */
 const elders = ref<ElderVO[]>([])
 const selectedElderId = ref<number | undefined>(undefined)
-/** 本次检测写入告警的条数 */
-const alertsWritten = ref(0)
-const writingAlerts = ref(false)
+const taskId = ref('')
+const failure = ref('')
+const written = ref<number[]>([])
+const submitting = ref<number>()
+let active: AbortController | undefined
+function stop() {
+  active?.abort()
+  active = undefined
+  detecting.value = false
+  result.value = null
+  taskId.value = ''
+  failure.value = ''
+  elapsedTip.value = ''
+  written.value = []
+  submitting.value = undefined
+}
+onBeforeUnmount(stop)
 
 /** 模型是否可用：必须 loaded=true */
 const modelReady = computed(() => status.value?.loaded === true)
@@ -80,12 +96,14 @@ async function checkStatus() {
 }
 
 function handleChange(file: UploadFile) {
+  stop()
   selectedFile.value = (file.raw as File) ?? null
   result.value = null
   uploadPercent.value = 0
 }
 
 function handleRemove() {
+  stop()
   selectedFile.value = null
   result.value = null
   uploadPercent.value = 0
@@ -98,70 +116,27 @@ function resetAll() {
   uploadPercent.value = 0
   elapsedTip.value = ''
   videoError.value = false
-  alertsWritten.value = 0
   uploadRef.value?.clearFiles()
 }
 
-/** 轮询异步任务直到结束，返回检测结果 */
-async function waitForTask(taskId: string, startedAt: number): Promise<FallDetectResult> {
-  const POLL_INTERVAL = 2000
-  const MAX_WAIT = 20 * 60 * 1000
-  for (;;) {
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL))
-    const res = await getDetectTask(taskId)
-    const task = res.data?.data
-    if (!task) throw new Error('检测任务不存在或已失效')
-    if (task.status === 'done') {
-      if (!task.result) throw new Error('检测已完成但没有返回结果')
-      // 异步接口把标注视频地址放在任务顶层，同步接口放在 result 里，这里统一
-      const merged: FallDetectResult = { ...task.result }
-      if (!merged.output_url && task.output_url) {
-        merged.output_url = task.output_url
-        merged.output_file = task.output_url.split('/').pop()
-      }
-      return merged
-    }
-    if (task.status === 'failed') throw new Error(task.error || '检测任务执行失败')
-    const seconds = Math.round((Date.now() - startedAt) / 1000)
-    elapsedTip.value =
-      task.status === 'pending'
-        ? `任务排队中…已等待 ${seconds}s`
-        : `模型推理中…已用时 ${seconds}s（视频越长越久，可保持窗口打开）`
-    if (Date.now() - startedAt > MAX_WAIT) throw new Error('检测超时（超过 20 分钟）')
-  }
-}
-
-/** 把检测事件写成业务告警，失败不影响结果展示 */
-async function writeAlertsToBackend(data: FallDetectResult) {
-  const events = data.events ?? []
-  if (!events.length) return
-  writingAlerts.value = true
-  const elder = elders.value.find((e) => e.id === selectedElderId.value)
-  let created = 0
+async function submitEvent(event: FallEvent) {
+  const elder = elders.value.find(e => e.id === selectedElderId.value)
+  const id = taskId.value
+  if (!elder || !id || !result.value) return ElMessage.warning('请先选择关联老人')
+  if (written.value.includes(event.event_id) || submitting.value != null) return
+  submitting.value = event.event_id
+  const payload = alertPayload(id, result.value, event, elder)
   try {
-    for (const event of events) {
-      await createAlert({
-        elderName: elder?.name || '未关联老人',
-        elderId: elder?.id,
-        alertType: 'FALL',
-        level: 'urgent',
-        description: `AI 视频检测：${event.timestamp_start} - ${event.timestamp_end} 检测到跌倒，置信度 ${(event.confidence * 100).toFixed(0)}%${
-          data.output_url ? `，标注视频：${data.output_url}` : ''
-        }`,
-        alertTime: new Date().toISOString().slice(0, 19),
-        location: `视频检测 · 跟踪ID ${event.track_id}`,
-        contactPhone: elder?.phone,
-        suggestedAction: '立即核实老人状态，必要时联系家属或拨打 120',
-      })
-      created += 1
-    }
-    alertsWritten.value = created
-    ElMessage.success(`已写入 ${created} 条告警到「实时告警列表」`)
-  } catch (err: any) {
-    const detail = err?.response?.data?.message || err?.message || '写入告警失败'
-    ElMessage.warning(`检测成功，但写入告警失败：${detail}`)
+    await ElMessageBox.confirm(`确认将 ${elder.name} 在 ${event.timestamp_start} 的疑似跌倒（置信度 ${(event.confidence * 100).toFixed(1)}%）转为紧急告警？`, '核对检测事件')
+    if (taskId.value !== id) return
+    await createAlert(payload)
+    if (taskId.value !== id) return
+    written.value.push(event.event_id)
+    ElMessage.success('已写入实时告警列表')
+  } catch (e) {
+    if (taskId.value === id && e !== 'cancel' && e !== 'close') ElMessage.warning('写入失败，可对同一事件重试')
   } finally {
-    writingAlerts.value = false
+    if (taskId.value === id) submitting.value = undefined
   }
 }
 
@@ -179,31 +154,35 @@ async function startDetect() {
     ElMessage.warning('请先选择视频文件')
     return
   }
+  if (detecting.value || submitting.value != null) return
+  stop()
+  active = new AbortController()
+  const { signal } = active
   detecting.value = true
   result.value = null
   uploadPercent.value = 0
   videoError.value = false
-  alertsWritten.value = 0
   elapsedTip.value = '正在上传…'
   const started = Date.now()
   try {
     // 异步提交：长视频不会把请求挂死，前端轮询任务状态
     const submit = await detectVideoAsync(selectedFile.value, {
       confidence: confidence.value,
-      withOutput: true,
+      withOutput: true, signal,
       onProgress: (p) => {
+        if (signal.aborted) return
         uploadPercent.value = p
         if (p >= 100) elapsedTip.value = '上传完成，等待模型排队…'
       },
     })
     const payload = submit.data?.data
-    const taskId =
-      typeof payload === 'string' ? payload : (payload as { task_id?: string })?.task_id
-    if (!taskId) {
-      ElMessage.error(submit.data?.message || '提交任务失败')
-      return
-    }
-    const data = await waitForTask(taskId, started)
+    if (signal.aborted) return
+    const id = typeof payload === 'string' ? payload : payload?.task_id
+    if (!id) throw new Error('提交任务失败')
+    taskId.value = id
+    const data = await pollDetection(id, signal, async () => (await getDetectTask(id, signal)).data.data,
+      tip => { elapsedTip.value = tip })
+    if (signal.aborted) return
     result.value = data
     const seconds = ((Date.now() - started) / 1000).toFixed(1)
     ElMessage.success(
@@ -211,23 +190,23 @@ async function startDetect() {
         ? `检测到 ${data.summary.total_falls} 次跌倒（耗时 ${seconds}s）`
         : `未检测到跌倒（耗时 ${seconds}s）`,
     )
-    if (data.summary?.total_falls > 0) {
-      await writeAlertsToBackend(data)
-    }
   } catch (err: any) {
+    if (signal.aborted) return
     const detail =
       err?.response?.data?.message ||
       err?.response?.data?.detail ||
       err?.message ||
       '检测失败'
-    ElMessage.error(String(detail))
+    failure.value = String(detail)
   } finally {
+    if (signal.aborted) return
     detecting.value = false
     elapsedTip.value = ''
   }
 }
 
 function onOpen() {
+  selectedElderId.value = undefined
   resetAll()
   checkStatus()
   loadElders()
@@ -235,7 +214,8 @@ function onOpen() {
 
 watch(visible, (v) => {
   if (v) onOpen()
-})
+  else stop()
+}, { immediate: true })
 
 function close() {
   visible.value = false
@@ -303,7 +283,7 @@ function close() {
       <span class="param-label">关联老人</span>
       <el-select
         v-model="selectedElderId"
-        placeholder="可选：不选则记为「未关联老人」"
+        placeholder="转为业务告警时必选"
         clearable
         filterable
         :disabled="detecting"
@@ -339,7 +319,7 @@ function close() {
       <div class="progress-tip">{{ elapsedTip }}</div>
     </div>
 
-    <!-- ===== 结果 ===== -->
+    <el-alert v-if="failure" :title="failure" type="error" :closable="false" />
     <div v-if="result" class="result-box">
       <div class="summary-row">
         <div class="summary-card" :class="{ danger: result.summary.total_falls > 0 }">
@@ -376,24 +356,19 @@ function close() {
           <template #default="{ row }">{{ (row.confidence * 100).toFixed(0) }}%</template>
         </el-table-column>
         <el-table-column prop="type" label="类型" />
+        <el-table-column label="操作" width="150">
+          <template #default="{ row }">
+            <el-button link type="danger" :disabled="written.includes(row.event_id) || submitting != null"
+              :loading="submitting === row.event_id" @click="submitEvent(row)">
+              {{ written.includes(row.event_id) ? '已写入告警' : '转为业务告警' }}
+            </el-button>
+          </template>
+        </el-table-column>
       </el-table>
 
       <div v-else class="empty-result">该视频未检测到跌倒事件</div>
 
-      <el-alert
-        v-if="result.summary.total_falls > 0"
-        type="success"
-        :closable="false"
-        show-icon
-        class="alert-written"
-        :title="
-          alertsWritten > 0
-            ? `已写入 ${alertsWritten} 条告警，可在「实时告警列表」中处置`
-            : writingAlerts
-              ? '正在写入告警…'
-              : '检测到跌倒，但未能写入告警表'
-        "
-      />
+      <p v-if="events.length">检测仅供查看。选择老人后，可按事件确认告警。已写入 {{ written.length }} 条。</p>
 
       <div v-if="outputUrl" class="video-box">
         <div class="video-title">
@@ -424,7 +399,7 @@ function close() {
       <el-button @click="close">关闭</el-button>
       <el-button :loading="checking" @click="checkStatus">重新检测服务</el-button>
       <el-button type="primary" :disabled="!canDetect" :loading="detecting" @click="startDetect">
-        {{ detecting ? '检测中…' : '开始检测' }}
+        {{ detecting ? '检测中…' : failure ? '重新检测' : '开始检测' }}
       </el-button>
     </template>
   </el-dialog>
