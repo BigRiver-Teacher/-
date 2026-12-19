@@ -553,22 +553,22 @@ onUnmounted(() => {
                 查看
               </el-button>
               <el-button
-                v-if="row.status !== 'resolved'"
+                v-if="row.workflowNode || row.status === 'pending'"
                 size="small"
                 type="success"
                 link
                 @click="handleProcess(row)"
               >
                 <el-icon><Edit /></el-icon>
-                处理
+                {{ row.workflowNode ? '处置流程' : '处理' }}
               </el-button>
               <el-button size="small" type="info" link @click="handleExport(row)">
                 <el-icon><Document /></el-icon>
                 导出
               </el-button>
-              <el-button size="small" type="danger" link @click="handleDelete(row)">
+              <el-button v-if="!row.workflowNode && row.status === 'pending'" size="small" type="danger" link @click="handleDelete(row)">
                 <el-icon><Delete /></el-icon>
-                删除
+                忽略
               </el-button>
             </div>
           </template>
@@ -716,11 +716,11 @@ onUnmounted(() => {
       <template #footer>
         <el-button @click="detailVisible = false">关闭</el-button>
         <el-button
-          v-if="detailData?.status !== 'resolved'"
+          v-if="detailData?.workflowNode || detailData?.status === 'pending'"
           type="primary"
           @click="handleProcessAndClose(detailData)"
         >
-          处理预警
+          {{ detailData?.workflowNode ? '处置流程' : '处理预警' }}
         </el-button>
       </template>
     </el-dialog>

@@ -86,10 +86,7 @@ function choose(key: string) {
         >
           {{ label }}<b>{{ data.counts[k] || 0 }}</b>
         </button>
-        <button
-          class="care-panel kpi"
-          @click="showReviews"
-        >
+        <button class="care-panel kpi" @click="showReviews">
           待复核<b>{{ data.reviews }}</b>
         </button>
         <div class="care-panel kpi">

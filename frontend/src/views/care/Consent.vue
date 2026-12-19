@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import type { ConsentChange } from './requests'
+import { ref, computed, watch, onActivated } from 'vue'
 import { get, post, residents, type Resident, stamp } from './api'
 import { items } from './visit'
 import { ElMessage } from 'element-plus'
@@ -35,6 +36,9 @@ async function load() {
     history.value = data.history
   }
 }
+onActivated(() => {
+  if (elderId.value) void load()
+})
 watch(elderId, () => {
   history.value = []
   families.value = []
@@ -56,7 +60,7 @@ async function change() {
       item: item.value,
       granted: !grant.value,
       evidence: note.value,
-    })
+    } satisfies ConsentChange)
     note.value = ''
     await load()
     ElMessage.success('已更新授权记录')

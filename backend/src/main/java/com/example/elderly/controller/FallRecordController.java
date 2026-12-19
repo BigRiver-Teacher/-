@@ -26,6 +26,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/fall")
 public class FallRecordController {
     private final IFallRecordService iFallRecordService;
+    @jakarta.annotation.Resource private com.example.elderly.util.DataScopeUtil scope;
     @GetMapping("/list")
     public Result<PageResult<FallVO>> list(@Validated FallRecordQueryDTO dto){
         IPage<FallRecord> page = iFallRecordService.pageList(dto);
@@ -44,6 +45,7 @@ public class FallRecordController {
         if(record == null){
             throw new BusinessException(404, "跌倒记录不存在");
         }
+        scope.assertElderAccessible(record.getElderId());
         return Result.success(toVO(record));
     }
 

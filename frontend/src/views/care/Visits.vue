@@ -26,13 +26,14 @@ const people = ref<Resident[]>([]),
   seconds = ref(0),
   total = ref(0),
   page = ref(1),
-  mode = ref(family ? 'today' : 'list'),
+  mode = ref(family || role() === 'caregiver' ? 'today' : 'list'),
   failed = ref(false),
   show = ref(false)
 const selected = computed(() => String(route.query.id || '')),
   alertId = computed(() => String(route.query.alertId || ''))
 const calendar = ref(new Date())
-let generation = 0
+let generation = 0,
+  initialization = 0
 async function load() {
   if (route.path !== '/care/visits' || selected.value || (family && !elder.value)) return
   const n = ++generation
@@ -61,24 +62,30 @@ async function load() {
     }
   }
 }
-function open(id: number) {
+function open(id: number, elderId: number) {
   show.value = false
-  router.push({ path: '/care/visits', query: { id, elderId: elder.value } })
+  router.push({ path: '/care/visits', query: { id, elderId } })
 }
 async function init() {
+  const current = ++initialization
+  generation++
   if (route.path !== '/care/visits') return
-  people.value = await residents()
-  if (route.query.elderId) elder.value = Number(route.query.elderId)
-  else if (family && !elder.value)
-    elder.value =
-      people.value.find((p) => p.id === familySelection.value)?.id || people.value[0]?.id
-  show.value = manager() && !!alertId.value
+  const list = await residents()
+  if (current !== initialization) return
+  people.value = list
+  const requested = Number(route.query.elderId) || (family ? familySelection.value : elder.value)
+  elder.value = list.find((p) => p.id === requested)?.id ?? (family ? list[0]?.id : undefined)
+  if (family && !elder.value) {
+    rows.value = []
+    total.value = seconds.value = 0
+  }
+  show.value = manager() && !!alertId.value && !!elder.value
   await load()
 }
 onActivated(init)
 watch(() => route.fullPath, init)
 watch(elder, (id) => {
-  if (family && id) familySelection.value = id
+  if (family) familySelection.value = id
 })
 watch([elder, status, date, mode], () => {
   generation++
@@ -90,7 +97,11 @@ watch([elder, status, date, mode], () => {
 })
 watch(page, load)
 watch(calendar, (d) => {
-  date.value = day(d.getTime())
+  date.value = [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, '0'),
+    String(d.getDate()).padStart(2, '0'),
+  ].join('-')
 })
 watch(mode, (m) => {
   date.value = m === 'calendar' ? day(calendar.value.getTime()) : ''
@@ -160,7 +171,7 @@ watch(mode, (m) => {
         </div>
         <el-tag v-if="v.pending" type="warning">{{ v.pending }} 项待复核</el-tag
         ><strong>{{ states[v.status] }}</strong
-        ><el-button type="primary" @click="open(v.id)">{{
+        ><el-button type="primary" @click="open(v.id, v.elder_id)">{{
           family ? '照护小结' : '服务详情'
         }}</el-button>
       </article>

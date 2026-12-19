@@ -19,7 +19,8 @@ public class RiskController implements WorkItem.Source {
     private final JdbcTemplate db;
     private final RiskRules rules;
     private Actor staff(){var a=access.actor();allow(a.manager()||a.worker()||a.expert());return a;}
-    private List<Map<String,Object>> rows(Set<Long> ids){
+    private List<Map<String,Object>> rows(Actor actor){
+        var args=new ArrayList<Object>();
         var rows=db.queryForList("""
             SELECT e.id,e.name,p.name AS primaryName,p.caregiver_id AS caregiverId,r.id AS assessmentId,
                    COALESCE(r.grade,'PENDING') AS grade,r.score,r.create_time AS assessed,r.basis,
@@ -29,9 +30,7 @@ public class RiskController implements WorkItem.Source {
             FROM care_resident e LEFT JOIN care_primary p ON e.id=p.elder_id
             LEFT JOIN risk_assessment r ON r.id=(SELECT MAX(rr.id) FROM risk_assessment rr WHERE rr.elder_id=e.id AND rr.is_deleted=0)
             LEFT JOIN risk_review x ON x.open_elder=e.id
-            ORDER BY r.score DESC,e.id
-            """);
-        rows.removeIf(r->!ids.contains(number(r,"id")));
+            """+" WHERE e.id IN ("+access.residentSql(actor,args)+") ORDER BY r.score DESC,e.id",args.toArray());
         for(var r:rows){
             long d=number(r,"delta");
             r.put("trend",r.get("delta")==null?"NEW":d>0?"UP":d<0?"DOWN":"FLAT");
@@ -43,7 +42,7 @@ public class RiskController implements WorkItem.Source {
         @RequestParam(defaultValue="") String trend,@RequestParam(defaultValue="") String caregiver,
         @RequestParam(defaultValue="false") boolean pendingReview,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="20") int size){
         var a=staff();check(page>0 && size>0 && size<=200,"分页无效");
-        var ids=new HashSet<>(access.ids(a));var all=rows(ids);
+        var ids=new HashSet<>(access.ids(a));var all=rows(a);
         var counts=all.stream().collect(Collectors.groupingBy(r->str(r,"grade"),Collectors.counting()));
         var since=now().minusDays(30);
         long rising=all.stream().filter(r->number(r,"delta")>0 && !time(r,"assessed").isBefore(since)).count();
@@ -85,7 +84,7 @@ public class RiskController implements WorkItem.Source {
     }
     @Override public void collect(Actor a,Set<Long> ids,List<WorkItem> items){
         if(a.family())return;
-        for(var r:rows(ids)){
+        for(var r:rows(a)){
             boolean pending="PENDING".equals(r.get("grade")), review=r.get("reviewId")!=null;
             boolean high=RiskRules.rank(str(r,"grade"))>=3;
             long elder=number(r,"id");

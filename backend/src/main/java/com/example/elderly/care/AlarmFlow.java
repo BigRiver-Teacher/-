@@ -139,8 +139,8 @@ public class AlarmFlow implements WorkItem.Source {
                     }
                     if(next.equals("FOLLOW")){
                         db.update("""
-                            INSERT INTO schedule_task(task_code,task_type,elder_id,elder_name,priority,task_status,trigger_reson,relate_alert_code,handler_id,task_date,business_type,business_id,initiator_id)
-                            SELECT CONCAT('FOLLOW-',id),'FOLLOW',elder_id,elder_name,'important','pending','事件回访',CAST(id AS CHAR),owner_user_id,follow_due,'FOLLOW',id,? FROM alert WHERE id=?
+                            INSERT INTO schedule_task(task_code,task_type,elder_id,elder_name,priority,task_status,trigger_reson,relate_alert_code,handler_id,assigned_user_id,task_date,business_type,business_id,initiator_id)
+                            SELECT CONCAT('FOLLOW-',id),'FOLLOW',elder_id,elder_name,'important','pending','事件回访',CAST(id AS CHAR),owner_user_id,owner_user_id,follow_due,'FOLLOW',id,? FROM alert WHERE id=?
                             """,a.id(),id);
                         if(owner==0 || owner!=number(access.primary(elder),"user_id"))notices.managers(elder,"follow:"+id,"无有效主责，请安排回访",link(id),true);
                         else notices.send(owner,"follow:"+id,"请按时回访",link(id));
@@ -180,17 +180,25 @@ public class AlarmFlow implements WorkItem.Source {
         row.put("id",String.valueOf(id));row.put("label",LABEL.get(node));
         row.put("canReview",a.manager()&&number(row,"resolved_by")!=a.id());
         row.put("canAct",a.manager()||a.id()==number(access.primary(elder),"user_id"));
+        if(Boolean.TRUE.equals(row.get("canAct")) && !node.equals("CLOSED")){
+            row.put("contacts",db.queryForList("""
+                SELECT DISTINCT family_name AS name,relationship,phone FROM elder_family
+                WHERE elder_id=? AND is_deleted=0 AND is_emergency=1 AND TRIM(phone)<>''
+                """,elder));
+        }
         row.put("timeline",db.queryForList("SELECT actor_name,action,node,note,create_time FROM alert_action_log WHERE alert_id=? ORDER BY id",id));
         return row;
     }
 
     @Override public void collect(Actor a,Set<Long> ids,List<WorkItem> items){
         if(a.expert())return;
+        var args=new ArrayList<Object>();args.add(a.id());
         var rows=db.queryForList("""
-            SELECT a.*,p.user_id AS primary_user,
+            SELECT a.id,a.elder_id,a.owner_user_id,a.elder_name,a.workflow_node,a.escalated_at,a.resolved_by,a.handler_id,
+                   a.follow_alerted,a.follow_due,a.response_due,a.resolved_at,a.create_time,a.initiator_id,p.user_id AS primary_user,
             EXISTS(SELECT 1 FROM alert_action_log l WHERE l.alert_id=a.id AND l.actor_id=? AND l.action<>'CREATE') AS acted
             FROM alert a LEFT JOIN care_primary p ON p.elder_id=a.elder_id WHERE a.workflow_node IS NOT NULL AND a.is_deleted=0
-            """,a.id());
+            """+" AND a.elder_id IN ("+access.residentSql(a,args)+")",args.toArray());
         for(var row:rows){
             long elder=number(row,"elder_id"),owner=number(row,"owner_user_id");if(!ids.contains(elder))continue;
             if(a.worker()&&owner!=a.id())continue;

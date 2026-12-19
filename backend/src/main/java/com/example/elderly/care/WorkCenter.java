@@ -24,13 +24,14 @@ public class WorkCenter {
             for(var row:access.db.queryForList("SELECT * FROM schedule_task WHERE is_deleted=0 AND business_type IS NULL")){
                 Long elder=(Long)row.get("elder_id");
                 boolean mine=number(row,"initiator_id")==a.id(), assigned=number(row,"handler_id")==a.id();
-                if(!a.admin() && (elder!=null?!ids.contains(elder):!mine&&!assigned)) continue;
-                if(a.worker() && row.get("handler_id")!=null && !assigned && !mine) continue;
+                boolean original=number(row,"assigned_user_id")==a.id();
+                if(!a.admin() && (elder!=null?!ids.contains(elder):!mine&&!assigned&&!original)) continue;
+                if(a.worker() && row.get("handler_id")!=null && !assigned && !mine && !original) continue;
                 String status=str(row,"task_status").toLowerCase(Locale.ROOT);
                 boolean closed=Set.of("completed","cancelled").contains(status);
                 boolean can=assigned || a.manager() || (row.get("handler_id")==null && (a.worker() || mine));
                 items.add(of("TASK",row.get("id"),elder,str(row,"elder_name"),status,closed?"日程已结束":"处理日程",
-                    time(row,"create_time"),closed?null:time(row,"task_date"),false,str(row,"trigger_reson"),can&&!closed,mine,assigned,closed&&assigned));
+                    time(row,"create_time"),closed?null:time(row,"task_date"),false,str(row,"trigger_reson"),can&&!closed,mine,assigned||original,closed&&assigned));
             }
         }
         if(a.manager()){
@@ -44,7 +45,7 @@ public class WorkCenter {
         if(a.expert() || a.family()){
             for(var row:access.db.queryForList("""
                 SELECT c.*, (SELECT sender_id FROM message WHERE conversation_id=c.id ORDER BY id DESC LIMIT 1) sender
-                FROM conversation c WHERE c.type='CONSULT' AND c.is_deleted=0 AND (c.family_user_id=? OR c.service_user_id=?)
+                FROM conversation c WHERE c.type='CONSULT' AND c.is_deleted=0 AND EXISTS(SELECT 1 FROM elder_family f WHERE f.elder_id=c.elder_id AND f.family_user_id=c.family_user_id AND f.is_deleted=0) AND (c.family_user_id=? OR c.service_user_id=?)
                 """,a.id(),a.id())){
                 long elder=number(row,"elder_id");
                 if(a.family() && (!ids.contains(elder) || number(row,"family_user_id")!=a.id()))continue;
@@ -53,6 +54,10 @@ public class WorkCenter {
                 items.add(of("CONSULT",row.get("id"),elder,str(row,"elder_name"),reply?"REPLY":"CHAT",reply?"咨询待回复":"咨询进度",
                     time(row,"last_message_time"),null,false,str(row,"last_message"),a.expert()&&reply,a.family(),true,a.expert()&&!reply));
             }
+        }
+        // 照护通知已对应上方业务事项，避免重复展示同一进度。
+        for(var r:access.db.queryForList("SELECT id,title,content,create_time FROM notification WHERE user_id=? AND event_key IS NULL ORDER BY id DESC",a.id())){
+            items.add(of("NOTICE",r.get("id"),null,"站内消息","INFO",str(r,"title"),time(r,"create_time"),null,false,str(r,"content"),false,false,true,false));
         }
         for(var source:sources) source.collect(a,ids,items);
         return items;

@@ -209,7 +209,7 @@
       <!-- 内容区域 -->
       <section class="content">
         <nav class="care-mobile"><button v-for="item in careMenu" :key="item.path" @click="router.push(item.path)">{{item.name}}</button><button v-if="isElder" class="sos" @click="handleSos">紧急呼叫</button></nav>
-        <WorkSummary v-if="['/home/management','/expert/workbench','/caregiver/workbench','/elder/home'].includes(route.path)"/>
+        <WorkSummary v-if="careEnabled && ['/home/management','/expert/workbench','/caregiver/workbench','/elder/home'].includes(route.path)"/>
         <RouterView v-slot="{ Component }">
           <keep-alive :max="10">
             <component :is="Component" />
@@ -277,7 +277,7 @@ import {
   ArrowDown,
   RefreshLeft,
 } from '@element-plus/icons-vue'
-import {familySelection,residents,type Resident} from './care/api'
+import {familySelection,residents,get,type Resident} from './care/api'
 import WorkSummary from './care/WorkSummary.vue'
 import './care/care.css'
 import { RouterView, useRouter, useRoute } from 'vue-router'
@@ -379,7 +379,9 @@ async function confirmSos(){
 }
 
 // ===== 侧边栏菜单（优先后端动态菜单，兜底本地配置） =====
+const careEnabled=ref(false)
 const careMenu = computed(()=>{
+  if(!careEnabled.value)return []
   const role=currentRole()
   const items=[{path:'/care/work',icon:'List',name:'工作中心'}]
   if(['admin','staff','supervisor'].includes(role)) items.push({path:'/care/primary',icon:'User',name:'主责护工'})
@@ -694,7 +696,11 @@ const mailWrapperRef = ref(null)
 const mailCount = computed(() => notificationStore.unreadCount)
 const mailList = computed(() => notificationStore.notifications.slice(0, 10))
 
+let mailTimer:ReturnType<typeof setInterval>
+function updateCount(){void notificationStore.fetchUnreadCount()}
+function refreshMail(){updateCount();void notificationStore.fetchNotifications({pageNum:1,pageSize:10})}
 function toggleMail() {
+  if(!mailVisible.value)refreshMail()
   mailVisible.value = !mailVisible.value
 }
 
@@ -703,7 +709,7 @@ function markMailRead(id: number) {
 }
 
 function handleMailClick(mail: any) {
-  notificationStore.markRead(mail.id)
+  if(!mail.read)notificationStore.markRead(mail.id)
   mailVisible.value = false
 
   const link = typeof mail.link === 'string' ? mail.link.trim() : ''
@@ -777,8 +783,14 @@ onMounted(() => {
   // 加载后端动态菜单（按角色）；本地配置仅作兜底
   menuStore.fetchDynamicMenus()
   menuStore.loadConfig()
-  notificationStore.fetchNotifications({ pageNum: 1, pageSize: 10 })
-  notificationStore.fetchUnreadCount()
+  void get<{enabled:boolean}>('/care/config').then(config=>{
+    careEnabled.value=config.enabled
+    if(!config.enabled&&route.path.startsWith('/care/'))router.replace(getProfilePath())
+  }).catch(()=>{careEnabled.value=false})
+  refreshMail()
+  window.addEventListener('care-changed',refreshMail)
+  window.addEventListener('focus',updateCount)
+  mailTimer=setInterval(updateCount,15000)
   // 刷新后 userInfo 丢失时，拉取当前用户信息（顶栏用户名）
   if (!userStore.userInfo) {
     userStore.fetchUserInfo()
@@ -819,6 +831,9 @@ onMounted(() => {
 
 // ===== 组件卸载 =====
 onUnmounted(() => {
+  clearInterval(mailTimer)
+  window.removeEventListener('focus',updateCount)
+  window.removeEventListener('care-changed',refreshMail)
   document.removeEventListener('click', handleClickOutside)
 })
 </script>

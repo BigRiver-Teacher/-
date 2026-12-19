@@ -52,20 +52,25 @@ public class VisitController {
         var a=access.actor();allow(!a.expert());
         if(elderId!=null)access.require(a,elderId);
         if(a.family())check(elderId!=null,"请选择老人");
-        Set<Long> ids=new HashSet<>(access.ids(a));
+        var params=new ArrayList<Object>();
+        String from=" FROM care_visit v JOIN elder e ON e.id=v.elder_id WHERE v.is_deleted=0 AND v.elder_id IN ("+access.residentSql(a,params)+")";
+        if(elderId!=null){from+=" AND v.elder_id=?";params.add(elderId);}
+        if(a.worker()){from+=" AND v.owner_user_id=?";params.add(a.id());}
+        if(a.family())from+=" AND v.status='COMPLETED'";
+        if(status!=null && !status.isBlank()){from+=" AND v.status=?";params.add(status);}
+        if(date!=null){
+            String field=a.family()?"v.submitted_at":"v.starts";
+            from+=" AND "+field+">=? AND "+field+"<?";
+            params.add(date.atStartOfDay());params.add(date.plusDays(1).atStartOfDay());
+        }
+        var stats=access.one("SELECT COUNT(*) AS total,COALESCE(SUM(v.duration_seconds),0) AS seconds"+from,params.toArray());
+        params.add(size);params.add((long)(page-1)*size);
         var rows=db.queryForList("""
-            SELECT v.id,v.elder_id,v.owner_user_id,e.name,c.name AS caregiver,v.status,v.starts,v.ends,v.checkin_at,v.checkout_at,v.submitted_at,v.duration_seconds,
-                 (SELECT COUNT(*) FROM care_exception x WHERE x.visit_id=v.id AND x.reviewed_at IS NULL) AS pending
-            FROM care_visit v JOIN elder e ON v.elder_id=e.id LEFT JOIN caregiver c ON v.caregiver_id=c.id
-            WHERE v.is_deleted=0 ORDER BY v.starts DESC,v.id DESC
-            """);
-        rows.removeIf(r->!ids.contains(number(r,"elder_id")) || (elderId!=null && elderId!=number(r,"elder_id"))
-            || (a.worker() && a.id()!=number(r,"owner_user_id")) || (a.family()&&!"COMPLETED".equals(r.get("status")))
-            || (status!=null && !status.isBlank() && !status.equals(r.get("status")))
-            || (date!=null && !date.equals(time(r,a.family()?"submitted_at":"starts").toLocalDate())));
-        if(a.family()) rows.forEach(r->{r.remove("owner_user_id");r.remove("pending");});
-        return Result.success(Map.of("list",rows.stream().skip((long)(page-1)*size).limit(size).toList(),"total",rows.size(),
-            "seconds",rows.stream().mapToLong(r->number(r,"duration_seconds")).sum(),"serverTime",now()));
+            SELECT v.id,v.elder_id,e.name,(SELECT name FROM caregiver WHERE id=v.caregiver_id) AS caregiver,
+                   v.status,v.starts,v.ends,v.checkin_at,v.checkout_at,v.submitted_at,v.duration_seconds
+            """+(a.family()?"":",v.owner_user_id,(SELECT COUNT(*) FROM care_exception x WHERE x.visit_id=v.id AND x.is_deleted=0 AND x.reviewed_at IS NULL) AS pending")
+            +from+" ORDER BY v.starts DESC,v.id DESC LIMIT ? OFFSET ?",params.toArray());
+        return Result.success(Map.of("list",rows,"total",number(stats,"total"),"seconds",number(stats,"seconds"),"serverTime",now()));
     }
 
     @GetMapping({"/care/visits/{id}","/elder/portal/care/{id}"})

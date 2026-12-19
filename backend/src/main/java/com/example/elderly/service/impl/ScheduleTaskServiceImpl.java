@@ -33,9 +33,9 @@ public class ScheduleTaskServiceImpl extends ServiceImpl<ScheduleTaskMapper, Sch
             var ids = access.ids(a);
             w.and(q -> q.in(ScheduleTask::getElderId, ids.isEmpty() ? List.of(-1L) : ids)
                     .or(z -> z.isNull(ScheduleTask::getElderId).and(user -> user.eq(ScheduleTask::getHandlerId,a.id())
-                            .or().eq(ScheduleTask::getInitiatorId,a.id()))));
+                            .or().eq(ScheduleTask::getAssignedUserId,a.id()).or().eq(ScheduleTask::getInitiatorId,a.id()))));
             if (a.worker()) w.and(q -> q.isNull(ScheduleTask::getHandlerId).or().eq(ScheduleTask::getHandlerId,a.id())
-                    .or().eq(ScheduleTask::getInitiatorId,a.id()));
+                    .or().eq(ScheduleTask::getAssignedUserId,a.id()).or().eq(ScheduleTask::getInitiatorId,a.id()));
         }
         return w;
     }
@@ -89,6 +89,7 @@ public class ScheduleTaskServiceImpl extends ServiceImpl<ScheduleTaskMapper, Sch
         task.setNote(dto.getNote());
         task.setHandler(dto.getHandler());
         task.setHandlerId(dto.getHandlerId()==null && !a.manager() ? Long.valueOf(a.id()) : dto.getHandlerId());
+        task.setAssignedUserId(task.getHandlerId());
         task.setTaskDate(StringUtils.hasText(dto.getTaskDate())
                 ? LocalDateTime.parse(dto.getTaskDate().replace(' ', 'T'))
                 : LocalDateTime.now());
@@ -109,11 +110,12 @@ public class ScheduleTaskServiceImpl extends ServiceImpl<ScheduleTaskMapper, Sch
         if(task==null){
             return false;
         }
-        allow(a.manager() || (task.getHandlerId()!=null ? task.getHandlerId()==a.id() : a.worker() || java.util.Objects.equals(task.getInitiatorId(),a.id())));
         state(task.getBusinessType()==null && !"completed".equalsIgnoreCase(task.getTaskStatus()) && !"cancelled".equalsIgnoreCase(task.getTaskStatus()));
+        allow(a.manager() || (task.getHandlerId()!=null ? task.getHandlerId()==a.id() : a.worker() || java.util.Objects.equals(task.getInitiatorId(),a.id())));
         check(dto.getTaskStatus()!=null && List.of("completed","processing","cancelled").contains(dto.getTaskStatus()),"无效任务状态");
         task.setTaskStatus(dto.getTaskStatus());
         task.setHandleResult(dto.getHandleResult());
+        if(task.getAssignedUserId()==null)task.setAssignedUserId(task.getHandlerId());
         task.setHandler(a.name());
         task.setHandlerId(a.id());
         task.setNote(dto.getNote());

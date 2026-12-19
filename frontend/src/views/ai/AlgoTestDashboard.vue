@@ -80,7 +80,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import * as echarts from 'echarts'
 
 const BASE = '/api/algo-demo/stream/sessions'
@@ -270,6 +270,7 @@ async function startSession() {
   if (starting.value || running.value || stopping.value || sessionStatus.value === 'stopping') return
   const owner = ++generation
   starting.value = true
+  startedAt.value = 0
   sessionId.value = ''
   errorMsg.value = ''
   events.value = []
@@ -474,7 +475,7 @@ onMounted(() => {
   renderCharts()
   window.addEventListener('resize', resizeCharts)
   window.addEventListener('pagehide', leavePage)
-  clockTimer = window.setInterval(() => { now.value = Date.now() }, 1000)
+  clockTimer = window.setInterval(() => { if (running.value || starting.value) now.value = Date.now() }, 1000)
   monitorTimer = window.setInterval(pollState, 1000)
 })
 
@@ -482,6 +483,10 @@ function leavePage() {
   const id = sessionId.value
   if (id && sessionStatus.value !== 'stopped') api(`/${id}`, 'DELETE', undefined, true).catch(() => {})
 }
+
+onDeactivated(() => {
+  if (running.value || starting.value) void stopSession()
+})
 
 onBeforeUnmount(() => {
   leavePage()

@@ -35,6 +35,8 @@ public class SpaceInspection {
     private LocalDateTime createTime;
 
     private String requestId;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Long residentId;
     @com.baomidou.mybatisplus.annotation.TableField(exist=false)
     private java.util.List<java.util.Map<String,Object>> attachments = new java.util.ArrayList<>();
 }

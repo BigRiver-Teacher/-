@@ -62,7 +62,7 @@ class RiskEvidence {
         var inspection=access.find("""
             SELECT i.id,i.result,i.date FROM space s JOIN space_inspection i ON i.space_id=s.id
             WHERE s.elder_id=? AND s.occupancy_status IN ('occupied','已入住','入住') AND i.date BETWEEN ? AND ?
-            AND (s.move_in_date IS NULL OR i.date>=DATE(s.move_in_date)) ORDER BY i.date DESC,i.create_time DESC,i.id DESC LIMIT 1
+            AND (i.resident_id IS NULL OR i.resident_id=s.elder_id) AND (s.move_in_date IS NULL OR i.date>=DATE(s.move_in_date)) ORDER BY i.date DESC,i.create_time DESC,i.id DESC LIMIT 1
             """,elder,since.toLocalDate(),at.toLocalDate());
         int env=home(str(inspection,"result"));
         factors.add(rules.factor("home",env,switch(env){case 0->"合格";case 10->"需整改";case 15->"不合格";default->"缺少当前住所的有效检查";},

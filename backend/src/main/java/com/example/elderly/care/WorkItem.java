@@ -17,6 +17,7 @@ public record WorkItem(String type,String id,Long elderId,String name,String nod
         return new WorkItem(type,String.valueOf(id),elder,name,node,label,created,due,urgent,detail,tabs);
     }
     public int priority(LocalDateTime now){
+        if(urgent && type.equals("ALERT"))return -1;
         if(urgent)return 0;
         if(due==null)return 3;
         if(!due.isAfter(now))return 1;

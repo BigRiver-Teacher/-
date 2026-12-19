@@ -26,11 +26,16 @@ import java.util.Arrays;
 public class RoleAuthInterceptor implements HandlerInterceptor {
 
     private final UserMapper userMapper;
+    @jakarta.annotation.Resource private com.example.elderly.care.CareSettings settings;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
         if (!(handler instanceof HandlerMethod hm)) {
             return true;
+        }
+        if(!settings.isEnabled() && hm.getBeanType().getPackageName().equals("com.example.elderly.care")
+                && !request.getRequestURI().equals("/api/care/config") && !request.getRequestURI().equals("/api/care/residents")){
+            throw new BusinessException(403,"智慧照护功能已暂停，请联系管理员");
         }
         // 方法级注解优先，其次类级注解
         RequireRole ann = AnnotatedElementUtils.findMergedAnnotation(hm.getMethod(), RequireRole.class);

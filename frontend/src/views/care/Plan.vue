@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import type { VisitPlan } from './requests'
 import { computed, reactive, ref } from 'vue'
 import { type Resident, post, changed, epoch } from './api'
 import { items } from './visit'
 const props = defineProps<{ rows: Resident[]; elderId?: number; alertId?: string }>(),
-  emit = defineEmits<{ created: [number] }>()
+  emit = defineEmits<{ created: [number, number] }>()
 const form = reactive({
   elderId: props.elderId,
   starts: '',
@@ -19,9 +20,12 @@ const minutes = computed(() => Math.floor((epoch(form.ends) - epoch(form.starts)
 async function save() {
   saving.value = true
   try {
-    const id = await post<number>('/care/visits', { ...form, alertId: form.alertId || null })
+    const id = await post<number>('/care/visits', {
+      ...form,
+      alertId: form.alertId || null,
+    } satisfies VisitPlan)
     changed()
-    emit('created', id)
+    emit('created', id, form.elderId!)
   } finally {
     saving.value = false
   }

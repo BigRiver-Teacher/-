@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, computed, ref, watch } from 'vue'
+import { onBeforeUnmount, onDeactivated, computed, ref, watch } from 'vue'
 import { alertPayload, pollDetection } from './detectionTask'
 import type { FallEvent } from '@/api/fallDetection'
 import { ElMessageBox, ElMessage } from 'element-plus'
@@ -61,6 +61,7 @@ function stop() {
   submitting.value = undefined
 }
 onBeforeUnmount(stop)
+onDeactivated(() => { if(visible.value)close(); stop() })
 
 /** 模型是否可用：必须 loaded=true */
 const modelReady = computed(() => status.value?.loaded === true)
@@ -97,6 +98,7 @@ async function checkStatus() {
 
 function handleChange(file: UploadFile) {
   stop()
+  selectedElderId.value = undefined
   selectedFile.value = (file.raw as File) ?? null
   result.value = null
   uploadPercent.value = 0
@@ -132,6 +134,7 @@ async function submitEvent(event: FallEvent) {
     await createAlert(payload)
     if (taskId.value !== id) return
     written.value.push(event.event_id)
+    window.dispatchEvent(new Event('care-changed'))
     ElMessage.success('已写入实时告警列表')
   } catch (e) {
     if (taskId.value === id && e !== 'cancel' && e !== 'close') ElMessage.warning('写入失败，可对同一事件重试')
@@ -142,8 +145,16 @@ async function submitEvent(event: FallEvent) {
 
 async function loadElders() {
   try {
-    const res = await getElderList({ page: 1, size: 200 })
-    elders.value = res.data?.data?.list ?? []
+    const options:ElderVO[]=[]
+    let page=1
+    while(visible.value){
+      const {data}=await getElderList({page:page++,size:200})
+      const batch=data.data?.list??[]
+      if(!batch.length)break
+      options.push(...batch)
+      if(options.length>=data.data.total)break
+    }
+    elders.value=options
   } catch {
     elders.value = []
   }
@@ -286,7 +297,7 @@ function close() {
         placeholder="转为业务告警时必选"
         clearable
         filterable
-        :disabled="detecting"
+        :disabled="detecting || submitting != null"
         class="elder-select"
       >
         <el-option

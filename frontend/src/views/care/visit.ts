@@ -13,13 +13,13 @@ export const results: Record<string, string> = {
   REFUSED: '老人拒绝',
 }
 export const states: Record<string, string> = {
-  PLANNED: '待执行',
+  PLANNED: '待签到',
   CHECKED_IN: '已签到',
   SERVING: '服务中',
-  CHECKED_OUT: '已签退待提交',
+  CHECKED_OUT: '待提交日志',
   COMPLETED: '已完成',
   CANCELLED: '已取消',
-  TERMINATED: '异常终止',
+  TERMINATED: '已终止',
 }
 export const severity: Record<string, string> = {
   NORMAL: '正常',

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { VisitItem, VisitClock, Feedback, VisitNote, Observation } from './requests'
 import { ref, computed, onMounted, onBeforeUnmount, onDeactivated, onActivated } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRouter } from 'vue-router'
@@ -101,12 +102,16 @@ onMounted(() => {
 onActivated(tick)
 onBeforeUnmount(() => clearInterval(timer))
 onDeactivated(() => clearInterval(timer))
-async function save(path: string, body?: unknown, keep = true) {
+async function save(
+  path: string,
+  body?: VisitItem | VisitClock | Feedback | VisitNote | Partial<Observation>,
+  keep = true,
+) {
   if (busy.value) return
   busy.value = true
   try {
     await post(path, body)
-    reason.value = ''
+    if (path.endsWith('/checkins')) reason.value = ''
     await load(keep)
     changed()
     ElMessage.success('已保存')
@@ -141,7 +146,11 @@ async function submit() {
   busy.value = true
   try {
     for (const i of v.value.items.filter(modified))
-      await post(base + '/items', { item: i.item, status: i.status, note: i.note })
+      await post(base + '/items', {
+        item: i.item,
+        status: i.status,
+        note: i.note,
+      } satisfies VisitItem)
     if (observationChanged()) await post(base + '/observation', obs.value)
     await post(base + '/submit')
     await load()
@@ -181,7 +190,13 @@ const grade: Record<string, string> = {
     <section class="care-panel">
       <div class="care-line">
         <h3>{{ v.name }} · {{ states[v.status] }}</h3>
-        <el-tag v-if="v.risk?.grade">{{ grade[v.risk.grade] }} · 仅供照护参考</el-tag>
+        <el-button
+          v-if="v.risk?.grade"
+          link
+          :type="['HIGH', 'EXTREME'].includes(v.risk.grade) ? 'danger' : 'primary'"
+          @click="$router.push({ path: '/care/risk', query: { id: v.elder_id } })"
+          >{{ grade[v.risk.grade] }} · 查看照护参考</el-button
+        >
       </div>
       <p>
         主责护工　{{ v.caregiver }}

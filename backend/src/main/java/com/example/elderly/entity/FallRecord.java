@@ -32,4 +32,5 @@ public class FallRecord extends BaseEntity {
     private String handler;
     @Schema(description = "处理人账号ID(user.id)")
     private Long handlerId;
+    private Long alertId;
 }

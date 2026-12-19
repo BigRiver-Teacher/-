@@ -51,6 +51,7 @@ public class SpaceInspectionServiceImpl extends ServiceImpl<SpaceInspectionMappe
         LocalDate inspectDate = dto.getDate() != null ? dto.getDate() : LocalDate.now();
         SpaceInspection entity = new SpaceInspection();
         entity.setSpaceId(dto.getSpaceId());
+        entity.setResidentId(space.getElderId());
         entity.setDate(inspectDate);
         entity.setRequestId(dto.getRequestId());
         entity.setResult(InspectionResult.require(dto.getResult()));

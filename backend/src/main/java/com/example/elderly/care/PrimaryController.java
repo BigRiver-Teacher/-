@@ -31,6 +31,7 @@ public class PrimaryController {
             LEFT JOIN care_primary p ON p.elder_id=e.id ORDER BY e.id
             """);
         rows.removeIf(row->!ids.contains(number(row,"id")));
+        if(a.family()||a.expert())rows.forEach(r->r.keySet().retainAll(Set.of("id","name","primaryName")));
         return Result.success(rows);
     }
 

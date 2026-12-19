@@ -54,7 +54,7 @@ export function getElderHealth() {
 
 // ===== 一键呼救 =====
 export function submitSos(location?: string, elderId?:number) {
-  return request.post<Result<{ sosId: number; alertId: number }>>('/elder/sos', { location, elderId })
+  return request.post<Result<{ sosId: number; alertId: number | string }>>('/elder/sos', { location, elderId })
 }
 
 // ===== 关系 / 提醒 / 打分 =====

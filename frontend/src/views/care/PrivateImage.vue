@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onBeforeUnmount, onDeactivated, onActivated, watch } from 'vue'
+import { ref, onMounted, onBeforeUnmount, onDeactivated, onActivated, watch } from 'vue'
 import request from '@/utils/request'
 const props = defineProps<{ id: number }>()
 const url = ref(''),
@@ -20,14 +20,25 @@ async function load() {
     if (!result.data.type.startsWith('image/')) throw Error()
     url.value = URL.createObjectURL(result.data)
   } catch {
-    error.value = true
+    if (n === version) error.value = true
   }
 }
-onActivated(() => {
-  if (!url.value) void load()
-})
-onBeforeUnmount(release)
-onDeactivated(release)
+let active = false
+function start() {
+  if (active) return
+  active = true
+  window.addEventListener('focus', load)
+  if (!url.value && version > 1) void load()
+}
+function stop() {
+  active = false
+  window.removeEventListener('focus', load)
+  release()
+}
+onMounted(start)
+onActivated(start)
+onBeforeUnmount(stop)
+onDeactivated(stop)
 watch(() => props.id, load, { immediate: true })
 </script>
 <template>

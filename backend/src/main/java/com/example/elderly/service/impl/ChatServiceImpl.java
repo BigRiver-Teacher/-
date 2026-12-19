@@ -42,6 +42,7 @@ public class ChatServiceImpl implements ChatService {
     private UserMapper userMapper;
     @Resource
     private ElderMapper elderMapper;
+    @Resource private com.example.elderly.care.CareAccess careAccess;
     @Resource
     private ChatContactService chatContactService;
     /** 附件校验与文件系统操作由独立服务负责。 */
@@ -55,6 +56,13 @@ public class ChatServiceImpl implements ChatService {
                 .eq(Conversation::getIsDeleted, 0)
                 // 空会话没有 last_message_time，用创建时间兜底，保证新建的空会话也能排在顶部
                 .last("ORDER BY COALESCE(last_message_time, create_time) DESC, id DESC"));
+        if(conversations.stream().anyMatch(c->c.getElderId()!=null)){
+            var actor=careAccess.actor();
+            if(actor.family()||actor.worker()){
+                var ids=new java.util.HashSet<>(careAccess.ids(actor));
+                conversations=conversations.stream().filter(c->ids.contains(c.getElderId())).toList();
+            }
+        }
         if (conversations.isEmpty()) {
             return List.of();
         }
@@ -165,9 +173,17 @@ public class ChatServiceImpl implements ChatService {
         if (elder == null) {
             throw new BusinessException(404, "老人档案不存在");
         }
-        if (serviceId == null) {
-            serviceId = chatContactService.resolveServiceIdByUser(role, serviceUserId);
-        }
+        // 服务方与家庭均由有效关系确定，不能以客户端填写的档案号替代账号。
+        var actor=careAccess.actor();
+        careAccess.require(actor,elder.getId());
+        com.example.elderly.care.CareAccess.allow(actor.family() || ChatConversationRules.isServiceRole(role));
+        var serviceAccount=userMapper.selectById(serviceUserId);
+        com.example.elderly.care.CareAccess.allow(serviceAccount!=null && "active".equalsIgnoreCase(serviceAccount.getStatus()) &&
+                ("CONSULT".equals(convType)?"expert".equals(serviceAccount.getRole()):"caregiver".equals(serviceAccount.getRole())));
+        careAccess.requireFamily(familyUserId,elder.getId());
+        serviceId=chatContactService.resolveServiceIdByUser(serviceAccount.getRole(),serviceUserId);
+        com.example.elderly.care.CareAccess.allow(serviceId!=null);
+        if(!"CONSULT".equals(convType))careAccess.requireWorker(serviceUserId,elder.getId());
 
         Conversation reusable = conversationMapper.selectOne(new LambdaQueryWrapper<Conversation>()
                 .eq(Conversation::getType, convType)

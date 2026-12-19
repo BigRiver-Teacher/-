@@ -119,6 +119,7 @@ public class VisitService implements WorkItem.Source {
     public void record(long id,Item item){
         var a=access.actor();var v=execute(a,id);state(active(v)||"CHECKED_OUT".equals(v.get("status")));
         check(item.status()!=null&&RESULTS.contains(item.status()),"请选择项目完成情况");
+        check(item.note()==null || item.note().length()<=1000,"项目说明最多1000字");
         if(!item.status().equals("DONE"))required(item.note(),1000);
         var old=access.one("SELECT status,note FROM care_visit_item WHERE visit_id=? AND item=? AND is_deleted=0",id,item.item());
         if(item.status().equals(old.get("status")) && Objects.equals(item.note(),old.get("note")))return;
@@ -130,6 +131,7 @@ public class VisitService implements WorkItem.Source {
             && Arrays.asList("正常","一般","较差","未知").contains(o.sleep()) && Arrays.asList("独立活动","需要搀扶","卧床","未观察").contains(o.mobility())
             && Arrays.asList("平稳","低落","焦虑","未观察").contains(o.mood()) && Arrays.asList("已提醒","未提醒","无需提醒","未知").contains(o.medication())
             && Arrays.asList("无","有","未观察").contains(o.discomfort()) && Arrays.asList("NORMAL","GENERAL","IMPORTANT","URGENT").contains(o.severity()),"请完整填写生活观察");
+        check(o.note()==null || o.note().length()<=1000,"观察说明最多1000字");
         if(!"NORMAL".equals(o.severity()))required(o.note(),1000);
     }
     @Transactional
@@ -151,7 +153,7 @@ public class VisitService implements WorkItem.Source {
         check(!access.find("SELECT id FROM care_observation WHERE visit_id=? AND is_deleted=0",id).isEmpty(),"请先保存生活观察");
         for(var item:items)if(!item.get("status").equals("DONE"))exception(id,elder,"ITEM_"+item.get("item"),str(item,"note"));
         state(db.update("UPDATE care_visit SET status='COMPLETED',submitted_at=NOW() WHERE id=? AND status='CHECKED_OUT'",id)==1);
-        notices.family(elder,"summary:"+id,"照护小结已更新 · 本次服务 "+number(v,"duration_seconds")/60+" 分钟",link(id));
+        notices.family(elder,"summary:"+id,"照护小结已更新 · 本次服务 "+number(v,"duration_seconds")/60+" 分钟",link(id)+"&elderId="+elder);
         access.audit(a,"提交照护日志","服务 #"+id);events.publishEvent(new CareChanged(elder));
     }
     @Transactional
@@ -187,6 +189,7 @@ public class VisitService implements WorkItem.Source {
     @Transactional
     public void feedback(long id,Integer rating,String feedback){
         var a=access.actor();allow(a.family());read(a,id,true);
+        check(feedback==null || feedback.length()<=1000,"评价最多1000字");
         check(rating==null || (rating>=1&&rating<=5),"请选择1至5星");
         var old=access.find("SELECT * FROM care_feedback WHERE visit_id=? AND family_user_id=? FOR UPDATE",id,a.id());
         if(old.isEmpty())db.update("INSERT INTO care_feedback(visit_id,family_user_id,confirmed_at,rating,feedback,rated_at) VALUES(?,?,NOW(),?,?,?)",id,a.id(),rating,feedback,rating==null?null:now());
@@ -197,13 +200,14 @@ public class VisitService implements WorkItem.Source {
     }
     @Override public void collect(Actor a,Set<Long> ids,List<WorkItem> items){
         if(a.expert())return;
+        var args=new ArrayList<Object>();args.add(a.id());args.add(a.id());
         for(var r:db.queryForList("""
-            SELECT v.*,e.name,p.user_id AS current_owner,
+            SELECT v.id,v.elder_id,v.status,v.owner_user_id,v.initiator_id,v.starts,v.create_time,v.late_due,e.name,p.user_id AS current_owner,
             EXISTS(SELECT 1 FROM care_exception x WHERE x.visit_id=v.id AND x.reviewed_at IS NULL) AS open_issue,
             EXISTS(SELECT 1 FROM care_exception x WHERE x.visit_id=v.id AND x.reviewer_id=?) AS reviewed,
             EXISTS(SELECT 1 FROM care_feedback f WHERE f.visit_id=v.id AND f.family_user_id=?) AS feedback
             FROM care_visit v JOIN elder e ON v.elder_id=e.id LEFT JOIN care_primary p ON p.elder_id=v.elder_id WHERE v.is_deleted=0
-            """,a.id(),a.id())){
+            """+" AND v.elder_id IN ("+access.residentSql(a,args)+")",args.toArray())){
             long elder=number(r,"elder_id");if(!ids.contains(elder))continue;
             String status=str(r,"status");boolean completed=status.equals("COMPLETED");
             boolean owner=number(r,"owner_user_id")==a.id(),open=OPEN.contains(status)||Set.of("PLANNED","CHECKED_OUT").contains(status);

@@ -59,20 +59,42 @@ public class CareAccess {
             for(int i=0;i<args.length;i++) ps.setObject(i+1,args[i]);return ps;},keys);
         return Objects.requireNonNull(keys.getKey()).longValue();
     }
-    public List<Long> ids(Actor a){
-        if(a.admin())return db.queryForList("SELECT id FROM care_resident",Long.class);
-        if(a.manager())return db.queryForList("SELECT id FROM care_resident WHERE community=? AND community<>''",Long.class,a.community());
-        String sql=switch(a.role()){
-            case "caregiver" -> "SELECT DISTINCT r.elder_id FROM care_active_relation r JOIN care_resident e ON e.id=r.elder_id AND e.community=r.community WHERE r.user_id=?";
-            case "expert" -> "SELECT DISTINCT r.elder_id FROM elder_expert r JOIN expert x ON x.id=r.expert_id WHERE x.user_id=? AND r.is_deleted=0 AND x.status='ACTIVE'";
-            case "elder" -> "SELECT DISTINCT elder_id FROM elder_family WHERE family_user_id=? AND is_deleted=0";
+    // Keep the same scope in paged SQL, object checks and the work center.
+    String residentSql(Actor a,List<Object> args){
+        if(a.admin())return "SELECT id FROM care_resident";
+        if(a.manager()){
+            args.add(a.community());
+            return "SELECT id FROM care_resident WHERE community=? AND community<>''";
+        }
+        args.add(a.id());
+        return switch(a.role()){
+            case "caregiver" -> "SELECT r.elder_id FROM care_active_relation r JOIN care_resident e ON e.id=r.elder_id AND e.community=r.community WHERE r.user_id=?";
+            case "expert" -> "SELECT r.elder_id FROM elder_expert r JOIN expert x ON x.id=r.expert_id JOIN elder e ON e.id=r.elder_id AND e.deleted=0 WHERE x.user_id=? AND r.is_deleted=0 AND x.status='ACTIVE'";
+            case "elder" -> "SELECT r.elder_id FROM elder_family r JOIN elder e ON e.id=r.elder_id AND e.deleted=0 WHERE r.family_user_id=? AND r.is_deleted=0";
             default -> throw new BusinessException(403,"无效角色");
         };
-        return db.queryForList(sql,Long.class,a.id());
     }
-    public void require(Actor a,Long elder){allow(elder!=null && (a.admin() || ids(a).contains(elder)));}
+    public List<Long> ids(Actor a){
+        var args=new ArrayList<Object>();
+        return db.queryForList(residentSql(a,args),Long.class,args.toArray());
+    }
+    public void require(Actor a,Long elder){
+        var args=new ArrayList<Object>();
+        args.add(elder);
+        allow(elder!=null && !find("SELECT 1 WHERE ? IN ("+residentSql(a,args)+")",args.toArray()).isEmpty());
+    }
+    public void requireFamily(long user,long elder){
+        allow(!find("SELECT id FROM elder_family WHERE family_user_id=? AND elder_id=? AND is_deleted=0",user,elder).isEmpty());
+    }
+    public void requireWorker(long user,long elder){
+        allow(!find("SELECT id FROM care_active_relation WHERE user_id=? AND elder_id=?",user,elder).isEmpty());
+    }
     public void checkHandler(Actor a,Long handler,Long elder){
-        if(handler==null || a.admin() || handler==a.id()) return;
+        if(handler==null || handler==a.id()) return;
+        if(a.admin()){
+            allow(!find("SELECT id FROM user WHERE id=? AND status='active' AND deleted=0 AND role IN ('caregiver','supervisor','expert','admin','staff')",handler).isEmpty());
+            return;
+        }
         allow(a.manager() && a.community()!=null && !a.community().isBlank());
         allow(!find("SELECT id FROM user WHERE id=? AND community=? AND role='caregiver' AND deleted=0 AND status='active'",handler,a.community()).isEmpty());
         if(elder!=null)allow(!find("SELECT id FROM care_active_relation WHERE user_id=? AND elder_id=?",handler,elder).isEmpty());

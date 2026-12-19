@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { RiskNote } from './requests'
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { get, post, manager, stamp, role, changed } from './api'
@@ -61,7 +62,7 @@ async function submit(recalculate = false) {
         measures: measures.value,
         nextDate: nextDate.value || null,
         data,
-      })
+      } satisfies RiskNote)
     opinion.value = ''
     measures.value = ''
     nextDate.value = ''

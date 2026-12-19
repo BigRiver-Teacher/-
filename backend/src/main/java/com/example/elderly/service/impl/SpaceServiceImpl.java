@@ -60,7 +60,15 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
             wrapper.eq(Space::getOccupancyStatus, dto.getOccupancyStatus());
         }
         if (StringUtils.hasText(dto.getSafetyRating())) {
-            wrapper.eq(Space::getSafetyRating, dto.getSafetyRating());
+            // 筛选与详情都以同一条最新巡检为准，兼容历史汇总列未回写的空间。
+            wrapper.apply("""
+                COALESCE((SELECT CASE UPPER(TRIM(i.result))
+                    WHEN 'PASS' THEN 'A' WHEN '合格' THEN 'A' WHEN 'QUALIFIED' THEN 'A'
+                    WHEN 'NEED_FIX' THEN 'B' WHEN '需整改' THEN 'B' WHEN 'NEED_RECTIFY' THEN 'B'
+                    WHEN 'FAIL' THEN 'C' WHEN '不合格' THEN 'C' WHEN 'UNQUALIFIED' THEN 'C'
+                    ELSE '待评估' END FROM space_inspection i WHERE i.space_id=space.id
+                    ORDER BY i.date DESC,i.create_time DESC,i.id DESC LIMIT 1),NULLIF(safety_rating,''),'待评估')={0}
+                """,dto.getSafetyRating());
         }
         IPage<Space> pageData = baseMapper.selectPage(page, wrapper);
         List<Space> records = pageData.getRecords();

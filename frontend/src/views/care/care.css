@@ -1,30 +1,186 @@
-.care-page{--ink:#153352;--accent:#087b76;--muted:#61758d;color:var(--ink);max-width:1360px;margin:0 auto;padding-bottom:40px;font-size:15px;line-height:1.55}
-.care-page *{box-sizing:border-box}
-.care-head,.care-line,.care-tools{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-.care-tools{justify-content:flex-start;margin:14px 0}
-.care-head{margin:4px 0 18px}
-.care-page h2,.care-page h3,.care-head p,.care-page p{margin:0}
-.care-page h2{font-size:24px;letter-spacing:.5px}
-.care-page h3{font-size:17px}
-.care-page small,.care-head p,.care-muted{font-size:13px;color:var(--muted)}
-.care-page .el-button+.el-button{margin-left:0}
-.care-panel,.work-summary,.care-tile{background:white;border:1px solid #e1e8f0;border-radius:14px;padding:20px;margin:0 0 14px;box-shadow:0 3px 12px #15335206;min-width:0}
-.care-tile{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:16px 20px;overflow-wrap:anywhere}
-.care-tile>div:first-child{flex:1;min-width:150px}
-.care-tile.emergency{border-left:4px solid #cf3e45}
-.care-page .late,.care-page .emergency strong,.work-summary .late{color:#c42e40}
-.care-page .soon,.work-summary .soon{color:#ae5a00}
-.care-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:14px}
-.care-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px}
-.care-kpis b{display:block;font-size:26px;line-height:1.3;font-variant-numeric:tabular-nums}
-.care-page .el-button--primary,.work-summary .el-button--primary{--el-button-bg-color:#087b76;--el-button-border-color:#087b76;--el-button-hover-bg-color:#096c69;--el-button-hover-border-color:#096c69}
-.work-summary{display:flex;align-items:center;flex-wrap:wrap;gap:18px;color:#153352}
-.work-summary .care-kpis{flex:1}
-.care-page .el-pagination{justify-content:center;max-width:100%;overflow:auto}
-.care-page .el-tabs__item{font-size:15px}
-.care-page .el-input,.care-page .el-select,.care-page .el-date-editor{max-width:100%}
-.care-page .care-tools>.el-select,.care-page .care-tools>.el-input{width:180px}
-.care-page .el-dialog{max-width:95vw}
-.care-page .el-drawer__body{padding:16px}
-.care-page .el-drawer__header{margin-bottom:8px}
-@media(max-width:650px){.care-page h2{font-size:21px}.care-panel,.care-tile,.work-summary{padding:14px}.care-page .el-button:not(.is-link){min-height:42px}.care-page .care-tools>.el-select,.care-page .care-tools>.el-input{width:100%}.care-page .el-tabs__item{font-size:14px;padding:0 9px}.care-kpis{grid-template-columns:repeat(2,1fr)}.work-summary .care-kpis{flex-basis:100%}.care-page .el-input__wrapper,.care-page .el-select__wrapper{min-height:42px}.care-page .el-drawer{max-width:100vw}.care-page .el-form-item__content{min-width:0}.care-page .el-radio{margin-right:14px}}
+.care-page {
+  --ink: #153352;
+  --accent: #087b76;
+  --muted: #61758d;
+  color: var(--ink);
+  max-width: 1360px;
+  margin: 0 auto;
+  padding-bottom: 40px;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.care-page * {
+  box-sizing: border-box;
+}
+.care-head,
+.care-line,
+.care-tools {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.care-tools {
+  justify-content: flex-start;
+  margin: 14px 0;
+}
+.care-head {
+  margin: 4px 0 18px;
+}
+.care-page h2,
+.care-page h3,
+.care-head p,
+.care-page p {
+  margin: 0;
+}
+.care-page h2 {
+  font-size: 24px;
+  letter-spacing: 0.5px;
+}
+.care-page h3 {
+  font-size: 17px;
+}
+.care-page small,
+.care-head p,
+.care-muted {
+  font-size: 13px;
+  color: var(--muted);
+}
+.care-page .el-button + .el-button {
+  margin-left: 0;
+}
+.care-panel,
+.work-summary,
+.care-tile {
+  background: white;
+  border: 1px solid #e1e8f0;
+  border-radius: 14px;
+  padding: 20px;
+  margin: 0 0 14px;
+  box-shadow: 0 3px 12px #15335206;
+  min-width: 0;
+}
+.care-tile {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 16px 20px;
+  overflow-wrap: anywhere;
+}
+.care-tile > div:first-child {
+  flex: 1;
+  min-width: 150px;
+}
+.care-tile.emergency {
+  border-left: 4px solid #cf3e45;
+}
+.care-page .late,
+.care-page .emergency strong,
+.work-summary .late {
+  color: #c42e40;
+}
+.care-page .soon,
+.work-summary .soon {
+  color: #ae5a00;
+}
+.care-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 14px;
+}
+.care-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 12px;
+}
+.care-kpis b {
+  display: block;
+  font-size: 26px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.care-page .el-button--primary,
+.work-summary .el-button--primary {
+  --el-button-bg-color: #087b76;
+  --el-button-border-color: #087b76;
+  --el-button-hover-bg-color: #096c69;
+  --el-button-hover-border-color: #096c69;
+}
+.work-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 18px;
+  color: #153352;
+}
+.work-summary .care-kpis {
+  flex: 1;
+}
+.care-page .el-pagination {
+  justify-content: center;
+  max-width: 100%;
+  overflow: auto;
+}
+.care-page .el-tabs__item {
+  font-size: 15px;
+}
+.care-page .el-input,
+.care-page .el-select,
+.care-page .el-date-editor {
+  max-width: 100%;
+}
+.care-page .care-tools > .el-select,
+.care-page .care-tools > .el-input {
+  width: 180px;
+}
+.care-page .el-dialog {
+  max-width: 95vw;
+}
+.care-page .el-drawer__body {
+  padding: 16px;
+}
+.care-page .el-drawer__header {
+  margin-bottom: 8px;
+}
+@media (max-width: 650px) {
+  .care-page h2 {
+    font-size: 21px;
+  }
+  .care-panel,
+  .care-tile,
+  .work-summary {
+    padding: 14px;
+  }
+  .care-page .el-button:not(.is-link) {
+    min-height: 42px;
+  }
+  .care-page .care-tools > .el-select,
+  .care-page .care-tools > .el-input {
+    width: 100%;
+  }
+  .care-page .el-tabs__item {
+    font-size: 14px;
+    padding: 0 9px;
+  }
+  .care-kpis {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .work-summary .care-kpis {
+    flex-basis: 100%;
+  }
+  .care-page .el-input__wrapper,
+  .care-page .el-select__wrapper {
+    min-height: 42px;
+  }
+  .care-page .el-drawer {
+    max-width: 100vw;
+  }
+  .care-page .el-form-item__content {
+    min-width: 0;
+  }
+  .care-page .el-radio {
+    margin-right: 14px;
+  }
+}

@@ -26,6 +26,7 @@ import java.util.stream.Collectors;
 @Service
 public class ChatMessageServiceImpl implements ChatMessageService {
 
+    @Resource private com.example.elderly.care.CareAccess access;
     private static final String TYPE_CAREGIVER = "CAREGIVER";
 
     @Resource
@@ -121,6 +122,10 @@ public class ChatMessageServiceImpl implements ChatMessageService {
         if (conversation == null || (!userId.equals(conversation.getFamilyUserId())
                 && !userId.equals(conversation.getServiceUserId()))) {
             throw new BusinessException(403, "无权访问该会话");
+        }
+        if(conversation.getElderId()!=null){
+            access.requireFamily(conversation.getFamilyUserId(),conversation.getElderId());
+            if(TYPE_CAREGIVER.equals(conversation.getType()))access.requireWorker(conversation.getServiceUserId(),conversation.getElderId());
         }
         return conversation;
     }
