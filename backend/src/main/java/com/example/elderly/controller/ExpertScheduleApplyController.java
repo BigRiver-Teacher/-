@@ -1,6 +1,7 @@
 package com.example.elderly.controller;
 
 import com.example.elderly.common.Result;
+import com.example.elderly.annotation.RequireRole;
 import com.example.elderly.common.exception.BusinessException;
 import com.example.elderly.dto.Expert.ExpertScheduleApplyDTO;
 import com.example.elderly.dto.Expert.ExpertScheduleReviewDTO;
@@ -38,11 +39,13 @@ public class ExpertScheduleApplyController {
         return Result.success(service.mine(currentExpert()));
     }
 
+    @RequireRole({"admin","staff"})
     @GetMapping("/all")
     public Result<List<ExpertScheduleApply>> all() {
         return Result.success(service.all());
     }
 
+    @RequireRole({"admin","staff"})
     @PutMapping("/{id}/review")
     public Result<Boolean> review(@PathVariable Long id, @Validated @RequestBody ExpertScheduleReviewDTO dto) {
         service.review(SecurityUtil.getLoginUserId(), id, dto);

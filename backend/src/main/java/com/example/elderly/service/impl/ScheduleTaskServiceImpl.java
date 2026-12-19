@@ -14,16 +14,36 @@ import com.example.elderly.service.IScheduleTaskService;
 import org.springframework.util.StringUtils;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import com.example.elderly.care.CareAccess;
+import java.util.List;
+import static com.example.elderly.care.CareAccess.*;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Service
 public class ScheduleTaskServiceImpl extends ServiceImpl<ScheduleTaskMapper, ScheduleTask> implements IScheduleTaskService {
+    @jakarta.annotation.Resource private CareAccess access;
+
+    private LambdaQueryWrapper<ScheduleTask> scoped() {
+        var a = access.actor();
+        var w = Wrappers.lambdaQuery(ScheduleTask.class);
+        if (!a.admin()) {
+            var ids = access.ids(a);
+            w.and(q -> q.in(ScheduleTask::getElderId, ids.isEmpty() ? List.of(-1L) : ids)
+                    .or(z -> z.isNull(ScheduleTask::getElderId).and(user -> user.eq(ScheduleTask::getHandlerId,a.id())
+                            .or().eq(ScheduleTask::getInitiatorId,a.id()))));
+            if (a.worker()) w.and(q -> q.isNull(ScheduleTask::getHandlerId).or().eq(ScheduleTask::getHandlerId,a.id())
+                    .or().eq(ScheduleTask::getInitiatorId,a.id()));
+        }
+        return w;
+    }
+
     @Override
     public IPage<ScheduleTask> taskPage(ScheduleTaskQueryDTO dto) {
         Page<ScheduleTask> page = new Page<>(dto.getPage(), dto.getSize());
-        LambdaQueryWrapper<ScheduleTask> wrapper = Wrappers.lambdaQuery(ScheduleTask.class);
+        LambdaQueryWrapper<ScheduleTask> wrapper = scoped();
         if (StringUtils.hasText(dto.getDate())) {
             LocalDate day = LocalDate.parse(dto.getDate());
             wrapper.between(ScheduleTask::getTaskDate, day.atStartOfDay(), day.atTime(23, 59, 59));
@@ -51,7 +71,11 @@ public class ScheduleTaskServiceImpl extends ServiceImpl<ScheduleTaskMapper, Sch
 
     @Override
     public Long createTask(ScheduleTaskCreateDTO dto) {
+        var a = access.actor();
+        if (dto.getElderId()!=null) access.require(a,dto.getElderId());
+        access.checkHandler(a,dto.getHandlerId(),dto.getElderId());
         ScheduleTask task = new ScheduleTask();
+        task.setInitiatorId(a.id());
         task.setTaskCode("TK" + LocalDate.now().toString().replace("-", "")
                 + String.format("%04d", Math.abs(System.nanoTime() % 10000)));
         task.setTaskType(dto.getTaskType());
@@ -64,7 +88,7 @@ public class ScheduleTaskServiceImpl extends ServiceImpl<ScheduleTaskMapper, Sch
         task.setTriggerReson(dto.getContent());
         task.setNote(dto.getNote());
         task.setHandler(dto.getHandler());
-        task.setHandlerId(dto.getHandlerId());
+        task.setHandlerId(dto.getHandlerId()==null && !a.manager() ? Long.valueOf(a.id()) : dto.getHandlerId());
         task.setTaskDate(StringUtils.hasText(dto.getTaskDate())
                 ? LocalDateTime.parse(dto.getTaskDate().replace(' ', 'T'))
                 : LocalDateTime.now());
@@ -74,18 +98,24 @@ public class ScheduleTaskServiceImpl extends ServiceImpl<ScheduleTaskMapper, Sch
 
     @Override
     public ScheduleTask getTaskDetail(Long id) {
-        return getById(id);
+        return getOne(scoped().eq(ScheduleTask::getId,id));
     }
 
     @Override
+    @Transactional
     public Boolean processTask(Long taskId, ScheduleTaskProcessDTO dto) {
-        ScheduleTask task = getById(taskId);
+        var a = access.actor();
+        ScheduleTask task = getOne(scoped().eq(ScheduleTask::getId,taskId).last("FOR UPDATE"));
         if(task==null){
             return false;
         }
+        allow(a.manager() || (task.getHandlerId()!=null ? task.getHandlerId()==a.id() : a.worker() || java.util.Objects.equals(task.getInitiatorId(),a.id())));
+        state(task.getBusinessType()==null && !"completed".equalsIgnoreCase(task.getTaskStatus()) && !"cancelled".equalsIgnoreCase(task.getTaskStatus()));
+        check(dto.getTaskStatus()!=null && List.of("completed","processing","cancelled").contains(dto.getTaskStatus()),"无效任务状态");
         task.setTaskStatus(dto.getTaskStatus());
         task.setHandleResult(dto.getHandleResult());
-        task.setHandler(dto.getHandler());
+        task.setHandler(a.name());
+        task.setHandlerId(a.id());
         task.setNote(dto.getNote());
         if("completed".equals(dto.getTaskStatus())){
             task.setCompleteTime(LocalDateTime.now());

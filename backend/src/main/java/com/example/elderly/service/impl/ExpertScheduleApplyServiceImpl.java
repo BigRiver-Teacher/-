@@ -69,12 +69,16 @@ public class ExpertScheduleApplyServiceImpl implements ExpertScheduleApplyServic
         User reviewer = userMapper.selectById(reviewerId);
         ExpertScheduleApply apply = applyMapper.selectById(id);
         if (apply == null) throw new BusinessException(404, "申请不存在");
+        if (!("APPROVED".equals(dto.getStatus()) || "REJECTED".equals(dto.getStatus())))
+            throw new BusinessException(400,"无效审批状态");
         apply.setStatus(dto.getStatus());
         apply.setReviewerId(reviewerId);
         apply.setReviewerName(reviewer != null ? reviewer.getRealName() : "");
         apply.setReviewComment(dto.getComment());
         apply.setReviewTime(LocalDateTime.now());
-        applyMapper.updateById(apply);
+        if (applyMapper.update(apply, new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<ExpertScheduleApply>()
+                .eq("id",id).eq("status","PENDING").eq("is_deleted",0)) != 1)
+            throw new BusinessException(409,"申请已处理，请刷新");
         if (apply.getExpertId() != null) {
             Expert applicant = expertMapper.selectById(apply.getExpertId());
             if (applicant != null && applicant.getUserId() != null) {

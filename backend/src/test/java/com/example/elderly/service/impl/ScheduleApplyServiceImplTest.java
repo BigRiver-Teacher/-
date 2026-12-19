@@ -46,6 +46,7 @@ class ScheduleApplyServiceImplTest {
         assertThatThrownBy(() -> service.review(9L, supervisor, 7L, request))
                 .isInstanceOf(BusinessException.class).hasMessageContaining("本社区以外");
         verify(applyMapper, never()).updateById((CaregiverScheduleApply) any());
+        verify(applyMapper, never()).update(any(CaregiverScheduleApply.class),any());
         verify(notificationHelper, never()).notify(any(), any(), any(), any(), any());
     }
 
@@ -68,6 +69,7 @@ class ScheduleApplyServiceImplTest {
         applicant.setUserId(11L);
         when(applyMapper.selectById(3L)).thenReturn(application);
         when(userMapper.selectById(8L)).thenReturn(reviewer);
+        when(applyMapper.update(org.mockito.ArgumentMatchers.eq(application),any())).thenReturn(1);
         when(expertMapper.selectById(5L)).thenReturn(applicant);
         ExpertScheduleReviewDTO request = new ExpertScheduleReviewDTO();
         request.setStatus("APPROVED");
@@ -77,7 +79,7 @@ class ScheduleApplyServiceImplTest {
 
         assertThat(application.getStatus()).isEqualTo("APPROVED");
         assertThat(application.getReviewerName()).isEqualTo("审核人");
-        verify(applyMapper).updateById(application);
+        verify(applyMapper).update(org.mockito.ArgumentMatchers.eq(application),any());
         verify(notificationHelper).notify(11L, "请假审批结果", "您的请假申请已通过", "SYSTEM", "/expert/schedule");
     }
 }

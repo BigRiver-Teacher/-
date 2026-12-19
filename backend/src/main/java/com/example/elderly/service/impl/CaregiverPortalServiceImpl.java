@@ -50,6 +50,8 @@ public class CaregiverPortalServiceImpl implements CaregiverPortalService {
         List<Long> elderIds = elderCaregiverMapper.selectElderIdsByCaregiverUserId(userId);
         Long taskCount = scheduleTaskMapper.selectCount(new LambdaQueryWrapper<ScheduleTask>()
                 .eq(ScheduleTask::getHandlerId, userId)
+                .and(w -> w.isNull(ScheduleTask::getElderId).or().inSql(ScheduleTask::getElderId,
+                    "SELECT elder_id FROM care_active_relation WHERE user_id=" + userId))
                 .ge(ScheduleTask::getTaskDate, LocalDate.now().atStartOfDay())
                 .lt(ScheduleTask::getTaskDate, LocalDate.now().plusDays(1).atStartOfDay()));
         long alertCount = elderIds.isEmpty() ? 0 : alertMapper.selectCount(new LambdaQueryWrapper<Alert>()
@@ -73,6 +75,8 @@ public class CaregiverPortalServiceImpl implements CaregiverPortalService {
     public List<ScheduleTask> tasks(Long userId) {
         return scheduleTaskMapper.selectList(new LambdaQueryWrapper<ScheduleTask>()
                 .eq(ScheduleTask::getHandlerId, userId)
+                .and(w -> w.isNull(ScheduleTask::getElderId).or().inSql(ScheduleTask::getElderId,
+                    "SELECT elder_id FROM care_active_relation WHERE user_id=" + userId))
                 .ge(ScheduleTask::getTaskDate, LocalDate.now().atStartOfDay())
                 .lt(ScheduleTask::getTaskDate, LocalDate.now().plusDays(1).atStartOfDay())
                 .orderByAsc(ScheduleTask::getPriority));

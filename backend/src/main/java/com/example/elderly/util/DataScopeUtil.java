@@ -24,6 +24,7 @@ public class DataScopeUtil {
 
     @Resource
     private UserMapper userMapper;
+    @Resource private org.springframework.jdbc.core.JdbcTemplate db;
     @Resource
     private ElderCaregiverMapper elderCaregiverMapper;
     @Resource
@@ -44,14 +45,16 @@ public class DataScopeUtil {
         }
         String role = user.getRole();
         // 管理员与员工：不限制
-        if (role == null || "admin".equals(role) || "staff".equals(role)) {
+        if (role == null || !"active".equalsIgnoreCase(user.getStatus())) return Collections.emptyList();
+        if ("admin".equals(role) || "staff".equals(role)) {
             return null;
         }
         switch (role) {
             case "expert":
                 return elderExpertMapper.selectElderIdsByExpertUserId(userId);
-            case "caregiver":
             case "supervisor":
+                return db.queryForList("SELECT id FROM care_resident WHERE community=? AND community<>''", Long.class,user.getCommunity());
+            case "caregiver":
                 return elderCaregiverMapper.selectElderIdsByCaregiverUserId(userId);
             case "elder":
                 return elderFamilyMapper.selectElderIdsByFamilyUserId(userId);

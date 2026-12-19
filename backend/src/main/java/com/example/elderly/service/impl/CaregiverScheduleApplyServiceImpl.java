@@ -60,6 +60,7 @@ public class CaregiverScheduleApplyServiceImpl implements CaregiverScheduleApply
 
     @Override
     public List<CaregiverScheduleApply> all(Caregiver supervisor) {
+        if (!StringUtils.hasText(supervisor.getCommunity())) return List.of();
         return applyMapper.selectList(new LambdaQueryWrapper<CaregiverScheduleApply>()
                 .eq(CaregiverScheduleApply::getIsDeleted, 0)
                 .eq(StringUtils.hasText(supervisor.getCommunity()), CaregiverScheduleApply::getCommunity, supervisor.getCommunity())
@@ -72,14 +73,19 @@ public class CaregiverScheduleApplyServiceImpl implements CaregiverScheduleApply
         User reviewer = userMapper.selectById(reviewerId);
         CaregiverScheduleApply apply = applyMapper.selectById(id);
         if (apply == null) throw new BusinessException(404, "申请不存在");
+        if (!StringUtils.hasText(supervisor.getCommunity())) throw new BusinessException(403,"主管未绑定社区");
         SupervisorCommunityRules.requireCommunityAccess(
                 supervisor.getCommunity(), apply.getCommunity(), "无权审批本社区以外的申请");
+        if (!("APPROVED".equals(dto.getStatus()) || "REJECTED".equals(dto.getStatus())))
+            throw new BusinessException(400,"无效审批状态");
         apply.setStatus(dto.getStatus());
         apply.setReviewerId(reviewerId);
         apply.setReviewerName(reviewer != null ? reviewer.getRealName() : "");
         apply.setReviewComment(dto.getComment());
         apply.setReviewTime(LocalDateTime.now());
-        applyMapper.updateById(apply);
+        if (applyMapper.update(apply, new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<CaregiverScheduleApply>()
+                .eq("id",id).eq("status","PENDING").eq("is_deleted",0)) != 1)
+            throw new BusinessException(409,"申请已处理，请刷新");
         if (apply.getCaregiverId() != null) {
             Caregiver applicant = caregiverMapper.selectById(apply.getCaregiverId());
             if (applicant != null && applicant.getUserId() != null) {

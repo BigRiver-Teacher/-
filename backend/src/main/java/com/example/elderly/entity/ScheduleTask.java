@@ -42,4 +42,7 @@ public class ScheduleTask extends BaseEntity {
     private String note;
     @Schema(description = "任务日期")
     private LocalDateTime taskDate;
+    private String businessType;
+    private Long businessId;
+    private Long initiatorId;
 }
