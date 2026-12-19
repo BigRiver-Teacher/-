@@ -58,6 +58,8 @@ def run():
         url='/care/exceptions/'+str(e['id'])+'/review'
         api(6,'POST',url,dict(note='异常已跟进'))
         api(6,'POST',url,dict(note='再次处理'),409)
+    assert api(4,'GET','/elder/portal/care?elderId=920003')['total']==0
+    assert any(r['id']==vid for r in api(4,'GET','/elder/portal/care?elderId=920001')['list'])
     path=f'/elder/portal/care/{vid}'
     api(5,'GET',path,code=403)
     api(4,'GET',path+'?elderId=920003',code=403)
@@ -77,6 +79,36 @@ def run():
     api(4,'POST',path+'/feedback',dict(rating=4),409)
     assert api(4,'GET',path)['feedback']['rating']==5
     print('OK service and privacy',vid)
+
+
+def normal(after_plan):
+    import time
+    data=plan()
+    vid=api(6,'POST','/care/visits',data)
+    after_plan()
+    path=f'/care/visits/{vid}'
+    assert any(x['id']==str(vid) for x in api(3,'GET','/work-center/items?type=VISIT')['list'])
+    api(3,'POST',path+'/checkins',dict(kind='IN'))
+    started=time.monotonic()
+    consent('MEAL',0,True)
+    consent('MEAL',910004,True)
+    api(3,'POST',f'/care/photos?visitId={vid}&item=MEAL',files={'file':photo('green')})
+    for item in data['items']:
+        api(3,'POST',path+'/items',dict(item=item,status='DONE',note='足时服务测试'))
+    api(3,'POST',path+'/observation',dict(mental='良好',food='正常',sleep='正常',mobility='独立活动',mood='平稳',medication='无需提醒',discomfort='无',severity='NORMAL'))
+    time.sleep(max(0,61-(time.monotonic()-started)))
+    api(3,'POST',path+'/checkins',dict(kind='OUT'))
+    api(3,'POST',path+'/submit')
+    internal=api(6,'GET',path)
+    assert not internal['exceptions'] and internal['duration_seconds']>=60
+    family=f'/elder/portal/care/{vid}'
+    public=api(4,'GET',family+'?elderId=920001')
+    assert all(public[k]==internal[k] for k in ['checkin_at','checkout_at','caregiver','duration_seconds','status'])
+    assert sum(len(x.get('photos',[])) for x in public['items'])==1
+    api(4,'POST',family+'/feedback',dict(rating=5,feedback='已确认服务'))
+    assert api(3,'GET',path)['feedbacks'][0]['rating']==5
+    assert api(4,'GET','/elder/portal/care?elderId=920001&size=1')['seconds']>=60
+    print('OK full duration, no exception, authorized photo and feedback',vid,internal['duration_seconds'])
 
 
 if __name__=='__main__':

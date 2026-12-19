@@ -1,0 +1,57 @@
+{
+  "prefix": "/api",
+  "endpoints": [
+    "GET /care/config",
+    "GET /care/residents",
+    "GET /elder/{id}/primary-caregiver",
+    "PUT /elder/{id}/primary-caregiver PrimaryController.Choice",
+    "GET /work-center/summary",
+    "GET /work-center/items",
+    "GET /alert/{id}/timeline",
+    "POST /alert/{id}/workflow AlarmFlow.Command",
+    "GET /risk/assessments",
+    "GET /risk/assessments/{elder}",
+    "POST /risk/assessments/{elder}/refresh",
+    "POST /risk/reviews/{elder}/{kind} RiskService.Note",
+    "GET /care/visits",
+    "GET /care/visits/{id}",
+    "POST /care/visits VisitService.Plan",
+    "POST /care/visits/{id}/checkins VisitService.Clock",
+    "POST /care/visits/{id}/items VisitService.Item",
+    "POST /care/visits/{id}/observation VisitService.Observation",
+    "POST /care/visits/{id}/submit",
+    "POST /care/visits/{id}/cancel VisitController.Note",
+    "POST /care/visits/{id}/emergency VisitController.Note",
+    "GET /care/exceptions",
+    "POST /care/exceptions/{id}/review VisitController.Note",
+    "GET /elder/portal/care",
+    "GET /elder/portal/care/{id}",
+    "POST /elder/portal/care/{id}/feedback VisitController.Feedback",
+    "GET /care/consents",
+    "POST /care/consents CarePhotos.Consent",
+    "POST /care/photos",
+    "GET /care/photos/{id}"
+  ],
+  "requestTypes": {
+    "PrimaryController.Choice": "PrimaryChoice",
+    "AlarmFlow.Command": "WorkflowCommand",
+    "RiskService.Note": "RiskNote",
+    "VisitService.Plan": "VisitPlan",
+    "VisitService.Clock": "VisitClock",
+    "VisitService.Item": "VisitItem",
+    "VisitService.Observation": "Observation",
+    "VisitController.Note": "VisitNote",
+    "VisitController.Feedback": "Feedback",
+    "CarePhotos.Consent": "ConsentChange"
+  },
+  "responses": {
+    "WorkItem.WorkItem": "WorkItem",
+    "RiskRules.Factor": "Factor"
+  },
+  "dictionaries": {
+    "VisitService.ITEMS": "items",
+    "VisitService.RESULTS": "results",
+    "VisitService.LABEL": "states",
+    "AlarmFlow.LABEL": "alarmNodes"
+  }
+}

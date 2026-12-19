@@ -80,7 +80,10 @@ def run():
         saved = api(1,'POST','/space/inspection',dict(record,requestId=uuid.uuid4().hex,result=result))
         assert saved['safetyRating']==grade==api(1,'GET',f'/space/{sid}')['space']['safetyRating']
     api(1,'POST','/space/inspection',dict(record,result='UNKNOWN',requestId=None),400)
+    filtered=api(1,'GET','/space/list?safetyRating=B&size=200')['list']
+    assert any(r['id']==sid and r['safetyRating']=='B' for r in filtered)
     print('OK alerts, inspections, attachments', aid, sid)
+    return sid,path
 
 
 if __name__ == '__main__':

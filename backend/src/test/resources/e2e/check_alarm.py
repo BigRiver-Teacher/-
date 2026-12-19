@@ -7,7 +7,12 @@ from concurrent.futures import ThreadPoolExecutor
 def create(elder=920001):
     key = uuid4().hex
     body = dict(elderName='测试',elderId=elder,detectionTaskId=key,eventId=7,startFrame=1,endFrame=91,confidence=.87)
-    aid = api(1,'POST','/alert/create',body)
+    # Authenticate before the two simultaneous writes, using the same event key.
+    api(1,'GET','/care/residents')
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        result=list(pool.map(lambda _:api(1,'POST','/alert/create',body),range(2)))
+    aid=result[0]
+    assert result[1]==aid
     assert api(1,'POST','/alert/create',body)==aid
     return str(aid)
 
@@ -21,12 +26,15 @@ def detail(aid,n=1):
 
 
 def run():
+    api(6,'PUT','/elder/920001/primary-caregiver',dict(caregiverId=940001))
     aid=create()
     print('AI',aid)
     row=detail(aid,3)
     assert row['workflow_node']=='WAIT' and row['owner_user_id']==910003
     assert datetime.fromisoformat(row['response_due'])-datetime.fromisoformat(row['create_time'])==timedelta(minutes=3)
     assert not row['escalated_at']
+    assert [p['phone'] for p in row['contacts']]==['13999910004']
+    assert 'contacts' not in detail(aid,4)
     assert any(i['id']==aid for i in api(3,'GET','/work-center/items?type=ALERT&size=200')['list'])
     for path in ['process/'+aid,'ignore/'+aid,'batch-process','batch-ignore']:
         api(1,'PUT','/alert/'+path,dict(ids=[aid],handleNote='旧版'),409)
