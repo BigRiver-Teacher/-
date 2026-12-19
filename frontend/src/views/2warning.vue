@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
+import { useRouter as useAlarmRouter } from 'vue-router'
+const alarmRouter=useAlarmRouter()
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Warning,
@@ -215,6 +217,7 @@ function handleView(row: any) {
 }
 
 function handleProcess(row: any) {
+  if(row.workflowNode)return alarmRouter.push({path:'/care/alerts',query:{id:row.id}})
   currentWarning.value = row
   dialogTitle.value = '处理预警'
   handleForm.handler = ''
@@ -223,6 +226,7 @@ function handleProcess(row: any) {
 }
 
 function handleDelete(row: any) {
+  if(row.workflowNode)return ElMessage.warning('请进入告警处置流程')
   ElMessageBox.confirm(`确定要忽略 "${row.elderlyName}" 的预警记录吗？`, '忽略确认', {
     confirmButtonText: '确定忽略',
     cancelButtonText: '取消',

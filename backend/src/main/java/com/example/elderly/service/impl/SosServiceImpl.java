@@ -33,6 +33,7 @@ public class SosServiceImpl implements SosService {
     private final ElderCaregiverMapper elderCaregiverMapper;
     private final CareGiverMapper caregiverMapper;
     private final NotificationHelper notificationHelper;
+    @jakarta.annotation.Resource private com.example.elderly.care.AlarmFlow flow;
 
     @Override
     public Elder currentElder(Long userId) {
@@ -75,6 +76,9 @@ public class SosServiceImpl implements SosService {
         sos.setRelateAlertCode(String.valueOf(alert.getId()));
         sosRecordMapper.updateById(sos);
 
+        if (flow != null && flow.enabled()) {
+            flow.start(alert.getId(),elder.getId(),"SOS",null);
+        } else {
         List<ElderCaregiver> relations = elderCaregiverMapper.selectList(new LambdaQueryWrapper<ElderCaregiver>()
                 .eq(ElderCaregiver::getElderId, elder.getId())
                 .eq(ElderCaregiver::getIsDeleted, 0));
@@ -86,13 +90,15 @@ public class SosServiceImpl implements SosService {
                         elder.getName() + " 发起紧急呼救，请尽快响应", "ALERT", "/caregiver/alert");
             }
         }
+        }
         notificationHelper.sms(elder.getName(), elder.getPhone(), "EMERGENCY",
                 "【朝夕护行】" + elder.getName() + " 已发起一键呼救，请及时确认老人安全");
 
         Map<String, Object> result = new HashMap<>();
         result.put("sosId", sos.getId());
-        result.put("alertId", alert.getId());
-        result.put("alertCode", alert.getId());
+        Object publicId = alert.getId() > 9007199254740991L ? alert.getId().toString() : alert.getId();
+        result.put("alertId", publicId);
+        result.put("alertCode", publicId);
         return result;
     }
 }

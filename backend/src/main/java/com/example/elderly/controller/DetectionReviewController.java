@@ -36,7 +36,7 @@ public class DetectionReviewController {
         boolean falseAlarm = "FALSE_ALARM".equals(review.result());
         if ((!falseAlarm && !"CONFIRMED".equals(review.result())) || (falseAlarm && reason.isEmpty()) || reason.length()>1000)
             throw new BusinessException(400,"请填写核实结果，误报必须说明原因");
-        if (db.queryForList("SELECT id FROM alert WHERE id=? AND is_deleted=0 AND detection_task_id IS NOT NULL FOR UPDATE",id).isEmpty())
+        if (db.queryForList("SELECT id FROM alert WHERE id=? AND workflow_node IS NULL AND is_deleted=0 AND detection_task_id IS NOT NULL FOR UPDATE",id).isEmpty())
             throw new BusinessException(404,"没有可核实的检测记录");
         db.update("INSERT INTO alert_verification(alert_id,review_result,false_alarm_reason,reviewer_id) VALUES(?,?,?,?)",
             id,review.result(),falseAlarm ? reason : null, LoginUserUtil.getUserId());

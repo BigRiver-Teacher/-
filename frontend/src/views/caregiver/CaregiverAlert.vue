@@ -63,8 +63,9 @@
         </el-table-column>
         <el-table-column label="操作" width="140" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="row.status === 'pending'" link type="primary" @click="openProcess(row)">处理</el-button>
-            <el-button v-if="row.status === 'pending'" link type="info" @click="doIgnore(row)">忽略</el-button>
+            <el-button v-if="row.workflowNode" type="danger" link @click="$router.push({path:'/care/alerts',query:{id:row.id}})">处置流程</el-button>
+            <el-button v-if="!row.workflowNode && row.status === 'pending'" link type="primary" @click="openProcess(row)">处理</el-button>
+            <el-button v-if="!row.workflowNode && row.status === 'pending'" link type="info" @click="doIgnore(row)">忽略</el-button>
           </template>
         </el-table-column>
       </el-table>

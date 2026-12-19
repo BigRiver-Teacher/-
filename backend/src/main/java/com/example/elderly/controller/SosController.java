@@ -22,11 +22,19 @@ import java.util.Map;
 @RequestMapping("/api/elder/sos")
 public class SosController {
     private final SosService sosService;
+    private final com.example.elderly.mapper.ElderMapper elders;
+    private final com.example.elderly.care.CareAccess access;
 
     @PostMapping
     public Result<Map<String, Object>> sos(@RequestBody(required = false) Map<String, String> body) {
         Long userId = SecurityUtil.getLoginUserId();
-        Elder elder = sosService.currentElder(userId);
+        var actor=access.actor();
+        com.example.elderly.care.CareAccess.allow(actor.family());
+        Elder elder;
+        if(body!=null && body.get("elderId")!=null){
+            Long id=Long.valueOf(body.get("elderId"));
+            access.require(actor,id);elder=elders.selectById(id);
+        }else elder = sosService.currentElder(userId);
         if (elder == null) {
             throw new BusinessException(404, "未关联老人档案");
         }

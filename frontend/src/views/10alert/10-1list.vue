@@ -181,7 +181,7 @@
         border
         @selection-change="handleSelectionChange"
       >
-        <el-table-column type="selection" width="45" align="center" />
+        <el-table-column type="selection" :selectable="row=>!row.workflowNode" width="45" align="center" />
         <el-table-column label="序号" width="60" align="center">
           <template #default="{ $index }">
             <span style="font-size: 12px; color: #999">
@@ -223,12 +223,13 @@
         <el-table-column label="操作" width="300" fixed="right" align="center">
           <template #default="{ row, $index }">
             <div class="action-buttons">
+              <el-button v-if="row.workflowNode" type="danger" link @click="$router.push({path:'/care/alerts',query:{id:row.id}})">处置流程</el-button>
               <el-button size="small" type="primary" link @click="handleView(row, $index)">
                 <el-icon><View /></el-icon>
                 详情
               </el-button>
               <el-button
-                v-if="row.status === 'pending' || row.status === 'processing'"
+                v-if="!row.workflowNode && (row.status === 'pending' || row.status === 'processing')"
                 size="small"
                 type="success"
                 link
@@ -238,7 +239,7 @@
                 处理
               </el-button>
               <el-button
-                v-if="row.status === 'pending'"
+                v-if="!row.workflowNode && row.status === 'pending'"
                 size="small"
                 type="info"
                 link
@@ -247,7 +248,7 @@
                 <el-icon><CircleClose /></el-icon>
                 忽略
               </el-button>
-              <el-button size="small" type="danger" link @click="handleDelete($index)">
+              <el-button size="small" type="danger" link v-if="!row.workflowNode" @click="handleDelete($index)">
                 <el-icon><Delete /></el-icon>
                 删除
               </el-button>
@@ -347,12 +348,12 @@
             <span class="detail-value">{{ detailData.handleNote }}</span>
           </div>
         </div>
-        <DetectionReview v-if="detailData.detectionTaskId" :id="detailData.id" />
+        <DetectionReview v-if="detailData.detectionTaskId && !detailData.workflowNode" :id="detailData.id" />
       </div>
       <template #footer>
         <el-button @click="detailVisible = false">关闭</el-button>
         <el-button
-          v-if="detailData?.status === 'pending'"
+          v-if="!detailData?.workflowNode && detailData?.status === 'pending'"
           type="primary"
           @click="
             () => {

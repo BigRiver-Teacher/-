@@ -69,6 +69,8 @@ public class AlertController {
         vo.setVideoId(a.getVideoId());
         vo.setStartFrame(a.getStartFrame());
         vo.setEndFrame(a.getEndFrame());
+        vo.setWorkflowNode(a.getWorkflowNode());
+        vo.setBusinessSource(a.getBusinessSource());
         return vo;
     }
     @PutMapping("/process/{id}")

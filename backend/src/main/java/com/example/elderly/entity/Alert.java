@@ -68,4 +68,6 @@ public class Alert extends BaseEntity {
     private String videoId;
     private Integer startFrame;
     private Integer endFrame;
+    private String workflowNode;
+    private String businessSource;
 }

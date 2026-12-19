@@ -31,6 +31,13 @@ import java.util.List;
 public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements AlertService {
 
     @Resource
+    private com.example.elderly.care.AlarmFlow flow;
+
+    private void legacy(Alert alert) {
+        if (alert.getWorkflowNode() != null) throw new BusinessException(409,"请进入告警处置流程");
+    }
+
+    @Resource
     private DataScopeUtil dataScopeUtil;
 
     @Resource
@@ -87,6 +94,7 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
         }
         // 归属校验：非管理员只能处置本人服务对象的告警，防止按 ID 越权
         dataScopeUtil.assertElderAccessible(alert.getElderId());
+        legacy(alert);
         alert.setStatus(AlertHandleStatusEnum.RESOLVED.getCode());
         alert.setHandler(dto.getHandler());
         alert.setHandleNote(dto.getHandleNote());
@@ -105,6 +113,7 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
         }
         // 归属校验：非管理员只能忽略本人服务对象的告警
         dataScopeUtil.assertElderAccessible(alert.getElderId());
+        legacy(alert);
         alert.setStatus(AlertHandleStatusEnum.IGNORED.getCode());
         alert.setRead(1);
         return updateById( alert);
@@ -116,10 +125,8 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
         if(alert==null){
             return false;
         }
-        // 归属校验：非管理员只能标记本人服务对象的告警为已读
         dataScopeUtil.assertElderAccessible(alert.getElderId());
-        alert.setRead(1);
-        return updateById( alert);
+        return update(new LambdaUpdateWrapper<Alert>().eq(Alert::getId,id).set(Alert::getRead,1));
     }
 
     @Override
@@ -132,6 +139,7 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
             }
             // 归属校验：任一记录越权都会抛 403 并整批回滚（前端只会选中本人范围数据）
             dataScopeUtil.assertElderAccessible(alert.getElderId());
+            legacy(alert);
             alert.setStatus(AlertHandleStatusEnum.RESOLVED.getCode());
             alert.setHandler(dto.getHandle());
             alert.setHandleNote(dto.getHandleNote());
@@ -152,6 +160,7 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
             }
             // 归属校验：任一记录越权都会抛 403 并整批回滚
             dataScopeUtil.assertElderAccessible(alert.getElderId());
+            legacy(alert);
             alert.setStatus(AlertHandleStatusEnum.IGNORED.getCode());
             alert.setRead(1);
             updateById(alert);
@@ -207,6 +216,7 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
                 throw new BusinessException(409, "该事件已关联其他记录，请核对");
             return prior.getId();
         }
+        if (detection && flow.enabled()) flow.start(alert.getId(),alert.getElderId(),"AI",null);
         return alert.getId();
     }
 }

@@ -18,6 +18,8 @@ export interface AlertVO extends DetectionLink {
   elderlyName: string
   elderlyId: number
   warningType: string
+  workflowNode?: string
+  businessSource?: string
   priority: string
   description: string
   time: string

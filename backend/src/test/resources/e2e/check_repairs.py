@@ -47,7 +47,9 @@ def run():
     review = f'/alert/{aid}/verification'
     api(3,'GET',review,code=403)
     api(1,'POST',review,dict(result='FALSE_ALARM'),400)
-    api(1,'POST',review,dict(result='FALSE_ALARM',reason='主动坐下'))
+    workflow = f'/alert/{aid}/workflow'
+    api(1,'POST',workflow,dict(action='ACCEPT'))
+    api(1,'POST',workflow,dict(action='FALSE_ALARM',note='主动坐下'))
     audit = api(1,'GET',review)
     assert audit[0]['reviewerId']==910001 and audit[0]['reason']=='主动坐下'
     api(1,'POST','/space',dict(code=tag,name='测试居室'+tag[:4],building='测试楼',floor='1层',elderId=920001,
