@@ -1,5 +1,6 @@
 package com.example.elderly.controller;
 
+import com.example.elderly.annotation.RequireRole;
 import com.example.elderly.common.PageResult;
 import com.example.elderly.common.Result;
 import com.example.elderly.dto.device.DeviceBindDTO;
@@ -17,6 +18,8 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/device")
+// 设备增删改绑与列表仅管理端使用（6device / 3-1base / 9profile）
+@RequireRole({"admin", "staff"})
 public class DeviceController {
     private final IDeviceService deviceService;
     @GetMapping("/list")

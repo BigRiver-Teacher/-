@@ -118,6 +118,7 @@ import ListManagePage from '@/components/ListManagePage.vue'
 import { getHealthNoteList, addHealthNote, type HealthNote } from '@/api/healthNote'
 import { getFallList, type FallVO } from '@/api/fall'
 import { getMyElders, getCaregiverMe, type CaregiverElder } from '@/api/caregiverPortal'
+import { statusText } from '@/utils/statusText'
 
 const activeTab = ref('note')
 const notes = ref<HealthNote[]>([])
@@ -129,12 +130,18 @@ const addVisible = ref(false)
 const myName = ref('')
 const addForm = ref({ elderId: undefined as number | undefined, noteType: 'BLOOD_PRESSURE', importance: 'NORMAL', content: '' })
 
-const noteTypeText = (t: string) => ({ BLOOD_PRESSURE: '血压记录', DAILY_CHECK: '日常巡视', MEDICATION: '用药记录', OTHER: '其他' }[t] || t)
-const importanceText = (i: string) => ({ NORMAL: '普通', IMPORTANT: '重要', URGENT: '紧急' }[i] || i)
-const importanceType = (i: string) => ({ NORMAL: 'info', IMPORTANT: 'warning', URGENT: 'danger' }[i] as any || 'info')
-const severityText = (s: string) => ({ MILD: '轻度', MODERATE: '中度', SEVERE: '重度' }[s] || s)
+const noteTypeText = (t: string) => statusText(t, 'healthNoteType')
+const importanceText = (i: string) => statusText(i, 'priority')
+const importanceType = (i: string) => ({ NORMAL: 'info', IMPORTANT: 'warning', URGENT: 'danger' }[(i || '').toUpperCase()] as any || 'info')
+const severityText = (s: string) => statusText(s, 'severity')
 const severityType = (s: string) => ({ MILD: 'info', MODERATE: 'warning', SEVERE: 'danger' }[s] as any || 'info')
 const fmt = (t?: string) => (t ? String(t).replace('T', ' ').slice(0, 16) : '-')
+
+// 写入后端的是本地墙上时间，不能用 toISOString()（那是 UTC，北京时间会少 8 小时）
+function toLocalDateTime(d = new Date()) {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
 
 const stats = computed(() => [
   { iconComponent: 'Edit', value: notes.value.length, label: '健康备注', iconBgColor: '#e6f7ff', iconColor: '#409eff' },
@@ -207,7 +214,7 @@ async function confirmAdd() {
     await addHealthNote({
       elderId: addForm.value.elderId,
       elderName: elder?.name || '',
-      recordTime: new Date().toISOString().slice(0, 19),
+      recordTime: toLocalDateTime(),
       recorder: myName.value,
       noteType: addForm.value.noteType,
       content: addForm.value.content,

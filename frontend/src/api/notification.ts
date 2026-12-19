@@ -12,14 +12,21 @@ export interface NotificationVO {
   link?: string
 }
 
-// ===== 通知列表（分页） =====
-export function getNotificationList(params: {
-  // 阶段2：统一为 page/size；后端兼容 pageNum/pageSize 与 current 别名
+/** 后端 NotificationController 使用 pageNum/pageSize 查询参数。
+ * page/size 保留为兼容旧调用方，发送请求时会归一化为后端字段。 */
+export interface NotificationPageQuery {
+  pageNum?: number
+  pageSize?: number
   page?: number
   size?: number
-}) {
+}
+
+// ===== 通知列表（分页） =====
+export function getNotificationList(params: NotificationPageQuery = {}) {
+  const pageNum = params.pageNum ?? params.page ?? 1
+  const pageSize = params.pageSize ?? params.size ?? 10
   return request.get<Result<PageVO<NotificationVO>>>('/notification/list', {
-    params,
+    params: { pageNum, pageSize },
   })
 }
 

@@ -22,10 +22,16 @@ import {
   CircleCheck,
   CircleClose,
   Plus,
+  VideoCamera,
 } from '@element-plus/icons-vue'
 import { useAlertStore } from '@/stores/alertStore'
+import { statusText } from '@/utils/statusText'
+import FallDetectDialog from '@/views/ai/FallDetectDialog.vue'
 
 const alertStore = useAlertStore()
+
+// ===== AI 视频检测弹窗 =====
+const detectVisible = ref(false)
 
 // ===== 统计数据（直接从 store 获取） =====
 const stats = computed(() => ({
@@ -137,8 +143,10 @@ const dialogVisible = ref(false)
 const dialogTitle = ref('处理预警')
 const currentWarning = ref<any>(null)
 const handleForm = reactive({
-  process: '',
-  result: '',
+  // 字段名与后端 AlertProcessDTO(handler/handleNote) 保持一致，
+  // 原来写成 process/result 与模板、提交逻辑用的 handler/handleNote 不一致，容易踩坑
+  handler: '',
+  handleNote: '',
 })
 
 // ===== 查看详情弹框 =====
@@ -191,15 +199,9 @@ const getStatusType = (status: string) => {
   return map[status] || 'info'
 }
 
-const getStatusText = (status: string) => {
-  const map: Record<string, string> = { pending: '待处理', processing: '处理中', resolved: '已处理', ignored: '已忽略' }
-  return map[status] || status
-}
+const getStatusText = (status: string) => statusText(status, 'alertStatus')
 
-const getPriorityText = (priority: string) => {
-  const map: Record<string, string> = { high: '高优先级', medium: '中优先级', low: '低优先级' }
-  return map[priority] || priority
-}
+const getPriorityText = (priority: string) => statusText(priority, 'alertLevel')
 
 const getPriorityType = (priority: string) => {
   const map: Record<string, string> = { high: 'danger', medium: 'warning', low: 'info' }
@@ -311,6 +313,10 @@ onUnmounted(() => {
         跌倒预警
       </h2>
       <div class="header-actions">
+        <el-button type="warning" size="default" @click="detectVisible = true">
+          <el-icon><VideoCamera /></el-icon>
+          上传视频检测
+        </el-button>
         <el-button type="success" size="default" @click="addWarning">
           <el-icon><Plus /></el-icon>
           添加预警
@@ -508,7 +514,7 @@ onUnmounted(() => {
         <el-table-column prop="warningType" label="预警类型" width="120">
           <template #default="{ row }">
             <el-tag :type="row.priority === 'high' ? 'danger' : 'warning'" size="small">
-              {{ row.warningType }}
+              {{ statusText(row.warningType, 'alertType') }}
             </el-tag>
           </template>
         </el-table-column>
@@ -607,10 +613,10 @@ onUnmounted(() => {
           <span class="form-value">{{ currentWarning?.elderlyName }}</span>
         </el-form-item>
         <el-form-item label="预警类型">
-          <span class="form-value">{{ currentWarning?.warningType }}</span>
+          <span class="form-value">{{ statusText(currentWarning?.warningType, 'alertType') }}</span>
         </el-form-item>
         <el-form-item label="预警描述">
-          <span class="form-value">{{ currentWarning?.description }}</span>
+          <span class="form-value is-desc">{{ currentWarning?.description }}</span>
         </el-form-item>
         <el-form-item label="处理过程" required>
           <el-input
@@ -654,7 +660,7 @@ onUnmounted(() => {
           <div class="detail-item">
             <span class="detail-label">预警类型</span>
             <el-tag :type="detailData.priority === 'high' ? 'danger' : 'warning'" size="small">
-              {{ detailData.warningType }}
+              {{ statusText(detailData.warningType, 'alertType') }}
             </el-tag>
           </div>
           <div class="detail-item">
@@ -714,6 +720,9 @@ onUnmounted(() => {
         </el-button>
       </template>
     </el-dialog>
+
+    <!-- ===== AI 视频跌倒检测 ===== -->
+    <FallDetectDialog v-model="detectVisible" />
   </div>
 </template>
 
@@ -955,6 +964,9 @@ onUnmounted(() => {
 
 .field-value {
   color: #333;
+  /* AI 检测描述里带很长的标注视频地址，必须允许任意位置断行，否则会顶破卡片 */
+  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 .field-value.highlight {
@@ -1152,8 +1164,22 @@ onUnmounted(() => {
 }
 
 .form-value {
+  display: inline-block;
+  max-width: 100%;
   font-size: 14px;
+  line-height: 1.6;
   color: #333;
+  /* 长 URL / 无空格串在弹窗里也要折行，避免横向溢出被裁掉 */
+  white-space: normal;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+}
+
+/* 预警描述可能很长，限制高度并允许滚动，保证按钮区域始终可见 */
+.form-value.is-desc {
+  max-height: 120px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 /* ===== 响应式 ===== */

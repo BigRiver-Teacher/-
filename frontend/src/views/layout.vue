@@ -214,6 +214,22 @@
         </RouterView>
       </section>
     </main>
+
+    <!-- 从大屏跳转而来时显示：右下角返回对应大屏模块 -->
+    <el-tooltip
+      v-if="bigScreenOrigin"
+      :content="`返回${bigScreenOrigin.label}大屏`"
+      placement="top"
+    >
+      <button
+        type="button"
+        class="bigscreen-return"
+        aria-label="返回大屏"
+        @click="backToBigScreen"
+      >
+        <el-icon :size="24"><RefreshLeft /></el-icon>
+      </button>
+    </el-tooltip>
   </div>
 </template>
 
@@ -250,6 +266,7 @@ import {
   Search,
   Close,
   ArrowDown,
+  RefreshLeft,
 } from '@element-plus/icons-vue'
 import { RouterView, useRouter, useRoute } from 'vue-router'
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
@@ -259,9 +276,22 @@ import { useMenuStore } from '@/stores/menuStore'
 import { useNotificationStore } from '@/stores/notificationStore'
 import { useUserStore } from '@/stores/user'
 import { submitSos } from '@/api/elderPortal'
+import { bigScreenOrigin, clearBigScreenOrigin } from '@/utils/bigScreenOrigin'
 
 const router = useRouter()
 const route = useRoute()
+
+/** 返回来源大屏模块 */
+function backToBigScreen() {
+  const origin = bigScreenOrigin.value
+  if (!origin) return
+  // 地图预览大屏需要恢复跳转前所在的区域层级与地图视野
+  if (origin.path === '/echart/map') {
+    router.push({ path: origin.path, query: { restore: '1' } })
+    return
+  }
+  router.push(origin.path)
+}
 
 // ===== 菜单 Store（驱动侧边栏动态渲染） =====
 const menuStore = useMenuStore()
@@ -562,6 +592,8 @@ watch(activeTab, async () => {
 const handleSelect = (index: string) => {
   const path = index
   if (path) {
+    // 切换左侧导航后返回大屏按钮应立即消失
+    if (path !== route.path) clearBigScreenOrigin()
     const name = menuStore.findMenuNameByPath(path) || path
     const exists = tabs.value.some((tab) => tab.path === path)
     if (!exists) {
@@ -646,10 +678,22 @@ function markMailRead(id: number) {
 
 function handleMailClick(mail: any) {
   notificationStore.markRead(mail.id)
-  if (mail.link) {
-    router.push(mail.link)
-    mailVisible.value = false
+  mailVisible.value = false
+
+  const link = typeof mail.link === 'string' ? mail.link.trim() : ''
+  if (!link) {
+    return
   }
+  // 通知里的 link 可能是历史遗留路径（如 /health/weekly-report 已无对应页面）。
+  // 先解析路由：命中兜底 404（或完全没有匹配）就留在当前页并提示，
+  // 避免 router.push 跳到空白页，用户以为「点一下系统就挂了」。
+  const target = router.resolve(link)
+  const hitNotFound = target.matched.some((r) => r.name === 'NotFound')
+  if (!target.matched.length || hitNotFound) {
+    ElMessage.warning('该通知关联的页面已不存在，已标记为已读')
+    return
+  }
+  router.push(link)
 }
 
 function fmtTime(t: any) {
@@ -1463,6 +1507,52 @@ onUnmounted(() => {
   .mail-dropdown {
     width: 320px;
     right: -60px;
+  }
+}
+
+/* ===== 右下角返回大屏悬浮按钮 ===== */
+.bigscreen-return {
+  position: fixed;
+  right: 28px;
+  bottom: 28px;
+  z-index: 3000;
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  color: #fff;
+  background: linear-gradient(135deg, #1890ff 0%, #38bdf8 100%);
+  box-shadow:
+    0 8px 22px -6px rgba(24, 144, 255, 0.7),
+    0 0 0 4px rgba(24, 144, 255, 0.12);
+  cursor: pointer;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  animation: bigscreen-return-in 0.24s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+.bigscreen-return:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 12px 26px -6px rgba(24, 144, 255, 0.85),
+    0 0 0 5px rgba(24, 144, 255, 0.18);
+}
+
+.bigscreen-return:active {
+  transform: scale(0.94);
+}
+
+@keyframes bigscreen-return-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 

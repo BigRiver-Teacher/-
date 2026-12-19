@@ -1,5 +1,6 @@
 package com.example.elderly.util;
 
+import com.example.elderly.common.exception.BusinessException;
 import com.example.elderly.entity.User;
 import com.example.elderly.mapper.ElderCaregiverMapper;
 import com.example.elderly.mapper.ElderExpertMapper;
@@ -56,6 +57,22 @@ public class DataScopeUtil {
                 return elderFamilyMapper.selectElderIdsByFamilyUserId(userId);
             default:
                 return Collections.emptyList();
+        }
+    }
+
+    /**
+     * 校验当前登录用户是否可操作指定老人，不可操作时直接抛 403。
+     * 写操作（处置告警、删除档案等）必须调用，避免「列表过滤了、按 ID 直接改仍可越权」。
+     *
+     * @param elderId 目标老人ID；为空表示该记录未关联老人，直接放行
+     */
+    public void assertElderAccessible(Long elderId) {
+        if (elderId == null) {
+            return;
+        }
+        List<Long> accessible = getAccessibleElderIds(LoginUserUtil.getUserId());
+        if (accessible != null && !accessible.contains(elderId)) {
+            throw new BusinessException(403, "无权操作该老人的数据");
         }
     }
 }

@@ -35,13 +35,15 @@ public class InterventionServiceImpl extends ServiceImpl<InterventionMapper, Int
             wrapper.and(w -> w.like(Intervention::getName, dto.getKeyword()).or().like(Intervention::getCode, dto.getKeyword()));
         }
         if (StringUtils.hasText(dto.getType())){
-            wrapper.eq(Intervention::getType, dto.getType());
+            // 干预类型在 seed 里是大写常量（FALL_PREVENTION…），统一归一化后再比较
+            wrapper.eq(Intervention::getType, dto.getType().trim().toUpperCase());
         }
         if (StringUtils.hasText(dto.getStatus())){
-            wrapper.eq(Intervention::getStatus, dto.getStatus());
+            // 状态以 InterventionStatusEnum 的 code 为准（小写），兼容历史大写数据
+            wrapper.eq(Intervention::getStatus, dto.getStatus().trim().toLowerCase());
         }
         if (StringUtils.hasText(dto.getPriority())){
-            wrapper.eq(Intervention::getPriority, dto.getPriority());
+            wrapper.eq(Intervention::getPriority, dto.getPriority().trim().toLowerCase());
         }
         IPage<Intervention> pageData = baseMapper.selectPage(page, wrapper);
         PageVO<Intervention> vo = new PageVO<>();
@@ -56,8 +58,8 @@ public class InterventionServiceImpl extends ServiceImpl<InterventionMapper, Int
         Intervention entity = new Intervention();
         entity.setCode("INTER-" + System.currentTimeMillis());
         entity.setName(dto.getName());
-        entity.setType(dto.getType());
-        entity.setPriority(dto.getPriority());
+        entity.setType(dto.getType().trim().toUpperCase());
+        entity.setPriority(dto.getPriority().trim().toLowerCase());
         entity.setStatus("draft"); // 新建默认草稿
         entity.setLeader(dto.getLeader());
         entity.setTotalWeeks(dto.getTotalWeeks());
@@ -83,8 +85,8 @@ public class InterventionServiceImpl extends ServiceImpl<InterventionMapper, Int
     public void updateIntervention(Long id, InterventionSaveDTO dto) {
         Intervention entity = getById(id);
         entity.setName(dto.getName());
-        entity.setType(dto.getType());
-        entity.setPriority(dto.getPriority());
+        entity.setType(dto.getType().trim().toUpperCase());
+        entity.setPriority(dto.getPriority().trim().toLowerCase());
         entity.setLeader(dto.getLeader());
         entity.setTotalWeeks(dto.getTotalWeeks());
         entity.setFrequency(dto.getFrequency());
@@ -110,7 +112,7 @@ public class InterventionServiceImpl extends ServiceImpl<InterventionMapper, Int
     @Transactional(rollbackFor = Exception.class)
     public void auditIntervention(Long id, InterventionAuditDTO dto) {
         Intervention entity = getById(id);
-        entity.setStatus(dto.getStatus());
+        entity.setStatus(dto.getStatus().trim().toLowerCase());
         entity.setUpdateTime(LocalDateTime.now());
         updateById(entity);
     }

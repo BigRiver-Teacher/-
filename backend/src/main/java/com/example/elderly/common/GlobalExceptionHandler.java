@@ -11,6 +11,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -100,6 +101,18 @@ public class GlobalExceptionHandler {
         String name = e.getParameterName();
         log.warn("缺少必填参数: {}", name);
         Result<String> result = Result.fail(400, "缺少必要参数 " + name);
+        return ResponseEntity.status(400).body(result);
+    }
+
+    /**
+     * 上传文件超过大小限制 — HTTP 400
+     * 由 spring.servlet.multipart.max-file-size 触发，需在 RuntimeException 兜底前优先匹配，
+     * 否则会返回 500「服务器内部错误」，用户无法判断是文件过大。
+     */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<Result<String>> handleMaxUploadSize(MaxUploadSizeExceededException e) {
+        log.warn("上传文件超过大小限制: {}", e.getMessage());
+        Result<String> result = Result.fail(400, "上传文件超过大小限制，请压缩后重试");
         return ResponseEntity.status(400).body(result);
     }
 

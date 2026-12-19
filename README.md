@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | 前端 | Vue 3 + TypeScript + Vite + Element Plus + ECharts + Pinia | 5173（预览 4173） | 四端界面（管理员/专家/陪护/老人端，含陪护主管），同一登录页按手机号识别 5 类角色分端 |
 | 后端 | Spring Boot 3.3.4 + MyBatis-Plus + MySQL 8（Java 17） | 8080 | REST 接口、JWT 默认拒绝鉴权 + 服务端 RBAC、业务逻辑 |
-| 算法 | FastAPI + YOLO11n-pose + BoT-SORT + LSTM v2（八特征、二分类） | 8001 | 视频跌倒检测，输出 12 字段事件 JSON 与标注视频；可选 API Key 鉴权 |
+| 算法 | FastAPI + YOLO11n-pose + BoT-SORT + LSTM v2（八特征、二分类） | 8001 | 视频跌倒检测，输出 12 字段事件 JSON 与标注视频（含可解释 HUD、动作异常快提示）；可选 API Key 鉴权 |
 
 ## 目录结构
 
@@ -21,6 +21,10 @@ zhaoxi-huxing/
 │   ├── src/router/               路由与菜单权限映射
 │   ├── src/config/videoRegistry.json  视频引用记录（路径相对项目根目录）
 │   ├── src/utils/request.ts      axios 实例（baseURL=/api）
+│   ├── src/utils/amapLoader.ts   高德地图按需加载（仅地图选址/校验时加载）
+│   ├── src/components/screen3d/  Three.js 自绘地图（全国/省/市三级 + 南海小插图）
+│   ├── src/components/AddressInput.vue  地址输入 + 地图选址 + 合法性校验
+│   ├── src/assets/geo/           自绘地图 GeoJSON 与江西地形高程数据
 │   ├── public/videos/            监控演示视频（站点路径 /videos/xxx）
 │   └── vite.config.ts            dev 代理 /api → localhost:8080
 ├── backend/                      Spring Boot 后端
@@ -54,6 +58,9 @@ zhaoxi-huxing/
 │   └── .env.example
 ├── docs/                         架构说明、代码修改与使用说明、发布检查清单、技术路线图、流程图
 ├── scripts/                      Windows 一键初始化/启动/自检脚本
+│   ├── start-all.ps1/.bat        一键启动（环境检查 → 后端 → 前端 → 算法，含健康探测）
+│   └── 01~05、99-*.bat           建库、分模块启动、插入视频、自检
+├── start-all.bat                 根目录一键启动入口（双击即用）
 ├── LICENSE
 └── README.md
 ```
@@ -72,6 +79,23 @@ zhaoxi-huxing/
 ## 快速开始
 
 启动顺序：**数据库 → 后端(8080) → 前端(5173) → 算法服务(8001)**。
+
+### 一键启动（推荐）
+
+数据库已初始化过（库里已有 `elderly_care`）时，直接双击项目根目录的 **`start-all.bat`**：
+
+```
+start-all.bat                  # 等价于 powershell -ExecutionPolicy Bypass -File scripts\start-all.ps1
+scripts\start-all.bat -SkipAlgorithm   # 只起后端 + 前端
+scripts\start-all.ps1 -BackendPort 8081 -FrontendPort 5174 -AlgorithmPort 8002
+```
+
+脚本会依次完成：JDK / Node / Python 环境检查 → MySQL 3306 与端口占用检查 → 缺 jar 时自动
+`mvn package` → 起后端并等待 `/doc.html` 可访问 → 起前端（代理指向本次实际后端端口）→ 起算法
+并检查 `/health` 的 `loaded`。任一步失败会打印原因、处理建议，并把已启动进程的 `taskkill` 命令列出来；
+日志统一写入 `logs/`（`backend.log`、`frontend.log`、`algorithm.log` 及对应 `.error.log`）。
+
+> 脚本只检查 3306 是否监听、不负责建库建表。首次拉代码请先做下面的「第 0 步」。
 
 ### 第 0 步：初始化数据库
 
@@ -214,7 +238,9 @@ scripts\99-verify.bat
 
 ### 各端功能模块概览
 
-- **管理员端**：管理主页、跌倒预警、老人详情（基础档案/步态/跌倒/健康备注）、传感设备管理、专家康养咨询、陪护人员管理、个人主页、告警信息中心、居家空间档案、干预方案管理、日常康养日程、**对话监管（查看专家↔家属/老人全部对话）**、系统管理、组件与功能。
+- **管理员端**：管理主页、跌倒预警、老人详情（基础档案/步态/跌倒/健康备注）、传感设备管理、专家康养咨询、陪护人员管理、个人主页、告警信息中心、居家空间档案、干预方案管理、日常康养日程、**对话监管（查看专家↔家属/老人全部对话）**、系统管理、组件与功能、**地图预览大屏**（全国→江西→南昌→区县逐级下钻，区县层接入高德卫星图与老人光点，右侧实时统计老人/专家/陪护数量、小区占比、专家职称占比、陪护职称占比及人均负责指标）。
+- **地图预览与地址选址**：大屏页点击老人光点可查看档案并跳转至基础档案页，跳转后自动打开对应老人详情；后台页面右下角提供「返回大屏模块」悬浮按钮（切换左侧导航后自动消失，返回地图大屏时恢复跳转前的层级与视野）。老人/陪护/专家新增老人表单中的地址输入框支持高德“地图选址”（点选/搜索定位并自动回填详细地址）与手动输入地址合法性校验（地理编码校验，异常时提示但仍可提交）。
+- **数据互通**：地图大屏每次切换区域、页面重新聚焦或标签页恢复可见时都会重新拉取 `/api/map/elders`，前端在管理页面新增/修改的老人、专家、陪护及关联关系会同步反映到地图光点、右侧统计与环形图。
 - **专家端**：工作台、我的咨询（聊天+图片+家属评分）、排班请假（管理员审批）、老人健康档案（只读）、干预方案建议、个人中心。
 - **陪护端**：工作台、我负责的老人、今日任务、联系家属（聊天）、告警处置、健康记录、空间巡检、个人中心。
 - **陪护主管**：排班管理（课程表）、请假审批、全组视角 + 陪护端全部功能。
@@ -251,6 +277,8 @@ scripts\99-verify.bat
 | `FALL_DEVICE` | 空 | `cuda` / `cpu` / 留空自动 |
 | `FALL_CONFIDENCE_THRESHOLD` | `0.40` | 服务级跌倒置信度阈值（请求可用 `confidence` 覆盖） |
 | `FALL_COOLDOWN_FRAMES` | `90` | 服务级告警冷却帧数（请求可用 `cooldown` 覆盖） |
+| `FALL_HUD_MODE` | `compact` | 标注视频 HUD：`off` / `compact` / `detail`；仅展示，不参与判断 |
+| `FALL_FAST_HINT_ENABLED` | `true` | 动作异常快提示开关；仅展示，不创建事件/告警 |
 | `FALL_API_KEY` | 空 | 接口鉴权 Key。**留空则不启用鉴权**；设置后除 `/health` 与文档外，所有接口需带 `X-API-Key` 头 |
 | `FALL_MAX_UPLOAD_MB` | `500` | 上传视频大小上限（MB），超限返回 413 |
 | `FALL_PORT` | `8001` | 服务端口 |
@@ -263,6 +291,10 @@ scripts\99-verify.bat
 
 - 接口统一前缀 `/api`，代理目标见 `frontend/vite.config.ts`。
 - 监控页（`/echart/monitor`）的「监控1 / 监控2」视频由 `src/config/videoRegistry.json` 统一登记。
+- 高德地图相关配置（`frontend/.env.local`，可从 `.env.example` 复制）：
+  `VITE_AMAP_KEY`（高德 JS API Key）与 `VITE_AMAP_SECURITY_CODE`（安全密钥）。
+  用于地图预览大屏区县层的卫星/标准底图，以及地址输入框的“地图选址”和地址合法性校验；
+  未配置时地图页提示加载失败，地址输入框退化为手动输入。
 
 ## 监控视频的插入与路径约定
 
@@ -317,6 +349,10 @@ Windows 下也可双击运行 `scripts\05-insert-video.bat`（参数同上）。
 
 ## 常见问题
 
+- **会话列表为空 / 新建对话报「无权访问该会话」**：种子数据里会话的 `family_user_id`、`service_user_id`
+  曾按自增 ID 硬编码，账号表顺序一变就会把会话挂到别人的账号上。现已改为按手机号子查询，
+  拉取代码后重新执行 `scripts\01-init-db.bat`（或分别导入 `init.sql` + `seed_data.sql`）即可恢复
+  6 组预置对话；若库里数据是自己造的，也可只重跑 `seed_data.sql` 前先清空 `conversation` / `message`。
 - **8080 被占用**：`netstat -ano | findstr 8080` 结束进程，或改 `server.port` 并同步前端代理。
 - **JDK 版本过高**：改用 JDK 17 或 21。
 - **npm install 慢**：切换镜像源，或使用仓库内的 `pnpm-lock.yaml`。

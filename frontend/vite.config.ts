@@ -12,7 +12,57 @@ import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 const REGISTRY_FILE = fileURLToPath(new URL('./src/config/videoRegistry.json', import.meta.url))
 // 项目根目录（仓库根），用于解析 videoRegistry.json 中"相对项目根"的路径
 const PROJECT_ROOT = fileURLToPath(new URL('..', import.meta.url))
+
+/**
+ * 跌倒检测算法服务的 API Key。
+ * 优先读进程环境变量，其次读 algorithm/.env，由代理在服务端注入 X-API-Key，
+ * 避免把密钥打进前端产物（构建后任何人都能看到）。
+ */
+function resolveFallApiKeyHeaders(): Record<string, string> {
+  const fromEnv = process.env.FALL_API_KEY?.trim()
+  if (fromEnv) return { 'X-API-Key': fromEnv }
+  try {
+    const envPath = fileURLToPath(new URL('../algorithm/.env', import.meta.url))
+    if (!existsSync(envPath)) return {}
+    const matched = readFileSync(envPath, 'utf-8').match(/^FALL_API_KEY=(.*)$/m)
+    const key = matched?.[1]?.trim()
+    return key ? { 'X-API-Key': key } : {}
+  } catch {
+    return {}
+  }
+}
 const ABSOLUTE_PATH_RE = /^([a-zA-Z]:[\\/]|\\\\|\/)/
+
+/**
+ * 代理目标地址。
+ * 默认沿用 8080（后端）/ 8001（算法），可用 BACKEND_ORIGIN / ALGORITHM_ORIGIN 覆盖，
+ * 便于改端口部署时不用改代码（scripts/start-all 会按实际端口注入这两个变量）。
+ */
+const BACKEND_ORIGIN = process.env.BACKEND_ORIGIN?.trim() || 'http://localhost:8080'
+const ALGORITHM_ORIGIN = process.env.ALGORITHM_ORIGIN?.trim() || 'http://localhost:8001'
+const ALGO_DEMO_ORIGIN = 'http://127.0.0.1:' + (process.env.ALGO_DEMO_PORT || '8091')
+
+function createProxy() {
+  return {
+    '/api/fall-detection': {
+      target: ALGORITHM_ORIGIN,
+      changeOrigin: true,
+      headers: resolveFallApiKeyHeaders(),
+    },
+    '/api/algo-demo': {
+      target: ALGO_DEMO_ORIGIN,
+      changeOrigin: true,
+    },
+    '/api': {
+      target: BACKEND_ORIGIN,
+      changeOrigin: true,
+    },
+    '/uploads': {
+      target: BACKEND_ORIGIN,
+      changeOrigin: true,
+    },
+  }
+}
 
 /**
  * 视频引用校验：启动开发服务器或构建时检查 videoRegistry.json 中登记的路径。
@@ -91,30 +141,15 @@ export default defineConfig({
       ignored: ['**/node_modules/**', '**/.git/**', '**/src/video/**', '**/*.tmpdir/**'],
     },
     // 代理配置：解决跨域问题
-    proxy: {
-      '/api': {
-        target: 'http://localhost:8080',
-        changeOrigin: true,
-        // 后端没有 /api 前缀时，用 rewrite 去掉；如果有则不需要 rewrite
-        // rewrite: (path) => path.replace(/^\/api/, ''),
-      },
-      '/uploads': {
-        target: 'http://localhost:8080',
-        changeOrigin: true,
-      },
-    },
+    proxy: createProxy(),
   },
   preview: {
     port: 4173,
-    proxy: {
-      '/api': {
-        target: 'http://localhost:8080',
-        changeOrigin: true,
-      },
-      '/uploads': {
-        target: 'http://localhost:8080',
-        changeOrigin: true,
-      },
-    },
+    proxy: createProxy(),
+  },
+  build: {
+    // 阶段一资源分析需要稳定的入口、动态入口及其依赖关系清单。
+    // manifest 不参与运行时逻辑，仅作为构建产物审计数据。
+    manifest: true,
   },
 })

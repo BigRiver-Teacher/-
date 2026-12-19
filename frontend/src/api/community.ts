@@ -15,7 +15,8 @@ export interface CommunityVO {
   time: string
   fullTime: string
   description: string
-  attachments: string[]
+  /** 后端实体以 JSON 字符串存储，兼容已转换为数组的响应 */
+  attachments: string | string[]
   community: string
   alertCode: string
   review: string
@@ -25,23 +26,39 @@ export interface CommunityVO {
 }
 
 export interface CommunityDTO {
+  id?: number
   elderName: string
   alertType: string
   action: string
+  handler?: string
+  handlerId?: string
+  result?: string
   description: string
+  attachments?: string[]
   community: string
-  result: string
-  handler: string
+  alertCode?: string
+}
+
+export interface CommunityQueryDTO {
+  page?: number
+  size?: number
+  elderName?: string
+  handler?: string
+  result?: string
+  reviewStatus?: string
+  alertType?: string
+  startDate?: string
+  endDate?: string
 }
 
 // ===== 社区处理台账列表（分页） =====
-export function getCommunityList(params?: { page?: number; size?: number }) {
+export function getCommunityList(params?: CommunityQueryDTO) {
   return request.get<Result<PageVO<CommunityVO>>>('/community/list', { params })
 }
 
 // ===== 新增台账 =====
 export function addCommunity(data: CommunityDTO) {
-  return request.post<Result<number>>('/community', data)
+  return request.post<Result<string>>('/community', data)
 }
 
 // ===== 编辑台账 =====

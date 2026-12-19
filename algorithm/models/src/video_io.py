@@ -10,16 +10,41 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from src.time_utils import format_timestamp
+
 logger = logging.getLogger(__name__)
 
-SUPPORTED_EXTENSIONS = {".mp4", ".avi", ".mov", ".mkv"}
+# 与 fall_detection_routes.ALLOWED_EXTENSIONS 保持一致；
+# 否则接口接受 .webm/.flv 后会在 VideoReader 里以“不支持格式”失败。
+SUPPORTED_EXTENSIONS = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".flv", ".m4v"}
 
 CODEC_MAP = {
     ".mp4": "mp4v",
     ".avi": "XVID",
     ".mov": "mp4v",
     ".mkv": "mp4v",
+    ".webm": "VP80",
+    ".flv": "FLV1",
+    ".m4v": "mp4v",
 }
+
+
+def _resolve_ffmpeg() -> str | None:
+    """Locate an ffmpeg binary: system PATH first, then the imageio-ffmpeg bundle.
+
+    OpenCV writes mp4v (MPEG-4 Part 2) which browsers cannot decode, so the
+    output has to be re-encoded to H.264. Requiring ffmpeg on PATH is fragile on
+    Windows; imageio-ffmpeg ships a static build, giving a zero-install fallback.
+    """
+    exe = shutil.which("ffmpeg")
+    if exe:
+        return exe
+    try:
+        import imageio_ffmpeg
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:  # noqa: BLE001 —— 缺少可选依赖时静默回退
+        return None
 
 
 @dataclass
@@ -174,15 +199,16 @@ class VideoWriter:
 
     def _convert_to_h264(self):
         """Convert output video to H.264 codec using ffmpeg for browser compatibility."""
-        if not shutil.which("ffmpeg"):
+        ffmpeg_exe = _resolve_ffmpeg()
+        if not ffmpeg_exe:
             logger.warning("ffmpeg not found, skipping H.264 conversion")
             return
 
         tmp_path = self.path.with_suffix(".tmp.mp4")
         try:
-            subprocess.run(
+            result = subprocess.run(
                 [
-                    "ffmpeg", "-y", "-i", str(self.path),
+                    ffmpeg_exe, "-y", "-i", str(self.path),
                     "-c:v", "libx264", "-preset", "fast", "-crf", "23",
                     "-pix_fmt", "yuv420p", "-an",
                     str(tmp_path),
@@ -190,7 +216,7 @@ class VideoWriter:
                 capture_output=True,
                 timeout=300,
             )
-            if tmp_path.exists() and tmp_path.stat().st_size > 0:
+            if result.returncode == 0 and tmp_path.exists() and tmp_path.stat().st_size > 0:
                 tmp_path.replace(self.path)
                 logger.debug(f"Converted to H.264: {self.path}")
             else:
@@ -220,17 +246,6 @@ class VideoWriter:
     @property
     def frame_count(self) -> int:
         return self._frame_count
-
-
-def format_timestamp(frame_num: int, fps: float) -> str:
-    """Convert frame number to HH:MM:SS.ms timestamp."""
-    if fps <= 0 or frame_num < 0:
-        return "00:00:00.000"
-    total_seconds = frame_num / fps
-    hours = int(total_seconds // 3600)
-    minutes = int((total_seconds % 3600) // 60)
-    seconds = total_seconds % 60
-    return f"{hours:02d}:{minutes:02d}:{seconds:06.3f}"
 
 
 def format_duration(seconds: float) -> str:

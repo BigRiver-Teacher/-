@@ -23,6 +23,8 @@ public class DataBackup {
     private String type;
     @Schema(description = "文件大小")
     private String fileSize;
+    private String checksum;
+    private String databaseVersion;
     /** 状态: SUCCESS/FAILED/IN_PROGRESS */
     @Schema(description = "状态: SUCCESS/FAILED/IN_PROGRESS")
     private String status;

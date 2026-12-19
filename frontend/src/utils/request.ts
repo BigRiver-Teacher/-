@@ -93,7 +93,7 @@ request.interceptors.response.use(
         toastOnce(msg || '服务器错误，请联系管理员')
         break
       default:
-        toastOnce(msg || '网络异常，请稍后重试')
+        toastOnce(msg || '网络异常，请确认后端服务已启动')
     }
 
     return Promise.reject(error)

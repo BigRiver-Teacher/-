@@ -1,0 +1,25 @@
+{
+  "version": "phase3",
+  "response": {
+    "keys": ["code", "message", "data", "timestamp"],
+    "successCode": 200,
+    "timestampPattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$",
+    "errorCodes": [400, 401, 403, 404, 500]
+  },
+  "pagination": {"required": ["total", "list"], "totalType": "integer", "listType": "array"},
+  "enums": {"communityReviewStatus": ["PENDING_REVIEW", "APPROVED", "REJECTED"], "scheduleReviewStatus": ["APPROVED", "REJECTED"]},
+  "endpoints": [
+    {"id": "auth.login", "method": "POST", "path": "/api/auth/login", "successStatus": 200, "errorStatuses": [400, 401, 403, 500], "requiredRequest": ["password"], "oneOfRequest": ["username", "phone"], "data": "LoginVO"},
+    {"id": "user.profile", "method": "GET", "path": "/api/user/profile", "successStatus": 200, "errorStatuses": [401, 403, 500], "data": "UserInfoVO"},
+    {"id": "map.elders", "method": "GET", "path": "/api/map/elders", "successStatus": 200, "errorStatuses": [401, 403, 500], "data": "MapElder[]"},
+    {"id": "chat.conversations", "method": "GET", "path": "/api/chat/conversations", "successStatus": 200, "errorStatuses": [401, 403, 500], "data": "ConversationVO[]"},
+    {"id": "chat.messages", "method": "GET", "path": "/api/chat/conversations/{id}/messages", "successStatus": 200, "errorStatuses": [400, 401, 403, 404, 500], "data": "Message[]"},
+    {"id": "alert.list", "method": "GET", "path": "/api/alert/list", "successStatus": 200, "errorStatuses": [400, 401, 403, 500], "query": ["page", "size", "alertType", "level", "status", "elderName", "startDate", "endDate"], "data": "PageResult<AlertVO>"},
+    {"id": "community.list", "method": "GET", "path": "/api/community/list", "successStatus": 200, "errorStatuses": [400, 401, 403, 500], "query": ["page", "size", "elderName", "handler", "result", "reviewStatus", "alertType", "startDate", "endDate"], "data": "PageResult<CommunityRecord>"},
+    {"id": "community.review", "method": "PUT", "path": "/api/community/review/{id}", "successStatus": 200, "errorStatuses": [400, 401, 403, 404, 500], "requiredRequest": ["reviewStatus"], "data": "string"},
+    {"id": "schedule.review", "method": "PUT", "path": "/api/caregiver/schedule/apply/{id}/review", "successStatus": 200, "errorStatuses": [400, 401, 403, 404, 500], "requiredRequest": ["status"], "data": "boolean"},
+    {"id": "notification.list", "method": "GET", "path": "/api/notification/list", "successStatus": 200, "errorStatuses": [401, 403, 500], "query": ["pageNum", "pageSize"], "data": "PageVO<NotificationVO>"},
+    {"id": "preference.config", "method": "GET", "path": "/api/preference/config", "successStatus": 200, "errorStatuses": [401, 403, 500], "data": "PreferenceConfig"},
+    {"id": "preference.save", "method": "PUT", "path": "/api/preference/config", "successStatus": 200, "errorStatuses": [400, 401, 403, 500], "requiredRequest": ["channels", "levelFilters", "receivers", "scenes", "templates", "silentPeriods"], "data": "string"}
+  ]
+}

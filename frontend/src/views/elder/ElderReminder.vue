@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import { getElderReminder } from '@/api/elderPortal'
 import type { ElderReminder } from '@/api/elderPortal'
 import StatsCard from '@/components/StatsCard.vue'
+import { statusText as dictText } from '@/utils/statusText'
 
 const elderName = ref('')
 const tasks = ref<ElderReminder['tasks']>([])
@@ -96,11 +97,11 @@ onMounted(load)
           <div class="task-card">
             <div class="task-head">
               <el-tag :type="PRIORITY[t.priority]?.type || 'info'" size="small">
-                {{ PRIORITY[t.priority]?.label || t.priority }}
+                {{ dictText(t.priority, 'priority') }}
               </el-tag>
-              <span class="task-type">{{ TYPE_TEXT[t.taskType] || t.taskType }}</span>
+              <span class="task-type">{{ dictText(t.taskType, 'taskType') }}</span>
               <el-tag :type="STATUS[t.taskStatus]?.type || 'info'" size="small">
-                {{ STATUS[t.taskStatus]?.label || t.taskStatus }}
+                {{ dictText(t.taskStatus, 'taskStatus') }}
               </el-tag>
             </div>
             <div class="task-desc">{{ t.triggerReson || t.note || '无说明' }}</div>

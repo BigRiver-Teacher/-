@@ -48,7 +48,7 @@
           <div class="welcome-info">
             <div class="welcome-text">欢迎您登入</div>
             <div class="welcome-name">{{ userDisplayName }}</div>
-            <div class="welcome-time">角色：{{ userRole }}</div>
+            <div class="welcome-time">角色：{{ statusText(userRole, 'role') }}</div>
           </div>
           <el-button type="primary" size="small" @click="goToProfile">进入个人主页</el-button>
         </div>
@@ -132,6 +132,7 @@ import { useStatsStore } from '@/stores/statsStore'
 import { useUserStore } from '@/stores/user'
 import { useNotificationStore } from '@/stores/notificationStore'
 import StatsCard from '@/components/StatsCard.vue'
+import { statusText } from '@/utils/statusText'
 
 const router = useRouter()
 const dashboardStore = useDashboardStore()

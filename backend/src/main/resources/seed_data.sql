@@ -4,7 +4,8 @@
 -- 使用方式: 先在 init.sql 建库和表，再执行本脚本
 --
 -- 【重要声明】本文件所有数据均为虚构演示数据：
---   * 姓名、身份证号、电话、地址、机构名均为编造，不指向任何真实个人或机构；
+--   * 姓名、身份证号、电话、机构名均为编造，不指向任何真实个人或机构；
+--   * 地址使用南昌真实小区名，仅用于地图演示，不含真实住户信息；
 --   * 身份证号后四位已统一置为 0000（校验位无效），仅保留出生日期用于年龄演示；
 --   * 医疗机构名称已替换为「示例市XX医院」等通用虚构名。
 --   严禁将本文件数据用于任何真实业务或对外发布。
@@ -28,12 +29,12 @@ VALUES
 -- =====================================================
 INSERT INTO `elder` (`name`, `gender`, `age`, `id_card`, `birth_date`, `ethnicity`, `phone`, `address`, `residence_type`, `remark`, `device_bound`, `create_time`)
 VALUES
-('张建国', 'MALE',   78, '110101194505120000', '1945-05-12', '汉族', '13900001111', '北京市朝阳区朝阳路3栋501室', 'PERMANENT', '高血压、冠心病史，需定期测量血压', 1, DATE_SUB(NOW(), INTERVAL 200 DAY)),
-('李秀英', 'FEMALE', 82, '110101194208200000', '1942-08-20', '汉族', '13900002222', '北京市朝阳区朝阳路3栋502室', 'PERMANENT', '轻度认知障碍，需要日常陪护', 1, DATE_SUB(NOW(), INTERVAL 180 DAY)),
-('王德发', 'MALE',   75, '110101194903080000', '1949-03-08', '汉族', '13900003333', '北京市海淀区学院路8号', 'PERMANENT', '2型糖尿病史，需严格控制饮食', 0, DATE_SUB(NOW(), INTERVAL 160 DAY)),
-('赵玉兰', 'FEMALE', 85, '110101193903150000', '1939-03-15', '汉族', '13900004444', '北京市西城区XX胡同12号', 'PERMANENT', '高血压、糖尿病史，行动不便', 1, DATE_SUB(NOW(), INTERVAL 120 DAY)),
-('刘德胜', 'MALE',   71, '110101195311020000', '1953-11-02', '汉族', '13900005555', '北京市海淀区XX小区4栋502', 'PERMANENT', '轻度认知障碍，需防走失', 1, DATE_SUB(NOW(), INTERVAL 100 DAY)),
-('陈阿妹', 'FEMALE', 92, '110101193207280000', '1932-07-28', '壮族', '13900006666', '北京市丰台区XX街道8号', 'PERMANENT', '行动不便，需轮椅辅助', 0, DATE_SUB(NOW(), INTERVAL 180 DAY));
+('张建国', 'MALE',   78, '110101194505120000', '1945-05-12', '汉族', '13900001111', '江西省南昌市南昌县昌东镇瑶湖西三路湖城大境金地广场3栋501', 'PERMANENT', '高血压、冠心病史，需定期测量血压', 1, DATE_SUB(NOW(), INTERVAL 200 DAY)),
+('李秀英', 'FEMALE', 82, '110101194208200000', '1942-08-20', '汉族', '13900002222', '江西省南昌市南昌县昌东镇瑶湖西三路湖城大境金地广场3栋502', 'PERMANENT', '轻度认知障碍，需要日常陪护', 1, DATE_SUB(NOW(), INTERVAL 180 DAY)),
+('王德发', 'MALE',   75, '110101194903080000', '1949-03-08', '汉族', '13900003333', '江西省南昌市南昌县昌东镇瑶湖东巅峰锦泷府2栋1201', 'PERMANENT', '2型糖尿病史，需严格控制饮食', 0, DATE_SUB(NOW(), INTERVAL 160 DAY)),
+('赵玉兰', 'FEMALE', 85, '110101193903150000', '1939-03-15', '汉族', '13900004444', '江西省南昌市红谷滩区丰和南大道地中海阳光小区6栋302', 'PERMANENT', '高血压、糖尿病史，行动不便', 1, DATE_SUB(NOW(), INTERVAL 120 DAY)),
+('刘德胜', 'MALE',   71, '110101195311020000', '1953-11-02', '汉族', '13900005555', '江西省南昌市红谷滩区九龙大道九溪嘉园一区1栋801', 'PERMANENT', '轻度认知障碍，需防走失', 1, DATE_SUB(NOW(), INTERVAL 100 DAY)),
+('陈阿妹', 'FEMALE', 92, '110101193207280000', '1932-07-28', '壮族', '13900006666', '江西省南昌市东湖区南京西路恒茂城市花园5栋202', 'PERMANENT', '行动不便，需轮椅辅助', 0, DATE_SUB(NOW(), INTERVAL 180 DAY));
 
 -- =====================================================
 -- 3. 告警表 (alert) — 3 条
@@ -115,13 +116,13 @@ VALUES
 -- =====================================================
 INSERT INTO `intervention` (`code`, `name`, `type`, `priority`, `status`, `leader`, `target_group`, `total_weeks`, `current_week`, `frequency`, `start_date`, `end_date`, `associated_elders`, `goals`, `measures`, `notes`, `rating`, `avg_exec_rating`, `progress`, `executed_count`, `total_count`, `abnormal_count`, `create_time`)
 VALUES
-('INT-2024-001', '张建国跌倒预防方案', 'FALL_PREVENTION', 'URGENT', 'ONGOING', '周丽华', '高龄+跌倒史', 8, 3, 'DAILY', DATE_SUB(NOW(), INTERVAL 21 DAY), DATE_ADD(DATE_SUB(NOW(), INTERVAL 21 DAY), INTERVAL 56 DAY),
+('INT-2024-001', '张建国跌倒预防方案', 'FALL_PREVENTION', 'urgent', 'ongoing', '周丽华', '高龄+跌倒史', 8, 3, 'DAILY', DATE_SUB(NOW(), INTERVAL 21 DAY), DATE_ADD(DATE_SUB(NOW(), INTERVAL 21 DAY), INTERVAL 56 DAY),
  '["1"]', '["降低跌倒风险至50%以下","提升下肢肌力","改善居家环境安全"]', '["每日下肢力量训练30分钟","安装卫生间扶手和防滑地垫","每周平衡能力评估","定期检查辅助器具"]',
  '老人配合度较好，训练需循序渐进，切勿操之过急', 4, 4.2, 38, 18, 48, 2, DATE_SUB(NOW(), INTERVAL 21 DAY)),
-('INT-2024-002', '李秀英认知干预方案', 'COGNITIVE_TRAINING', 'IMPORTANT', 'ONGOING', '吴晓芳', '轻度认知障碍', 12, 5, 'THREE_TIMES_WEEKLY', DATE_SUB(NOW(), INTERVAL 35 DAY), DATE_ADD(DATE_SUB(NOW(), INTERVAL 35 DAY), INTERVAL 84 DAY),
+('INT-2024-002', '李秀英认知干预方案', 'COGNITIVE_TRAINING', 'important', 'ongoing', '吴晓芳', '轻度认知障碍', 12, 5, 'THREE_TIMES_WEEKLY', DATE_SUB(NOW(), INTERVAL 35 DAY), DATE_ADD(DATE_SUB(NOW(), INTERVAL 35 DAY), INTERVAL 84 DAY),
  '["2"]', '["延缓认知功能下降","提高日常生活自理能力","降低走失风险"]', '["每周三次认知训练（记忆、计算、语言）","佩戴GPS定位手环","建立每日活动规律表","家属每周至少探访2次"]',
  '需持续关注老人情绪变化，训练时保持耐心鼓励', 4, 3.8, 42, 15, 36, 1, DATE_SUB(NOW(), INTERVAL 35 DAY)),
-('INT-2024-003', '王德发高血压管理方案', 'CHRONIC_DISEASE', 'normal', 'ONGOING', '郑国栋', '高血压患者', 4, 2, 'DAILY', DATE_SUB(NOW(), INTERVAL 14 DAY), DATE_ADD(DATE_SUB(NOW(), INTERVAL 14 DAY), INTERVAL 28 DAY),
+('INT-2024-003', '王德发高血压管理方案', 'CHRONIC_DISEASE', 'normal', 'ongoing', '郑国栋', '高血压患者', 4, 2, 'DAILY', DATE_SUB(NOW(), INTERVAL 14 DAY), DATE_ADD(DATE_SUB(NOW(), INTERVAL 14 DAY), INTERVAL 28 DAY),
  '["3"]', '["将血压控制在140/90以下","建立规律服药习惯","改善饮食结构"]', '["每日早晚测量血压并记录","按时按量服药","低盐低脂饮食（每日盐<5g）","每周至少3次有氧散步30分钟"]',
  '老人饮食偏好偏咸，需要持续提醒和引导', NULL, NULL, 50, 14, 28, 0, DATE_SUB(NOW(), INTERVAL 14 DAY));
 
@@ -190,6 +191,7 @@ INSERT INTO `menu` (`id`, `name`, `path`, `icon`, `parent_id`, `visible`, `sort`
 (18, '干预方案管理',   '/home/intervention',         'Tools',      0,  1, 10, NOW()),
 (19, '日常康养日程',   '/home/schedule',             'Calendar',   0,  1, 11, NOW()),
 (29, '对话监管',       '/home/chat-monitor',         'ChatDotRound', 0, 1, 12, NOW()),
+(30, '算法测试',       '/home/algo-test',            'VideoCamera',  0, 1, 12, NOW()),
 (20, '系统管理',       '/home/system',               'Setting',    0,  1, 13, NOW()),
 (21, '账号权限',       '/home/system/permission',    'User',       20, 1, 1,  NOW()),
 (22, '操作日志',       '/home/system/log',           'Document',   20, 1, 2,  NOW()),
@@ -235,6 +237,7 @@ INSERT INTO `role_menu` (`role`, `menu_id`, `create_time`) VALUES
 ('admin', 17, NOW()), ('admin', 18, NOW()), ('admin', 19, NOW()), ('admin', 20, NOW()),
 ('admin', 21, NOW()), ('admin', 22, NOW()), ('admin', 23, NOW()), ('admin', 24, NOW()),
 ('admin', 25, NOW()), ('admin', 26, NOW()), ('admin', 27, NOW()), ('admin', 28, NOW()), ('admin', 29, NOW()),
+('admin', 30, NOW()),
 ('expert', 101, NOW()), ('expert', 102, NOW()), ('expert', 103, NOW()), ('expert', 104, NOW()),
 ('expert', 105, NOW()), ('expert', 106, NOW()),
 ('caregiver', 201, NOW()), ('caregiver', 202, NOW()), ('caregiver', 203, NOW()), ('caregiver', 204, NOW()),
@@ -272,12 +275,15 @@ VALUES
 
 -- =====================================================
 -- 19. 通知表 (notification) — 3 条
+-- 注意：link 必须是 frontend/src/router/index.ts 里真实存在的路由。
+-- 历史遗留的 /alert/detail/1、/device/detail/2、/health/weekly-report 都没有对应页面，
+-- 管理员点开邮件后会跳到空白页（404 兜底页之外的白屏），已改为实际页面路径。
 -- =====================================================
 INSERT INTO `notification` (`user_id`, `title`, `content`, `type`, `link`, `read`, `create_time`)
 VALUES
-(1, '新告警通知', '张建国老人于A栋走廊发生跌倒告警，请及时处理！', 'ALERT', '/alert/detail/1', 0, DATE_SUB(NOW(), INTERVAL 2 HOUR)),
-(1, '设备离线提醒', '李秀英老人的智能手环已离线超过30分钟，请检查。', 'SYSTEM', '/device/detail/2', 1, DATE_SUB(NOW(), INTERVAL 5 HOUR)),
-(1, '周报提醒', '请于本周五前完成老人健康周报的提交。', 'REMINDER', '/health/weekly-report', 0, NOW());
+(1, '新告警通知', '张建国老人于A栋走廊发生跌倒告警，请及时处理！', 'ALERT', '/home/alert/list', 0, DATE_SUB(NOW(), INTERVAL 2 HOUR)),
+(1, '设备离线提醒', '李秀英老人的智能手环已离线超过30分钟，请检查。', 'SYSTEM', '/home/device', 1, DATE_SUB(NOW(), INTERVAL 5 HOUR)),
+(1, '周报提醒', '请于本周五前完成老人健康周报的提交。', 'REMINDER', '/home/management', 0, NOW());
 
 -- =====================================================
 -- 20. 操作日志表 (operation_log) — 3 条
@@ -409,8 +415,8 @@ INSERT INTO `alert` (`elder_name`, `elder_id`, `alert_type`, `level`, `descripti
 
 -- 补充老人（人员统计更丰满）
 INSERT INTO `elder` (`name`, `gender`, `age`, `id_card`, `birth_date`, `ethnicity`, `phone`, `address`, `residence_type`, `remark`, `device_bound`, `create_time`) VALUES
-('钱淑珍', 'FEMALE', 79, '110101194704010000', '1947-04-01', '汉族', '13900007777', '北京市东城区XX胡同5号', 'ALONE', '高血压史，每日需服药', 0, DATE_SUB(NOW(), INTERVAL 30 DAY)),
-('孙启明', 'MALE', 83, '110101194310250000', '1943-10-25', '汉族', '13900008888', '北京市朝阳区幸福小区8栋', 'WITH_FAMILY', '慢阻肺，注意保暖防感冒', 0, DATE_SUB(NOW(), INTERVAL 5 DAY));
+('钱淑珍', 'FEMALE', 79, '110101194704010000', '1947-04-01', '汉族', '13900007777', '江西省南昌市青山湖区洪都北大道金域名都4栋901', 'ALONE', '高血压史，每日需服药', 0, DATE_SUB(NOW(), INTERVAL 30 DAY)),
+('孙启明', 'MALE', 83, '110101194310250000', '1943-10-25', '汉族', '13900008888', '江西省南昌市新建区礼步湖大道礼步湖壹号2栋601', 'WITH_FAMILY', '慢阻肺，注意保暖防感冒', 0, DATE_SUB(NOW(), INTERVAL 5 DAY));
 
 -- 补充健康记录
 INSERT INTO `health_note` (`elder_id`, `elder_name`, `record_time`, `recorder`, `note_type`, `content`, `importance`, `fallow_status`, `create_time`) VALUES
@@ -431,12 +437,12 @@ INSERT INTO `caregiver` (`name`, `age`, `position`, `phone`, `address`, `status`
 ('陈志强', 50, 'NURSING_SUPERVISOR', '13800006668', '北京市海淀区XX路8号', 'ACTIVE', DATE_SUB(NOW(), INTERVAL 300 DAY)),
 ('徐丽萍', 29, 'CAREGIVER', '13800006669', '北京市丰台区XX街道6号', 'ACTIVE', DATE_SUB(NOW(), INTERVAL 90 DAY));
 INSERT INTO `elder` (`name`, `gender`, `age`, `id_card`, `birth_date`, `ethnicity`, `phone`, `address`, `residence_type`, `remark`, `device_bound`, `create_time`) VALUES
-('周秀兰', 'FEMALE', 62, '110101196210010000', '1962-10-01', '汉族', '13900009901', '北京市朝阳区A小区', 'ALONE', '健康状况良好', 0, DATE_SUB(NOW(), INTERVAL 60 DAY)),
-('吴建国', 'MALE', 67, '110101195705020000', '1957-05-02', '汉族', '13900009902', '北京市海淀区B小区', 'WITH_FAMILY', '轻度高血压', 0, DATE_SUB(NOW(), INTERVAL 50 DAY)),
-('郑淑英', 'FEMALE', 72, '110101195212030000', '1952-12-03', '汉族', '13900009903', '北京市西城区C小区', 'ALONE', '冠心病史', 1, DATE_SUB(NOW(), INTERVAL 40 DAY)),
-('冯德昌', 'MALE', 77, '110101194701040000', '1947-01-04', '汉族', '13900009904', '北京市丰台区D小区', 'WITH_FAMILY', '2型糖尿病', 1, DATE_SUB(NOW(), INTERVAL 30 DAY)),
-('蒋玉兰', 'FEMALE', 86, '110101193803050000', '1938-03-05', '汉族', '13900009905', '北京市东城区E小区', 'ALONE', '行动不便', 1, DATE_SUB(NOW(), INTERVAL 20 DAY)),
-('沈国华', 'MALE', 89, '110101193506060000', '1935-06-06', '汉族', '13900009906', '北京市朝阳区F小区', 'NURSING_HOME', '长期卧床', 0, DATE_SUB(NOW(), INTERVAL 10 DAY));
+('周秀兰', 'FEMALE', 62, '110101196210010000', '1962-10-01', '汉族', '13900009901', '江西省南昌市安义县龙津镇蔚蓝嘉园3栋501', 'ALONE', '健康状况良好', 0, DATE_SUB(NOW(), INTERVAL 60 DAY)),
+('吴建国', 'MALE', 67, '110101195705020000', '1957-05-02', '汉族', '13900009902', '江西省南昌市进贤县民和镇康盛阳光尊邸2栋902', 'WITH_FAMILY', '轻度高血压', 0, DATE_SUB(NOW(), INTERVAL 50 DAY)),
+('郑淑英', 'FEMALE', 72, '110101195212030000', '1952-12-03', '汉族', '13900009903', '江西省南昌市西湖区九洲街道中海朝阳郡铂宫2栋301', 'ALONE', '冠心病史', 1, DATE_SUB(NOW(), INTERVAL 40 DAY)),
+('冯德昌', 'MALE', 77, '110101194701040000', '1947-01-04', '汉族', '13900009904', '江西省南昌市青云谱区岱山街道江铃梨园小区2栋302', 'WITH_FAMILY', '2型糖尿病', 1, DATE_SUB(NOW(), INTERVAL 30 DAY)),
+('蒋玉兰', 'FEMALE', 86, '110101193803050000', '1938-03-05', '汉族', '13900009905', '江西省南昌市南昌县昌东镇瑶湖东巅峰锦泷府3栋701', 'ALONE', '行动不便', 1, DATE_SUB(NOW(), INTERVAL 20 DAY)),
+('沈国华', 'MALE', 89, '110101193506060000', '1935-06-06', '汉族', '13900009906', '江西省南昌市高新区紫阳大道城泰凡尔赛宫8栋1602', 'NURSING_HOME', '长期卧床', 0, DATE_SUB(NOW(), INTERVAL 10 DAY));
 INSERT INTO `consult` (`elder_name`, `type`, `expert_id`, `expert_name`, `status`, `urgency`, `consult_time`, `content`, `reply`, `rating`, `feedback`, `create_time`) VALUES
 ('周秀兰', '健康咨询', 5, '刘慧敏', 'completed', 'normal', DATE_SUB(NOW(), INTERVAL 5 DAY), '血糖控制咨询', '建议低糖饮食并每日监测', 4, '有帮助', DATE_SUB(NOW(), INTERVAL 5 DAY)),
 ('吴建国', '康复建议', 6, '赵国庆', 'completed', 'normal', DATE_SUB(NOW(), INTERVAL 6 DAY), '肩部康复训练咨询', '建议每日肩部拉伸', 5, '很好', DATE_SUB(NOW(), INTERVAL 6 DAY)),
@@ -495,24 +501,44 @@ INSERT INTO `elder_family` (`elder_id`, `elder_name`, `family_name`, `relationsh
 -- =====================================================
 -- 32. 多端扩展·聊天会话/消息/附件样例（专家咨询 + 联系陪护）
 -- =====================================================
+-- 注意：family_user_id / service_user_id / sender_id 一律按手机号子查询，
+-- 不要硬编码 user.id —— 账号表自增顺序变化会让会话挂到错误或根本不存在的账号上，
+-- 表现为「登录后会话列表为空、新建对话被判定无权访问」。
 INSERT INTO `conversation` (`id`, `type`, `elder_id`, `elder_name`, `family_user_id`, `family_name`, `service_user_id`, `service_id`, `service_name`, `status`, `last_message`, `last_message_time`, `create_time`) VALUES
-(1, 'CONSULT',   1, '张建国', 13, '张小明', 7,  1, '陈伟明', 'OPEN', '收到，我看一下报告再回复。',             DATE_SUB(NOW(), INTERVAL 2 HOUR), DATE_SUB(NOW(), INTERVAL 3 DAY)),
-(2, 'CONSULT',   2, '李秀英', 14, '李大明', 8,  2, '林美丽', 'OPEN', '建议尽快做MMSE量表评估和头颅MRI检查。', DATE_SUB(NOW(), INTERVAL 1 DAY),  DATE_SUB(NOW(), INTERVAL 2 DAY)),
-(3, 'CAREGIVER', 1, '张建国', 13, '张小明', 9,  1, '周丽华', 'OPEN', '好的，我今天下午会重点照看张叔叔。',     DATE_SUB(NOW(), INTERVAL 1 HOUR), DATE_SUB(NOW(), INTERVAL 1 DAY));
+(1, 'CONSULT',   1, '张建国', (SELECT `id` FROM `user` WHERE `phone` = '13800003001'), '张小明', (SELECT `id` FROM `user` WHERE `phone` = '13800001001'), 1, '陈伟明', 'OPEN', '收到，我看一下报告再回复。',             DATE_SUB(NOW(), INTERVAL 2 HOUR),  DATE_SUB(NOW(), INTERVAL 3 DAY)),
+(2, 'CONSULT',   2, '李秀英', (SELECT `id` FROM `user` WHERE `phone` = '13800003002'), '李大明', (SELECT `id` FROM `user` WHERE `phone` = '13800001002'), 2, '林美丽', 'OPEN', '建议尽快做MMSE量表评估和头颅MRI检查。', DATE_SUB(NOW(), INTERVAL 1 DAY),   DATE_SUB(NOW(), INTERVAL 2 DAY)),
+(3, 'CAREGIVER', 1, '张建国', (SELECT `id` FROM `user` WHERE `phone` = '13800003001'), '张小明', (SELECT `id` FROM `user` WHERE `phone` = '13800002101'), 1, '周丽华', 'OPEN', '好的，我今天下午会重点照看张叔叔。',     DATE_SUB(NOW(), INTERVAL 1 HOUR),  DATE_SUB(NOW(), INTERVAL 1 DAY)),
+(4, 'CAREGIVER', 2, '李秀英', (SELECT `id` FROM `user` WHERE `phone` = '13800003002'), '李大明', (SELECT `id` FROM `user` WHERE `phone` = '13800002102'), 2, '吴晓芳', 'OPEN', '谢谢您，麻烦多留意一下。',               DATE_SUB(NOW(), INTERVAL 3 HOUR),  DATE_SUB(NOW(), INTERVAL 8 HOUR)),
+(5, 'CONSULT',   1, '张建国', (SELECT `id` FROM `user` WHERE `phone` = '13800003001'), '张小明', (SELECT `id` FROM `user` WHERE `phone` = '13800001001'), 1, '陈伟明', 'OPEN', '先别停药，减半服用并监测血压，明天把数据发我。', DATE_SUB(NOW(), INTERVAL 10 MINUTE), DATE_SUB(NOW(), INTERVAL 40 MINUTE)),
+(6, 'CONSULT',   2, '李秀英', (SELECT `id` FROM `user` WHERE `phone` = '13800003002'), '李大明', (SELECT `id` FROM `user` WHERE `phone` = '13800001002'), 2, '林美丽', 'CLOSED', '结果显示轻度认知功能下降，先按方案做认知训练，3 个月后复查。', DATE_SUB(NOW(), INTERVAL 9 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY));
 
 INSERT INTO `message` (`id`, `conversation_id`, `sender_id`, `sender_role`, `sender_name`, `content`, `content_type`, `is_read`, `create_time`) VALUES
-(1, 1, 13, 'elder',     '张小明', '专家您好，张建国老人最近血压波动较大，想咨询一下用药调整。', 'TEXT', 1, DATE_SUB(NOW(), INTERVAL 3 DAY)),
-(2, 1, 7,  'expert',    '陈伟明', '建议先连续3天早晚测量血压记录，若持续偏高需面诊调整。',       'TEXT', 1, DATE_SUB(NOW(), INTERVAL 3 DAY)),
-(3, 1, 13, 'elder',     '张小明', '好的，我把最近的体检报告发您看看。',                            'TEXT', 1, DATE_SUB(NOW(), INTERVAL 3 HOUR)),
-(4, 1, 7,  'expert',    '陈伟明', '收到，我看一下报告再回复。',                                    'TEXT', 0, DATE_SUB(NOW(), INTERVAL 2 HOUR)),
-(5, 2, 14, 'elder',     '李大明', '林医生您好，李秀英老人近期记忆力下降明显，想咨询是否为阿尔茨海默早期。', 'TEXT', 1, DATE_SUB(NOW(), INTERVAL 2 DAY)),
-(6, 2, 8,  'expert',    '林美丽', '建议尽快做MMSE量表评估和头颅MRI检查。',                       'TEXT', 0, DATE_SUB(NOW(), INTERVAL 1 DAY)),
-(7, 3, 13, 'elder',     '张小明', '周护工您好，麻烦今天多关注一下张建国老人午睡后的状态。',            'TEXT', 1, DATE_SUB(NOW(), INTERVAL 1 DAY)),
-(8, 3, 9,  'caregiver', '周丽华', '好的，我今天下午会重点照看张叔叔。',                          'TEXT', 0, DATE_SUB(NOW(), INTERVAL 1 HOUR));
+-- 会话1：张小明 ↔ 陈伟明（张建国·高血压用药）
+(1,  1, (SELECT `id` FROM `user` WHERE `phone` = '13800003001'), 'elder',     '张小明', '专家您好，张建国老人最近血压波动较大，想咨询一下用药调整。', 'TEXT', 1, DATE_SUB(NOW(), INTERVAL 3 DAY)),
+(2,  1, (SELECT `id` FROM `user` WHERE `phone` = '13800001001'), 'expert',    '陈伟明', '建议先连续3天早晚测量血压记录，若持续偏高需面诊调整。',       'TEXT', 1, DATE_SUB(NOW(), INTERVAL 3 DAY)),
+(3,  1, (SELECT `id` FROM `user` WHERE `phone` = '13800003001'), 'elder',     '张小明', '好的，我把最近的体检报告发您看看。',                            'TEXT', 1, DATE_SUB(NOW(), INTERVAL 3 HOUR)),
+(4,  1, (SELECT `id` FROM `user` WHERE `phone` = '13800001001'), 'expert',    '陈伟明', '收到，我看一下报告再回复。',                                    'TEXT', 0, DATE_SUB(NOW(), INTERVAL 2 HOUR)),
+-- 会话2：李大明 ↔ 林美丽（李秀英·记忆力下降）
+(5,  2, (SELECT `id` FROM `user` WHERE `phone` = '13800003002'), 'elder',     '李大明', '林医生您好，李秀英老人近期记忆力下降明显，想咨询是否为阿尔茨海默早期。', 'TEXT', 1, DATE_SUB(NOW(), INTERVAL 2 DAY)),
+(6,  2, (SELECT `id` FROM `user` WHERE `phone` = '13800001002'), 'expert',    '林美丽', '建议尽快做MMSE量表评估和头颅MRI检查。',                       'TEXT', 0, DATE_SUB(NOW(), INTERVAL 1 DAY)),
+-- 会话3：张小明 ↔ 周丽华（张建国·日常照看）
+(7,  3, (SELECT `id` FROM `user` WHERE `phone` = '13800003001'), 'elder',     '张小明', '周护工您好，麻烦今天多关注一下张建国老人午睡后的状态。',            'TEXT', 1, DATE_SUB(NOW(), INTERVAL 1 DAY)),
+(8,  3, (SELECT `id` FROM `user` WHERE `phone` = '13800002101'), 'caregiver', '周丽华', '好的，我今天下午会重点照看张叔叔。',                          'TEXT', 0, DATE_SUB(NOW(), INTERVAL 1 HOUR)),
+-- 会话4：李大明 ↔ 吴晓芳（李秀英·饮食情况）
+(9,  4, (SELECT `id` FROM `user` WHERE `phone` = '13800003002'), 'elder',     '李大明', '吴护工您好，老人今天胃口不太好，午饭只吃了一点。',                'TEXT', 1, DATE_SUB(NOW(), INTERVAL 8 HOUR)),
+(10, 4, (SELECT `id` FROM `user` WHERE `phone` = '13800002102'), 'caregiver', '吴晓芳', '收到，我待会儿过去看看，先给她热点粥，晚点反馈情况。',            'TEXT', 1, DATE_SUB(NOW(), INTERVAL 5 HOUR)),
+(11, 4, (SELECT `id` FROM `user` WHERE `phone` = '13800003002'), 'elder',     '李大明', '谢谢您，麻烦多留意一下。',                                      'TEXT', 0, DATE_SUB(NOW(), INTERVAL 3 HOUR)),
+-- 会话5：张小明 ↔ 陈伟明 的第二个会话（同一对象多次咨询，用于演示多会话切换）
+(12, 5, (SELECT `id` FROM `user` WHERE `phone` = '13800003001'), 'elder',     '张小明', '陈医生，上次调整用药后老人有点头晕，需要停药吗？',                'TEXT', 1, DATE_SUB(NOW(), INTERVAL 40 MINUTE)),
+(13, 5, (SELECT `id` FROM `user` WHERE `phone` = '13800001001'), 'expert',    '陈伟明', '先别停药，减半服用并监测血压，明天把数据发我。',                  'TEXT', 0, DATE_SUB(NOW(), INTERVAL 10 MINUTE)),
+-- 会话6：李大明 ↔ 林美丽（已结束的历史会话）
+(14, 6, (SELECT `id` FROM `user` WHERE `phone` = '13800003002'), 'elder',     '李大明', '林医生，MMSE 结果出来了，麻烦您看看。',                          'TEXT', 1, DATE_SUB(NOW(), INTERVAL 10 DAY)),
+(15, 6, (SELECT `id` FROM `user` WHERE `phone` = '13800001002'), 'expert',    '林美丽', '结果显示轻度认知功能下降，先按方案做认知训练，3 个月后复查。',    'TEXT', 1, DATE_SUB(NOW(), INTERVAL 9 DAY));
 
 INSERT INTO `message_attachment` (`message_id`, `conversation_id`, `file_name`, `file_type`, `file_path`, `file_size`, `create_time`) VALUES
 (3, 1, '体检报告.jpg',      'image/jpeg',      'uploads/attachments/report_001.jpg',  245000, DATE_SUB(NOW(), INTERVAL 3 HOUR)),
-(3, 1, '血压监测记录.pdf',  'application/pdf', 'uploads/attachments/bp_record.pdf',   158000, DATE_SUB(NOW(), INTERVAL 3 HOUR));
+(3, 1, '血压监测记录.pdf',  'application/pdf', 'uploads/attachments/bp_record.pdf',   158000, DATE_SUB(NOW(), INTERVAL 3 HOUR)),
+(14, 6, 'MMSE评估报告.pdf', 'application/pdf', 'uploads/attachments/mmse_report.pdf', 196000, DATE_SUB(NOW(), INTERVAL 10 DAY));
 
 -- =====================================================
 -- 33. 多端扩展·专家排班/请假申请 + 陪护课程表式排班
@@ -522,23 +548,27 @@ INSERT INTO `expert_schedule_apply` (`expert_id`, `expert_name`, `apply_type`, `
 (2, '林美丽', 'SHIFT', DATE_ADD(CURDATE(), INTERVAL 3 DAY), DATE_ADD(CURDATE(), INTERVAL 3 DAY), '家中有事，申请与周四下午调班', 'APPROVED', 1, '系统管理员', NOW(), '同意调班', NOW());
 
 INSERT INTO `caregiver_schedule` (`caregiver_id`, `caregiver_name`, `community`, `work_date`, `shift`, `start_time`, `end_time`, `note`, `create_time`) VALUES
-(1, '周丽华', '朝阳社区', DATE_ADD(CURDATE(), INTERVAL 1 DAY), 'MORNING',   '08:00', '16:00', NULL,      NOW()),
-(1, '周丽华', '朝阳社区', DATE_ADD(CURDATE(), INTERVAL 2 DAY), 'MORNING',   '08:00', '16:00', NULL,      NOW()),
-(1, '周丽华', '朝阳社区', DATE_ADD(CURDATE(), INTERVAL 3 DAY), 'NIGHT',     '00:00', '08:00', '夜班',    NOW()),
-(2, '吴晓芳', '海淀社区', DATE_ADD(CURDATE(), INTERVAL 1 DAY), 'AFTERNOON', '16:00', '24:00', NULL,      NOW()),
-(2, '吴晓芳', '海淀社区', DATE_ADD(CURDATE(), INTERVAL 2 DAY), 'REST',      NULL,    NULL,    '休息',    NOW()),
-(2, '吴晓芳', '海淀社区', DATE_ADD(CURDATE(), INTERVAL 3 DAY), 'MORNING',   '08:00', '16:00', NULL,      NOW()),
-(3, '郑国栋', '朝阳社区', DATE_ADD(CURDATE(), INTERVAL 1 DAY), 'FULL',      '08:00', '16:00', '主管值班', NOW()),
-(3, '郑国栋', '朝阳社区', DATE_ADD(CURDATE(), INTERVAL 2 DAY), 'REST',      NULL,    NULL,    NULL,      NOW()),
-(6, '陈志强', '海淀社区', DATE_ADD(CURDATE(), INTERVAL 1 DAY), 'FULL',      '08:00', '16:00', '主管值班', NOW()),
-(6, '陈志强', '海淀社区', DATE_ADD(CURDATE(), INTERVAL 2 DAY), 'REST',      NULL,    NULL,    NULL,      NOW());
+-- 锚定「本周周一」，保证任何一天初始化都能在周视图里看到当周排班
+(1, '周丽华', '朝阳社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 0 DAY), 'MORNING',   '08:00', '16:00', NULL,      NOW()),
+(1, '周丽华', '朝阳社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 1 DAY), 'MORNING',   '08:00', '16:00', NULL,      NOW()),
+(1, '周丽华', '朝阳社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 2 DAY), 'NIGHT',     '00:00', '08:00', '夜班',    NOW()),
+(1, '周丽华', '朝阳社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 3 DAY), 'REST',      NULL,    NULL,    '休息',    NOW()),
+(1, '周丽华', '朝阳社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 4 DAY), 'FULL',      '08:00', '18:00', NULL,      NOW()),
+(2, '吴晓芳', '海淀社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 0 DAY), 'AFTERNOON', '16:00', '24:00', NULL,      NOW()),
+(2, '吴晓芳', '海淀社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 1 DAY), 'REST',      NULL,    NULL,    '休息',    NOW()),
+(2, '吴晓芳', '海淀社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 2 DAY), 'MORNING',   '08:00', '16:00', NULL,      NOW()),
+(2, '吴晓芳', '海淀社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 4 DAY), 'AFTERNOON', '16:00', '24:00', NULL,      NOW()),
+(3, '郑国栋', '朝阳社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 0 DAY), 'FULL',      '08:00', '16:00', '主管值班', NOW()),
+(3, '郑国栋', '朝阳社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 1 DAY), 'REST',      NULL,    NULL,    NULL,      NOW()),
+(6, '陈志强', '海淀社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 0 DAY), 'FULL',      '08:00', '16:00', '主管值班', NOW()),
+(6, '陈志强', '海淀社区', DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 1 DAY), 'REST',      NULL,    NULL,    NULL,      NOW());
 
 -- =====================================================
 -- 34. 多端扩展·一键呼救样例 + 健康指标 7 天模拟数据
 -- =====================================================
 INSERT INTO `sos_record` (`elder_id`, `elder_name`, `family_user_id`, `sos_time`, `location`, `status`, `handler_id`, `handler_name`, `handle_time`, `note`, `relate_alert_code`, `create_time`) VALUES
-(1, '张建国', 13, DATE_SUB(NOW(), INTERVAL 3 DAY), 'A栋101室',        'RESOLVED', 9, '周丽华', DATE_SUB(NOW(), INTERVAL 3 DAY), '老人误触，已确认安全无异常', 'ALT-2024001', DATE_SUB(NOW(), INTERVAL 3 DAY)),
-(1, '张建国', 13, DATE_SUB(NOW(), INTERVAL 1 DAY), 'A栋101室卫生间',  'RESOLVED', 9, '周丽华', DATE_SUB(NOW(), INTERVAL 1 DAY), '老人起夜滑倒呼叫，已扶起并检查无外伤', 'ALT-2024004', DATE_SUB(NOW(), INTERVAL 1 DAY));
+(1, '张建国', (SELECT `id` FROM `user` WHERE `phone` = '13800003001'), DATE_SUB(NOW(), INTERVAL 3 DAY), 'A栋101室',        'RESOLVED', (SELECT `id` FROM `user` WHERE `phone` = '13800002101'), '周丽华', DATE_SUB(NOW(), INTERVAL 3 DAY), '老人误触，已确认安全无异常', 'ALT-2024001', DATE_SUB(NOW(), INTERVAL 3 DAY)),
+(1, '张建国', (SELECT `id` FROM `user` WHERE `phone` = '13800003001'), DATE_SUB(NOW(), INTERVAL 1 DAY), 'A栋101室卫生间',  'RESOLVED', (SELECT `id` FROM `user` WHERE `phone` = '13800002101'), '周丽华', DATE_SUB(NOW(), INTERVAL 1 DAY), '老人起夜滑倒呼叫，已扶起并检查无外伤', 'ALT-2024004', DATE_SUB(NOW(), INTERVAL 1 DAY));
 
 -- 张建国（血压偏高，7 天趋势）
 INSERT INTO `health_metric` (`elder_id`, `elder_name`, `metric_type`, `systolic`, `diastolic`, `value`, `unit`, `measure_time`) VALUES

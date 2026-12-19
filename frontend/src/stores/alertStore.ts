@@ -37,7 +37,7 @@ export const useAlertStore = defineStore('alertStore', () => {
   }
 
   /** 处理告警 */
-  async function handleAlert(id: number, data: { process: string; result: string }): Promise<void> {
+  async function handleAlert(id: string | number, data: { handler: string; handleNote: string }): Promise<void> {
     await processAlert(id, data)
     // 更新本地状态
     const item = alertList.value.find((a) => a.id === id)
@@ -52,14 +52,14 @@ export const useAlertStore = defineStore('alertStore', () => {
   }
 
   /** 忽略告警 */
-  async function ignoreAlertById(id: number): Promise<void> {
+  async function ignoreAlertById(id: string | number): Promise<void> {
     await ignoreAlert(id)
     const item = alertList.value.find((a) => a.id === id)
     if (item) item.status = 'ignored'
   }
 
   /** 标记已读 */
-  async function markRead(id: number): Promise<void> {
+  async function markRead(id: string | number): Promise<void> {
     await markAlertRead(id)
   }
 

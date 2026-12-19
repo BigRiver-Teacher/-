@@ -369,6 +369,8 @@ CREATE TABLE `data_backup` (
     `backup_time`   DATETIME        DEFAULT NULL              COMMENT '备份时间',
     `type`          VARCHAR(20)     DEFAULT NULL              COMMENT '备份类型: AUTO/MANUAL',
     `file_size`     VARCHAR(50)     DEFAULT NULL              COMMENT '文件大小',
+    `checksum`      VARCHAR(64)     DEFAULT NULL              COMMENT 'SHA-256 校验值',
+    `database_version` VARCHAR(50) DEFAULT NULL              COMMENT '数据库服务版本',
     `status`        VARCHAR(20)     DEFAULT NULL              COMMENT '状态: SUCCESS/FAILED/IN_PROGRESS',
     `file_path`     VARCHAR(500)    DEFAULT NULL              COMMENT '文件路径',
     PRIMARY KEY (`id`)

@@ -18,6 +18,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -31,6 +36,16 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
         if (StringUtils.hasText(dto.getKeyword())) {
             wrapper.and(w -> w.like(Space::getName, dto.getKeyword()).or().like(Space::getCode, dto.getKeyword()));
         }
+        // 楼栋/楼层：库里是「A栋」「3层」这种字符串，精确匹配
+        if (StringUtils.hasText(dto.getBuilding())) {
+            wrapper.eq(Space::getBuilding, dto.getBuilding().trim());
+        }
+        if (StringUtils.hasText(dto.getFloor())) {
+            wrapper.eq(Space::getFloor, dto.getFloor().trim());
+        }
+        if (StringUtils.hasText(dto.getElderName())) {
+            wrapper.like(Space::getElderName, dto.getElderName().trim());
+        }
         if (StringUtils.hasText(dto.getOccupancyStatus())) {
             wrapper.eq(Space::getOccupancyStatus, dto.getOccupancyStatus());
         }
@@ -38,9 +53,12 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
             wrapper.eq(Space::getSafetyRating, dto.getSafetyRating());
         }
         IPage<Space> pageData = baseMapper.selectPage(page, wrapper);
+        List<Space> records = pageData.getRecords();
+        // 列表的「最近检查/结果」以巡检记录为准，避免冗余字段回写失败后一直显示为空
+        applyLatestInspection(records);
         PageVO<Space> vo = new PageVO<>();
         vo.setTotal(pageData.getTotal());
-        vo.setList(pageData.getRecords());
+        vo.setList(records);
         return vo;
     }
 
@@ -55,6 +73,8 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
         entity.setLayout(dto.getLayout());
         entity.setArea(dto.getArea());
         entity.setOccupancyStatus(dto.getOccupancyStatus());
+        // 表单里选了老人要一起落库，否则新增/编辑后「入住老人」会丢
+        entity.setElderName(dto.getElderName());
         entity.setElderId(dto.getElderId());
         entity.setMoveInDate(dto.getMoveInDate());
         entity.setFacilities(dto.getFacilities());
@@ -63,9 +83,14 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
         entity.setSafetyRating(dto.getSafetyRating());
         entity.setNextInspection(dto.getNextInspection());
         entity.setRemark(dto.getRemark());
+        // 编号优先用前端生成的「A-101」样式，没传再兜底
+        if (StringUtils.hasText(dto.getCode())) {
+            entity.setCode(dto.getCode().trim());
+        } else if (dto.getId() == null) {
+            entity.setCode("SPACE-" + System.currentTimeMillis());
+        }
         if (dto.getId() == null) {
             entity.setCreateTime(LocalDateTime.now());
-            entity.setCode("SPACE-" + System.currentTimeMillis());
         }
         entity.setUpdateTime(LocalDateTime.now());
         saveOrUpdate(entity);
@@ -80,6 +105,45 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
 
     @Override
     public Space getDetailById(Long id) {
-        return getById(id);
+        Space space = getById(id);
+        if (space != null) {
+            applyLatestInspection(Collections.singletonList(space));
+        }
+        return space;
+    }
+
+    /**
+     * 用 space_inspection 的最新一条记录覆盖空间汇总字段。
+     * 冗余字段依赖提交时回写，一旦回写失败或历史数据本身不一致，
+     * 界面就会出现「有巡检记录但最近检查/结果为空」。
+     */
+    private void applyLatestInspection(List<Space> spaces) {
+        if (spaces == null || spaces.isEmpty()) return;
+        List<Long> ids = spaces.stream()
+                .map(Space::getId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (ids.isEmpty()) return;
+
+        List<SpaceInspection> latest = inspectionMapper.selectList(
+                Wrappers.lambdaQuery(SpaceInspection.class)
+                        .in(SpaceInspection::getSpaceId, ids)
+                        .orderByDesc(
+                                SpaceInspection::getDate,
+                                SpaceInspection::getCreateTime,
+                                SpaceInspection::getId));
+        Map<Long, SpaceInspection> bySpace = new HashMap<>();
+        for (SpaceInspection record : latest) {
+            bySpace.putIfAbsent(record.getSpaceId(), record);
+        }
+        for (Space space : spaces) {
+            SpaceInspection record = bySpace.get(space.getId());
+            if (record == null) continue;
+            if (record.getDate() != null) {
+                space.setLastInspection(record.getDate().atStartOfDay());
+            }
+            space.setLastInspectionResult(record.getResult());
+        }
     }
 }

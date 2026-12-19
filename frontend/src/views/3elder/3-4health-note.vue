@@ -156,7 +156,9 @@
         <el-table-column prop="name" label="老人姓名" width="90" align="center" />
         <el-table-column prop="date" label="记录时间" width="160" align="center" />
         <el-table-column prop="recorder" label="记录人" width="90" align="center" />
-        <el-table-column prop="type" label="备注类型" width="100" align="center" />
+        <el-table-column prop="type" label="备注类型" width="100" align="center">
+          <template #default="{ row }">{{ statusText(row.type, 'healthNoteType') }}</template>
+        </el-table-column>
         <el-table-column prop="content" label="内容摘要" min-width="180">
           <template #default="{ row }">
             <span class="content-text">{{ row.content }}</span>
@@ -165,14 +167,14 @@
         <el-table-column prop="importance" label="重要程度" width="100" align="center">
           <template #default="{ row }">
             <el-tag :type="getImportanceType(row.importance)" size="small">
-              {{ row.importance }}
+              {{ statusText(row.importance, 'priority') }}
             </el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="status" label="跟进状态" width="100" align="center">
           <template #default="{ row }">
             <el-tag :type="getStatusType(row.status)" size="small">
-              {{ row.status }}
+              {{ statusText(row.status, 'noteFollowStatus') }}
             </el-tag>
           </template>
         </el-table-column>
@@ -347,6 +349,7 @@ import {
   Document,
 } from '@element-plus/icons-vue'
 import { getHealthNoteList, addHealthNote, deleteHealthNote } from '@/api/healthNote'
+import { statusText } from '@/utils/statusText'
 
 // ===== 统计数据 =====
 const stats = reactive({
@@ -438,8 +441,9 @@ async function initData() {
       name: item.elderName ?? item.name,
       date: item.recordTime ? String(item.recordTime).replace('T', ' ') : item.recordTime,
       type: NOTE_TYPE_TEXT_MAP[item.noteType] || item.noteType,
-      importance: IMPORTANCE_TEXT_MAP[item.importance] || item.importance,
-      status: FALLOW_TEXT_MAP[item.fallowStatus] || item.fallowStatus,
+      // 库里的取值大小写不统一（IMPORTANT / normal / URGENT），统一按大写查表，避免漏映射显示英文
+      importance: IMPORTANCE_TEXT_MAP[String(item.importance || '').toUpperCase()] || '其他',
+      status: FALLOW_TEXT_MAP[String(item.fallowStatus || '').toUpperCase()] || '其他',
     }))
     updateStats()
   } catch (e) {

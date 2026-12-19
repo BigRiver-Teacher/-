@@ -4,16 +4,15 @@ import { ElMessage } from 'element-plus'
 import { getElderRelation } from '@/api/elderPortal'
 import type { ElderRelation } from '@/api/elderPortal'
 import ListManagePage from '@/components/ListManagePage.vue'
+import { statusText } from '@/utils/statusText'
 
 const relation = ref<ElderRelation>({ caregivers: [], families: [] })
 const loading = ref(false)
 const keyword = ref('')
 
-const serviceTypeText = (t?: string) =>
-  ({ DAILY_CARE: '日常照护', MEDICAL: '医疗护理', REHAB: '康复护理', FULL: '全托照护' }[t as string] || t || '照护服务')
+const serviceTypeText = (t?: string) => statusText(t, 'serviceType')
 
-const relationText = (r?: string) =>
-  ({ SON: '儿子', DAUGHTER: '女儿', SPOUSE: '配偶', GRANDCHILD: '孙辈', SIBLING: '兄弟姐妹', OTHER: '其他' }[r as string] || r || '-')
+const relationText = (r?: string) => statusText(r, 'familyRelation')
 
 const filteredCaregivers = computed(() =>
   relation.value.caregivers.filter((c) => !keyword.value || c.name.includes(keyword.value)),
@@ -104,7 +103,7 @@ onMounted(load)
         </el-table-column>
         <el-table-column label="状态" width="110">
           <template #default="{ row }">
-            <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'" size="small">{{ row.status === 'ACTIVE' ? '服务中' : row.status || '-' }}</el-tag>
+            <el-tag :type="statusText(row.status, 'relationStatus') === '服务中' ? 'success' : 'info'" size="small">{{ statusText(row.status, 'relationStatus') }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="操作" width="90" fixed="right">
@@ -148,7 +147,7 @@ onMounted(load)
           <el-descriptions-item label="姓名">{{ detail.name || '-' }}</el-descriptions-item>
           <template v-if="detailType === 'caregiver'">
             <el-descriptions-item label="服务类型">{{ serviceTypeText(detail.serviceType) }}</el-descriptions-item>
-            <el-descriptions-item label="状态">{{ detail.status === 'ACTIVE' ? '服务中' : detail.status || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="状态">{{ statusText(detail.status, 'relationStatus') }}</el-descriptions-item>
           </template>
           <template v-else>
             <el-descriptions-item label="关系">{{ relationText(detail.relationship) }}</el-descriptions-item>

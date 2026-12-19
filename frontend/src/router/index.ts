@@ -3,6 +3,16 @@ import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
 import layout from '../views/layout.vue'
 import placeholder from '../views/placeholder.vue'
+import { setBigScreenOrigin, clearBigScreenOrigin } from '../utils/bigScreenOrigin'
+
+/** 大屏模块路径 → 展示名称（用于右下角返回按钮的提示文案） */
+const BIG_SCREEN_LABELS: Record<string, string> = {
+  '/echart/monitor': '监控管理',
+  '/echart/device': '设备管理',
+  '/echart/person': '人员管理',
+  '/echart/export': '专家管理',
+  '/echart/map': '地图预览',
+}
 
 // 角色 → 默认首页（登录后按此重定向）
 const ROLE_HOME: Record<string, string> = {
@@ -55,6 +65,11 @@ const routes: RouteRecordRaw[] = [
     component: () => import('../views/Echart-export.vue'),
     meta: { roles: ['admin', 'staff'] },
   },
+  {
+    path: '/echart/map',
+    component: () => import('../views/Echart-map.vue'),
+    meta: { title: '地图预览', roles: ['admin', 'staff'] },
+  },
   // ===== 管理员端 =====
   {
     path: '/home',
@@ -83,6 +98,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'system/backup', component: () => import('../views/14system/14-3backup.vue'), meta: { title: '数据备份' } },
       { path: 'system/model', component: () => import('../views/14system/14-4model.vue'), meta: { title: '模型参数设置' } },
       { path: 'chat-monitor', component: () => import('../views/AdminChatMonitor.vue'), meta: { title: '对话监管' } },
+      { path: 'algo-test', component: () => import('../views/ai/AlgoTestDashboard.vue'), meta: { title: '算法测试' } },
       { path: 'custom/sidebar', component: () => import('../views/15custom/15-1sidebar.vue'), meta: { title: '侧边栏自定义' } },
       { path: 'custom/dashboard', component: () => import('../views/15custom/15-2dashboard.vue'), meta: { title: '首页看板布局' } },
       { path: 'custom/mobile', component: () => import('../views/15custom/15-3mobile.vue'), meta: { title: '移动端导航设置' } },
@@ -146,6 +162,15 @@ const routes: RouteRecordRaw[] = [
       { path: 'reminder', component: () => import('../views/elder/ElderReminder.vue'), meta: { title: '用药与日程提醒' } },
       { path: 'profile', component: () => import('../views/elder/ElderProfile.vue'), meta: { title: '个人档案' } },
     ],
+  },
+  // ===== 兜底 404 =====
+  // 必须放在最后：通知/邮件里的历史链接（如 /health/weekly-report）可能指向已下线页面，
+  // 没有这条规则时 router 匹配不到任何路由，router-view 渲染空白，表现为整页白屏/黑屏。
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'NotFound',
+    component: () => import('../views/NotFound.vue'),
+    meta: { title: '页面不存在', public: true },
   },
 ]
 
@@ -228,6 +253,31 @@ router.beforeEach(async (to, _from, next) => {
     return
   }
   next()
+})
+
+/**
+ * 记录/清理“返回大屏”来源：
+ * - 从 /echart/* 跳到后台页面时记录来源模块；
+ * - 在后台页内部切换到其他页面（左侧导航）时清除，按钮随之消失；
+ * - 仅清理 query 的同页跳转（如基础档案消费 elderId）不清除。
+ */
+router.afterEach((to, from) => {
+  const fromBigScreen = from.path.startsWith('/echart')
+  const toBigScreen = to.path.startsWith('/echart')
+  if (fromBigScreen && !toBigScreen && to.path.startsWith('/home')) {
+    setBigScreenOrigin({
+      path: from.path,
+      label: BIG_SCREEN_LABELS[from.path] || '数据',
+    })
+    return
+  }
+  if (to.path === '/login') {
+    clearBigScreenOrigin()
+    return
+  }
+  if (!fromBigScreen && !toBigScreen && to.path !== from.path) {
+    clearBigScreenOrigin()
+  }
 })
 
 export default router

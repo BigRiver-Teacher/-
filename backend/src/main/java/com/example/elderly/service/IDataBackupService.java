@@ -16,5 +16,7 @@ public interface IDataBackupService extends IService<DataBackup> {
 
     boolean restoreBackup(Long id);
 
+    boolean restoreBackupToDatabase(Long id, String isolatedDatabase);
+
     boolean removeBackup(Long id);
 }

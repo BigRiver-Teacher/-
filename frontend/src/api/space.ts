@@ -44,16 +44,17 @@ export interface SpaceQueryDTO {
   page?: number
   size?: number
   building?: string
-  floor?: number
+  floor?: string
   occupancyStatus?: string
   safetyRating?: string
   elderName?: string
 }
 
 export interface SpaceUpdateDTO {
+  code?: string
   name?: string
   building?: string
-  floor?: number
+  floor?: string
   layout?: string
   area?: number
   occupancyStatus?: string
@@ -61,11 +62,20 @@ export interface SpaceUpdateDTO {
   facilities?: string[]
   risks?: string[]
   status?: string
+  safetyRating?: string
   remark?: string
+}
+
+export interface SpaceCreateDTO extends SpaceUpdateDTO {
+  name: string
+  building: string
+  floor: string
 }
 
 export interface InspectionSaveDTO {
   spaceId: number
+  /** 检查日期 yyyy-MM-dd，缺省后端按当天记录 */
+  date?: string
   type?: string
   inspector: string
   result: string
@@ -84,6 +94,11 @@ export function getSpaceById(id: number) {
   return request.get<Result<{ space: SpaceVO; inspectionHistory: InspectionRecordVO[] }>>(
     `/space/${id}`,
   )
+}
+
+// ===== 新增空间 =====
+export function createSpace(data: SpaceCreateDTO) {
+  return request.post<Result<void>>('/space', data)
 }
 
 // ===== 更新空间 =====

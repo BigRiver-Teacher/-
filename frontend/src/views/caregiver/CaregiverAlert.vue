@@ -93,6 +93,7 @@ import { Refresh } from '@element-plus/icons-vue'
 import ListManagePage from '@/components/ListManagePage.vue'
 import { getAlertList, processAlert, ignoreAlert, type AlertVO } from '@/api/alert'
 import { getCaregiverMe } from '@/api/caregiverPortal'
+import { statusText as dictText } from '@/utils/statusText'
 
 const list = ref<AlertVO[]>([])
 const loading = ref(false)
@@ -103,11 +104,11 @@ const processForm = ref({ handleNote: '' })
 const currentAlert = ref<AlertVO | null>(null)
 const myName = ref('')
 
-const typeText = (t: string) => ({ FALL: '跌倒', ABNORMAL_GAIT: '步态异常', DEVICE_OFFLINE: '设备离线', EMERGENCY: '紧急呼救' }[t] || t)
-const priorityText = (p: string) => ({ high: '高', medium: '中', low: '低' }[p] || p)
-const priorityType = (p: string) => ({ high: 'danger', medium: 'warning', low: 'info' }[p] as any || 'info')
-const statusText = (s: string) => ({ pending: '待处理', processing: '处理中', resolved: '已处理', ignored: '已忽略' }[s] || s)
-const statusType = (s: string) => ({ pending: 'warning', processing: 'primary', resolved: 'success', ignored: 'info' }[s] as any || 'info')
+const typeText = (t: string) => dictText(t, 'alertType')
+const priorityText = (p: string) => dictText(p, 'priority')
+const priorityType = (p: string) => ({ URGENT: 'danger', HIGH: 'warning', IMPORTANT: 'warning', MEDIUM: 'primary', NORMAL: 'info', LOW: 'info' }[(p || '').toUpperCase()] as any || 'info')
+const statusText = (s: string) => dictText(s, 'alertStatus')
+const statusType = (s: string) => ({ PENDING: 'warning', PROCESSING: 'primary', RESOLVED: 'success', IGNORED: 'info' }[(s || '').toUpperCase()] as any || 'info')
 const fmt = (t?: string) => (t ? String(t).replace('T', ' ').slice(0, 16) : '-')
 
 const stats = computed(() => {

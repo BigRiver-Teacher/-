@@ -3,7 +3,9 @@ import type { Result } from '@/utils/request'
 
 // ===== 类型定义 =====
 export interface LoginDTO {
-  username: string
+  /** 服务端接受 username 或 phone，至少提供一个 */
+  username?: string
+  phone?: string
   password: string
 }
 

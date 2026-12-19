@@ -89,6 +89,7 @@ import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import ListManagePage from '@/components/ListManagePage.vue'
 import { getMyTasks, getCaregiverMe, type CaregiverTask } from '@/api/caregiverPortal'
+import { statusText as dictText } from '@/utils/statusText'
 import { processScheduleTask } from '@/api/schedule'
 
 const tasks = ref<CaregiverTask[]>([])
@@ -100,12 +101,11 @@ const finishForm = ref({ handleResult: '', note: '' })
 const currentTask = ref<CaregiverTask | null>(null)
 const myName = ref('')
 
-const typeText = (t: string) =>
-  ({ HEALTH_CHECK: '健康检查', DEVICE_REPAIR: '设备维修', ENV_INSPECT: '环境巡检', REHAB_TRAINING: '康复训练', MEDICATION: '用药提醒', NUTRITION: '营养餐', PSYCHOLOGY: '心理关怀', DAILY_VISIT: '日常巡视' }[t] || t)
-const priorityText = (p: string) => ({ urgent: '紧急', important: '重要', medium: '中等', normal: '普通', low: '低' }[p] || p)
-const priorityType = (p: string) => ({ urgent: 'danger', important: 'warning', medium: 'primary', normal: 'info', low: 'info' }[p] as any || 'info')
-const statusText = (s: string) => ({ pending: '待处理', processing: '进行中', completed: '已完成' }[s] || s)
-const statusType = (s: string) => ({ pending: 'warning', processing: 'primary', completed: 'success' }[s] as any || 'info')
+const typeText = (t: string) => dictText(t, 'taskType')
+const priorityText = (p: string) => dictText(p, 'priority')
+const priorityType = (p: string) => ({ URGENT: 'danger', HIGH: 'warning', IMPORTANT: 'warning', MEDIUM: 'primary', NORMAL: 'info', LOW: 'info' }[(p || '').toUpperCase()] as any || 'info')
+const statusText = (s: string) => dictText(s, 'taskStatus')
+const statusType = (s: string) => ({ PENDING: 'warning', PENGOING: 'warning', PROCESSING: 'primary', PEROCESSING: 'primary', COMPLETED: 'success', CANCELLED: 'info' }[(s || '').toUpperCase()] as any || 'info')
 
 const stats = computed(() => [
   { iconComponent: 'Calendar', value: tasks.value.length, label: '今日任务', iconBgColor: '#e6f7ff', iconColor: '#409eff' },

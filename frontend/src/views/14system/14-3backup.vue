@@ -165,8 +165,8 @@
         <el-table-column prop="time" label="备份时间" width="160" align="center" />
         <el-table-column prop="type" label="备份类型" width="110" align="center">
           <template #default="{ row }">
-            <el-tag :type="row.type === '全量备份' ? 'danger' : 'info'" size="small">
-              {{ row.type }}
+            <el-tag :type="row.type === 'full' || row.type === 'FULL' ? 'danger' : 'info'" size="small">
+              {{ statusText(row.type, 'backupType') }}
             </el-tag>
           </template>
         </el-table-column>
@@ -174,7 +174,7 @@
         <el-table-column prop="status" label="备份状态" width="100" align="center">
           <template #default="{ row }">
             <el-tag :type="row.status === 'success' ? 'success' : 'danger'" size="small">
-              {{ row.status === 'success' ? '成功' : '失败' }}
+              {{ statusText(row.status, 'backupStatus') }}
             </el-tag>
           </template>
         </el-table-column>
@@ -273,6 +273,7 @@ import {
   deleteBackup,
   type DataBackupVO,
 } from '@/api/backup'
+import { statusText } from '@/utils/statusText'
 
 // ===== 统计数据 =====
 const stats = reactive({

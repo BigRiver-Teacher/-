@@ -33,6 +33,9 @@ class FeatureVectorV2:
     leg_angle: float
     torso_visible: float
     legs_visible: float
+    # 辅助元数据：cog_height 是否来自真实髋部观测（False = 缺失关键点后的回填）。
+    # 不参与 8 维模型输入，也不改变任何既有数值，仅供证据规则判断使用。
+    cog_valid: bool = True
 
     def to_array(self) -> np.ndarray:
         return np.array(
@@ -72,6 +75,19 @@ class FeatureExtractorV2(FeatureExtractor):
             leg_angle=leg_angle,
             torso_visible=float(torso_visible),
             legs_visible=float(legs_visible),
+            cog_valid=self._cog_is_observable(keypoints),
+        )
+
+    def _cog_is_observable(self, keypoints: np.ndarray) -> bool:
+        """重心是否由真实髋部关键点算出。
+
+        ``_compute_cog_height`` 在髋部不可见时会回退到“所有可见关键点均值”或
+        直接返回 ``0.5``。这两种情况都不构成“人体重心真的下移了”的证据，因此
+        标记为不可用，绝不允许充当冻结的下降基准。
+        """
+        return (
+            self._visible_point(keypoints, LEFT_HIP) is not None
+            or self._visible_point(keypoints, RIGHT_HIP) is not None
         )
 
     def _compute_torso_angle(self, keypoints: np.ndarray) -> tuple[float, bool]:
