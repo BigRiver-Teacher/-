@@ -35,7 +35,7 @@ public class CareAccess {
         check(value!=null && !value.isBlank() && value.length()<=max,"请填写必填项，内容不能超过"+max+"字");
         return value.trim();
     }
-    static long number(Map<String,Object> row,String key){return row.get(key) instanceof Number n?n.longValue():0;}
+    static long number(Map<String,Object> row,String key){return row.get(key) instanceof Number n?n.longValue():Boolean.TRUE.equals(row.get(key))?1:0;}
     static String str(Map<String,Object> row,String key){return Objects.toString(row.get(key),"");}
     static LocalDateTime time(Map<String,Object> row,String key){
         Object v=row.get(key);

@@ -218,6 +218,12 @@
       </section>
     </main>
 
+    <el-dialog v-model="sosOpen" title="确认紧急呼叫对象" width="min(390px,92vw)" destroy-on-close>
+      <el-select v-model="sosId" placeholder="选择老人" aria-label="呼叫对象">
+        <el-option v-for="person in sosOptions" :key="person.id" :value="person.id" :label="person.name+' · #'+person.id"/>
+      </el-select>
+      <template #footer><el-button @click="sosOpen=false">取消</el-button><el-button type="danger" :disabled="!sosId" :loading="sosLoading" @click="confirmSos">立即呼叫</el-button></template>
+    </el-dialog>
     <!-- 从大屏跳转而来时显示：右下角返回对应大屏模块 -->
     <el-tooltip
       v-if="bigScreenOrigin"
@@ -271,6 +277,7 @@ import {
   ArrowDown,
   RefreshLeft,
 } from '@element-plus/icons-vue'
+import {familySelection,residents,type Resident} from './care/api'
 import WorkSummary from './care/WorkSummary.vue'
 import './care/care.css'
 import { RouterView, useRouter, useRoute } from 'vue-router'
@@ -341,20 +348,24 @@ const isElder = computed(() => {
 })
 const sosLoading = ref(false)
 
+const sosOpen=ref(false), sosId=ref<number>(), sosOptions=ref<Resident[]>([])
 async function handleSos() {
   if (sosLoading.value) return
+  sosLoading.value=true
   try {
-    await ElMessageBox.confirm('确认立即呼叫陪护人员？', '一键呼叫', {
-      confirmButtonText: '立即呼叫',
-      cancelButtonText: '取消',
-      type: 'warning',
-    })
-  } catch {
-    return
-  }
+    const choices=await residents()
+    if(!choices.length)return ElMessage.warning('未关联老人档案，请直接拨打紧急电话')
+    sosOptions.value=choices
+    sosId.value=choices.find(p=>p.id===familySelection.value)?.id || (choices.length===1?choices[0]?.id:undefined)
+    sosOpen.value=true
+  } finally {sosLoading.value=false}
+}
+async function confirmSos(){
+  if(!sosId.value||sosLoading.value)return
   sosLoading.value = true
   try {
-    const res = await submitSos()
+    const res = await submitSos(undefined,sosId.value)
+    sosOpen.value=false
     if (res.data.code === 200) {
       ElMessage.success('已呼叫，陪护人员将尽快响应！')
     } else {
@@ -373,6 +384,8 @@ const careMenu = computed(()=>{
   const items=[{path:'/care/work',icon:'List',name:'工作中心'}]
   if(['admin','staff','supervisor'].includes(role)) items.push({path:'/care/primary',icon:'User',name:'主责护工'})
   if(role!=='expert') items.push({path:'/care/alerts',icon:'Bell',name:role==='elder'?'求助进度':'告警处置流程'})
+  if(role!=='expert')items.push({path:'/care/visits',icon:'Calendar',name:role==='elder'?'今日照护与历史服务':'陪护服务管理'})
+  if(['admin','staff','supervisor'].includes(role))items.push({path:'/care/consent',icon:'Camera',name:'服务照片授权'})
   return items
 })
 const sidebarMenuItems = computed(() => {

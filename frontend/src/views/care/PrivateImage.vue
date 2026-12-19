@@ -1,0 +1,42 @@
+<script setup lang="ts">
+import { ref, onBeforeUnmount, onDeactivated, onActivated, watch } from 'vue'
+import request from '@/utils/request'
+const props = defineProps<{ id: number }>()
+const url = ref(''),
+  error = ref(false)
+let version = 0
+function release() {
+  version++
+  if (url.value) URL.revokeObjectURL(url.value)
+  url.value = ''
+}
+async function load() {
+  release()
+  error.value = false
+  const n = version
+  try {
+    const result = await request.get<Blob>('/care/photos/' + props.id, { responseType: 'blob' })
+    if (n !== version) return
+    if (!result.data.type.startsWith('image/')) throw Error()
+    url.value = URL.createObjectURL(result.data)
+  } catch {
+    error.value = true
+  }
+}
+onActivated(() => {
+  if (!url.value) void load()
+})
+onBeforeUnmount(release)
+onDeactivated(release)
+watch(() => props.id, load, { immediate: true })
+</script>
+<template>
+  <el-image
+    v-if="url"
+    style="width: 108px; height: 90px; border-radius: 10px"
+    fit="cover"
+    :src="url"
+    :preview-src-list="[url]"
+    preview-teleported
+  /><small v-else-if="error">照片不可访问</small>
+</template>

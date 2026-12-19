@@ -63,6 +63,7 @@ async function act(action:string){
 <p v-if="node==='REVIEW'&&!detail.canReview">等待其他主管或管理员复核</p>
 <div class="care-tools"><el-button :disabled="saving" v-for="a in ['CONTACT','ARRIVE','ASSIST']" :key="a" @click="act(a)">{{labels[a]}}</el-button></div>
 <div class="care-tools" v-if="!detail.visit_id"><el-input-number v-model="visit" :min="1" placeholder="服务单号"/><el-button :disabled="!visit||saving" @click="act('LINK')">关联上门单</el-button></div>
-<p v-else>关联服务 #{{detail.visit_id}}</p></section>
+<el-button v-if="manager()&&!detail.visit_id" @click="router.push({path:'/care/visits',query:{alertId:detail.id,elderId:detail.elder_id}})">创建应急上门</el-button>
+<el-button v-if="detail.visit_id" link type="primary" @click="router.push({path:'/care/visits',query:{id:detail.visit_id}})">关联服务 #{{detail.visit_id}}</el-button></section>
 <section class="care-panel"><h3>处置时间轴</h3><el-timeline style="padding:20px 0 0 6px"><el-timeline-item v-for="(l,i) in detail.timeline" :key="i" :timestamp="stamp(l.create_time)" placement="top"><strong>{{labels[l.action]||l.action}} · {{l.actor_name}}</strong><p>{{sources[l.note]||l.note}}</p></el-timeline-item></el-timeline></section>
 </div></template></main></template>
