@@ -147,6 +147,7 @@ class FallDetectionPipeline:
         hud_mode: str = "compact",
         quick_hint_config: QuickHintConfig | None = None,
         motion_gate_config: FallMotionGateConfig | None = None,
+        candidate_config: FallCandidateConfig | None = None,
     ):
         if device is None:
             self.device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -201,7 +202,7 @@ class FallDetectionPipeline:
 
         # 候选证据管理：动作起点前冻结重心基准 + 固定期限 + 正常释放。
         self.candidates = FallCandidateManager(
-            FallCandidateConfig.from_env(
+            candidate_config or FallCandidateConfig.from_env(
                 descent_threshold=self.quick_hint_config.descent_threshold,
                 torso_threshold_deg=self.quick_hint_config.torso_change_threshold_deg,
                 motion_lookback_seconds=self.quick_hint_config.lookback_seconds,
@@ -243,6 +244,8 @@ class FallDetectionPipeline:
         input_path: str | Path,
         output_path: str | Path | None = None,
         json_path: str | Path | None = None,
+        *,
+        handle_signals: bool = False,
     ) -> dict:
         """Process a video file for fall detection.
 
@@ -260,10 +263,12 @@ class FallDetectionPipeline:
         # Setup signal handler for graceful Ctrl+C
         # signal 只能在主线程安装：异步检测运行在线程池里，
         # 硬安装会抛 "signal only works in main thread"，故非主线程时跳过。
-        in_main_thread = threading.current_thread() is threading.main_thread()
-        original_handler = signal.getsignal(signal.SIGINT)
-        if in_main_thread:
+        install_signal_handler = handle_signals and threading.current_thread() is threading.main_thread()
+        original_handler = signal.getsignal(signal.SIGINT) if install_signal_handler else None
+        original_term_handler = signal.getsignal(signal.SIGTERM) if install_signal_handler else None
+        if install_signal_handler:
             signal.signal(signal.SIGINT, self._handle_interrupt)
+            signal.signal(signal.SIGTERM, self._handle_interrupt)
 
         start_time = time.time()
         # 逐帧统计在 FrameContext 里；这里保留一个引用供结果汇总使用。
@@ -314,8 +319,9 @@ class FallDetectionPipeline:
                         self.track_manager.cleanup(frame_num)
 
         finally:
-            if in_main_thread:
+            if install_signal_handler:
                 signal.signal(signal.SIGINT, original_handler)
+                signal.signal(signal.SIGTERM, original_term_handler)
 
         processing_time = time.time() - start_time
 

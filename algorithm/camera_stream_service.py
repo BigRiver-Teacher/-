@@ -310,8 +310,9 @@ class CameraSession:
 
 
 class CameraStreamService:
-    def __init__(self, service):
+    def __init__(self, service, settings=None):
         self.service = service
+        self.settings = settings or service.settings
         self.lock = service._camera_control_lock
         self.session = None
         self.closed = {}
@@ -337,12 +338,12 @@ class CameraStreamService:
                 if not self.service.stream_warmed:
                     self.service.warm_stream()
                 config = {'camera_index': int(camera_index if camera_index is not None else
-                            os.getenv('FALL_CAMERA_INDEX', '0')),
-                    'width': int(os.getenv('FALL_STREAM_WIDTH', '640')),
-                    'height': int(os.getenv('FALL_STREAM_HEIGHT', '480')),
+                            self.settings.camera_index),
+                    'width': self.settings.stream_width,
+                    'height': self.settings.stream_height,
                     'capture_fps': 30, 'output_fps': 30,
-                    'analysis_fps': float(os.getenv('FALL_STREAM_ANALYSIS_FPS', '12')),
-                    'display_delay_ms': int(os.getenv('FALL_STREAM_DELAY_MS', '1200'))}
+                    'analysis_fps': self.settings.stream_analysis_fps,
+                    'display_delay_ms': self.settings.stream_delay_ms}
                 if not (0 <= config['camera_index'] <= 20 and 160 <= config['width'] <= 1920
                         and 120 <= config['height'] <= 1080
                         and math.isfinite(config['analysis_fps']) and 8 <= config['analysis_fps'] <= 30

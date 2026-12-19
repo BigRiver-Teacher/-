@@ -23,6 +23,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from settings import AlgorithmSettings, load_settings
+
 logger = logging.getLogger(__name__)
 
 # 标注视频使用的后缀；保留期清理只针对这些文件，避免误删 outputs 下的事件 JSON / 日志
@@ -68,6 +70,7 @@ class FallDetectionService:
         max_workers: int = 1,
         hud_mode: str = "compact",
         fast_hint_enabled: Optional[bool] = None,
+        settings: AlgorithmSettings | None = None,
     ) -> None:
         """初始化服务配置（不加载模型，模型在 load() 时预加载）。
 
@@ -86,10 +89,12 @@ class FallDetectionService:
             fast_hint_enabled: 是否启用动作异常快提示（None 表示读 FALL_FAST_HINT_ENABLED）。
         """
         # 解析为绝对路径：load() 会临时切换工作目录，相对路径会被二次解析而定位失败
+        settings = settings or load_settings()
+        self.settings = settings
         self.model_dir = Path(model_dir).resolve()
         # 请求的 YOLO 权重：显式传入 > 环境变量 > 目录内 v2/v1 自动择优
         if not yolo_model:
-            yolo_model = os.getenv("FALL_YOLO_MODEL") or self._default_yolo_name()
+            yolo_model = settings.yolo_model or self._default_yolo_name()
         self.yolo_model = yolo_model
         self.lstm_checkpoint = lstm_checkpoint
         # 实际生效的 YOLO 权重（可能因缺失自动回退到另一版本）
@@ -102,15 +107,11 @@ class FallDetectionService:
         self.upload_dir = Path(upload_dir)
         self.output_dir = Path(output_dir)
         # 标注视频保留天数：超过即清理（<=0 表示不清理），默认 3 天
-        try:
-            self.output_retention_days = int(os.getenv("FALL_OUTPUT_RETENTION_DAYS", "3") or 3)
-        except ValueError:
-            logger.warning("FALL_OUTPUT_RETENTION_DAYS 非法，回退为 3 天")
-            self.output_retention_days = 3
+        self.output_retention_days = settings.output_retention_days
 
         self.hud_mode = self._normalize_hud_mode(hud_mode)
         self.fast_hint_enabled = (
-            self._env_bool("FALL_FAST_HINT_ENABLED", True)
+            settings.fast_hint_enabled
             if fast_hint_enabled is None
             else bool(fast_hint_enabled)
         )
@@ -131,11 +132,8 @@ class FallDetectionService:
         self._tasks: Dict[str, Dict[str, Any]] = {}
         self._tasks_lock = threading.Lock()
         # 已结束任务的保留时间（秒），<=0 表示不清理；默认 1 小时
-        try:
-            self.task_ttl_seconds = int(os.getenv("FALL_TASK_TTL_SECONDS", "3600"))
-        except ValueError:
-            logger.warning("FALL_TASK_TTL_SECONDS 非法，回退为 3600 秒")
-            self.task_ttl_seconds = 3600
+        self.task_ttl_seconds = settings.task_ttl_seconds
+        self.task_timeout_seconds = settings.task_timeout_seconds
 
         # 目录准备
         self.upload_dir.mkdir(parents=True, exist_ok=True)
@@ -155,18 +153,46 @@ class FallDetectionService:
     # ------------------------------------------------------------------
     # 异步任务状态表（线程安全 + TTL 清理）
     # ------------------------------------------------------------------
-    def _set_task_fields(self, task_id: str, **fields: Any) -> None:
+    def _set_task_fields(self, task_id: str, **fields: Any) -> bool:
         """线程安全地更新任务字段；任务已被清理时静默跳过。"""
         with self._tasks_lock:
             task = self._tasks.get(task_id)
-            if task is not None:
-                task.update(fields)
+            if task is None or task.get("status") in {"failed", "timed_out", "done"}:
+                return False
+            task.update(fields)
+            return True
+
+    def _finish_task(self, task_id: str, *, status: str, error: str | None = None, result=None) -> bool:
+        """Publish one terminal state exactly once, regardless of timeout races."""
+        now = time.time()
+        with self._tasks_lock:
+            task = self._tasks.get(task_id)
+            if task is None or task.get("status") in {"failed", "timed_out", "done"}:
+                return False
+            task.update(
+                status=status,
+                error=error,
+                result=result,
+                finished_at=datetime.now().isoformat(),
+                finished_ts=now,
+            )
+            return True
 
     def _prune_tasks_locked(self) -> None:
         """清理已结束且超过 TTL 的任务（调用方须持有 _tasks_lock）。"""
         if self.task_ttl_seconds <= 0:
             return
         cutoff = time.time() - self.task_ttl_seconds
+        now = time.time()
+        for task in self._tasks.values():
+            created_ts = task.get("created_ts", now)
+            if task.get("status") in {"pending", "running"} and now - created_ts > self.task_timeout_seconds:
+                task.update(
+                    status="timed_out",
+                    error="视频检测超过允许时长",
+                    finished_at=datetime.now().isoformat(),
+                    finished_ts=now,
+                )
         expired = [
             task_id
             for task_id, task in self._tasks.items()
@@ -196,16 +222,7 @@ class FallDetectionService:
     @staticmethod
     def _env_bool(name: str, default: bool) -> bool:
         """布尔环境变量解析；非法值回退为关闭（快提示的安全默认）。"""
-        raw = os.getenv(name)
-        if raw is None or not raw.strip():
-            return default
-        value = raw.strip().lower()
-        if value in {"1", "true", "yes", "on"}:
-            return True
-        if value in {"0", "false", "no", "off"}:
-            return False
-        logger.warning("%s=%r 非法，已关闭该功能", name, raw)
-        return False
+        return default
 
     def _default_yolo_name(self) -> str:
         """目录内自动择优：优先原版 v1（通用人形），缺失才退回 v2。
@@ -277,6 +294,8 @@ class FallDetectionService:
         # 延迟导入：仅在实际运行时依赖 torch / ultralytics，避免影响无模型的启动
         from src.pipeline import FallDetectionPipeline
         from src.quick_hint import QuickHintConfig
+        from src.fall_candidate import FallCandidateConfig
+        from src.fall_motion_gate import FallMotionGateConfig
 
         old_cwd = os.getcwd()
         os.chdir(self.model_dir)  # 切换工作目录，保证模型内部相对路径（缓存/配置）可用
@@ -290,7 +309,15 @@ class FallDetectionService:
                 tracker_config=str(self.model_dir / self.tracker_config),
                 hud_mode=self.hud_mode,
                 quick_hint_config=QuickHintConfig.from_env(
-                    enabled=self.fast_hint_enabled
+                    enabled=self.fast_hint_enabled, settings=self.settings
+                ),
+                motion_gate_config=FallMotionGateConfig.from_settings(self.settings),
+                candidate_config=FallCandidateConfig.from_settings(
+                    self.settings,
+                    descent_threshold=self.settings.fast_hint_descent_threshold,
+                    torso_threshold_deg=self.settings.fast_hint_torso_deg,
+                    motion_lookback_seconds=self.settings.fast_hint_lookback_seconds,
+                    motion_min_history_seconds=self.settings.fast_hint_min_history_seconds,
                 ),
             )
         finally:
@@ -495,8 +522,10 @@ class FallDetectionService:
                 "id": task_id,
                 "status": "pending",  # pending / running / done / failed
                 "created_at": datetime.now().isoformat(),
+                "created_ts": time.time(),
                 "finished_at": None,
                 "finished_ts": None,  # 仅供 TTL 清理使用，不对外暴露
+                "started_at": None,
                 # 不保存输入绝对路径，避免任务查询接口泄露服务器目录结构
                 "output": Path(output_path).name if output_path else None,
                 "confidence_threshold": confidence_threshold,
@@ -507,28 +536,34 @@ class FallDetectionService:
 
         def _run() -> None:
             """后台执行检测并更新任务状态。"""
-            self._set_task_fields(task_id, status="running")
+            if not self._set_task_fields(task_id, status="running", started_at=datetime.now().isoformat()):
+                self._remove_task_outputs(task_id, input_path=input_path)
+                return
             try:
                 result = self.process_video_sync(
                     input_path, output_path, json_path,
                     confidence_threshold=confidence_threshold,
                     cooldown_frames=cooldown_frames,
                 )
-                self._set_task_fields(task_id, status="done", result=result)
+                if isinstance(result, dict):
+                    result = dict(result)
+                    metadata = result.get("metadata")
+                    if isinstance(metadata, dict) and metadata.get("input_file"):
+                        result["metadata"] = dict(metadata)
+                        result["metadata"]["input_file"] = Path(metadata["input_file"]).name
+                completed = self._finish_task(task_id, status="done", result=result)
+                if not completed:
+                    self._remove_task_outputs(task_id, output_path=output_path, json_path=json_path)
             except Exception as exc:  # noqa: BLE001 需捕获所有异常写入任务状态
                 logger.exception("异步检测任务 %s 失败", task_id)
                 # 原始异常可能包含服务器绝对路径，只写日志，不回传给客户端
-                self._set_task_fields(
+                self._finish_task(
                     task_id,
                     status="failed",
                     error="视频检测失败，请检查文件是否可正常解码",
                 )
+                self._remove_task_outputs(task_id, output_path=output_path, json_path=json_path)
             finally:
-                self._set_task_fields(
-                    task_id,
-                    finished_at=datetime.now().isoformat(),
-                    finished_ts=time.time(),
-                )
                 # 异步路径不会像同步接口那样自动删除上传的临时视频，这里补上
                 try:
                     upload_path = Path(input_path)
@@ -537,8 +572,29 @@ class FallDetectionService:
                 except OSError:
                     logger.warning("清理临时上传视频失败: %s", input_path)
 
-        self._executor.submit(_run)
+        try:
+            self._executor.submit(_run)
+        except Exception:
+            with self._tasks_lock:
+                self._tasks.pop(task_id, None)
+            raise
         return task_id
+
+    def _remove_task_outputs(self, task_id: str, input_path=None, output_path=None, json_path=None) -> None:
+        managed_paths = (
+            (input_path, self.upload_dir),
+            (output_path, self.output_dir),
+            (json_path, self.output_dir),
+        )
+        for path, root in managed_paths:
+            if path is None:
+                continue
+            try:
+                candidate = Path(path)
+                if candidate.resolve().is_relative_to(root.resolve()):
+                    candidate.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("异步任务 %s 的输出文件清理失败", task_id)
 
     def get_task_status(self, task_id: str) -> Optional[Dict[str, Any]]:
         """查询异步任务状态。
@@ -557,11 +613,12 @@ class FallDetectionService:
             data = dict(task)
         # 内部 TTL 字段不对外暴露
         data.pop("finished_ts", None)
+        data.pop("created_ts", None)
         return data
 
     def shutdown(self) -> None:
-        """关闭线程池（应用退出时调用）。"""
-        self._executor.shutdown(wait=False, cancel_futures=True)
+        """等待正在运行的任务完成，退出前保持任务输出的一致性。"""
+        self._executor.shutdown(wait=True, cancel_futures=False)
 
 
 # 模块级单例访问入口

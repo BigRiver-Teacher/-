@@ -1,11 +1,13 @@
 """Bounded memory, causal overlays and lifecycle regressions for streaming."""
 import asyncio
+import os
 import sys
 import threading
 import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 
@@ -94,6 +96,15 @@ def config():
 
 
 class LifecycleTest(unittest.TestCase):
+    def test_default_camera_factory_uses_platform_capture_backend(self):
+        session = CameraSession(FakePipeline(), config(), lambda: None)
+        capture = SimpleNamespace()
+        with patch('camera_stream_service.cv2.VideoCapture', return_value=capture) as open_camera:
+            self.assertIs(session._open_camera(), capture)
+        from camera_stream_service import cv2
+        backend = cv2.CAP_DSHOW if os.name == 'nt' else cv2.CAP_ANY
+        open_camera.assert_called_once_with(0, backend)
+
     def test_file_inference_returns_busy_without_waiting_for_camera(self):
         service = object.__new__(FallDetectionService)
         service._inference_lock = threading.Lock()

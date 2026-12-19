@@ -80,6 +80,15 @@ class FallMotionGateConfig:
             torso_threshold_deg=float(torso_threshold_deg),
         )
 
+    @classmethod
+    def from_settings(cls, settings) -> "FallMotionGateConfig":
+        return cls(
+            enabled=settings.motion_gate_enabled,
+            min_frames=settings.motion_min_frames,
+            com_drop_ratio=settings.motion_com_drop_ratio,
+            torso_threshold_deg=settings.fast_hint_torso_deg,
+        )
+
 
 @dataclass(frozen=True)
 class FallMotionDecision:

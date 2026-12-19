@@ -156,6 +156,29 @@ class FallCandidateConfig:
             torso_threshold_deg=torso_threshold_deg,
         )
 
+    @classmethod
+    def from_settings(
+        cls,
+        settings,
+        *,
+        descent_threshold: float,
+        torso_threshold_deg: float,
+        motion_lookback_seconds: float,
+        motion_min_history_seconds: float,
+    ) -> "FallCandidateConfig":
+        return cls(
+            model_ttl_seconds=settings.pending_model_ttl_seconds,
+            motion_ttl_seconds=settings.pending_motion_ttl_seconds,
+            normal_release_seconds=settings.pending_normal_release_seconds,
+            normal_release_min_frames=settings.pending_normal_release_frames,
+            max_observation_gap_seconds=settings.pending_max_observation_gap_seconds,
+            baseline_observations=settings.pending_baseline_observations,
+            motion_lookback_seconds=motion_lookback_seconds,
+            motion_min_history_seconds=motion_min_history_seconds,
+            descent_threshold=descent_threshold,
+            torso_threshold_deg=torso_threshold_deg,
+        )
+
 
 @dataclass
 class PendingFallCandidate:

@@ -139,6 +139,8 @@ v2 八特征（`src/feature_extraction_v2.py`，按 LSTM 输入顺序）：
 
 ## 五、配置（.env）
 
+运行时统一由 settings.py 读取，优先级为进程环境变量、algorithm/.env、代码默认值。HTTP 服务与命令行共用模型路径、推理阈值、设备和 HUD 设置。相对模型及输出目录以 algorithm/ 为基准，因此从仓库根目录、algorithm/ 或 algorithm/models/ 启动时使用相同资产路径。服务启动时会检查权重、跟踪器配置和上传/输出目录写权限，日志只报告 API Key 是否已设置，不打印密钥或绝对路径。
+
 复制模板后按需修改：
 
     copy .env.example .env           # Windows
@@ -166,10 +168,11 @@ v2 八特征（`src/feature_extraction_v2.py`，按 LSTM 输入顺序）：
 | `FALL_OUTPUT_DIR` | `outputs` | 标注视频输出目录 |
 | `FALL_OUTPUT_RETENTION_DAYS` | `3` | 标注视频保留天数，超过自动清理（`<=0` 关闭清理） |
 | `FALL_TASK_TTL_SECONDS` | `3600` | 已结束异步任务保留秒数，超时从任务表清理（`<=0` 不清理） |
+| `FALL_TASK_TIMEOUT_SECONDS` | `600` | 单个异步任务允许的最长运行时间，超时后状态变为 `timed_out`，工作线程结束后清理产物 |
 | `FALL_API_KEY` | 空 | 接口鉴权 Key。**留空不启用鉴权**；设置后除 `/health`、`/docs`、`/redoc`、`/openapi.json` 外均需 `X-API-Key` 头，缺失或错误返回 401 |
+| `FALL_HOST` / `FALL_PORT` / `FALL_RELOAD` | `0.0.0.0` / `8001` / `false` | 服务绑定地址、端口和热重载开关 |
+| `FALL_CORS_ALLOWED_ORIGINS` | localhost 的 5173/4173 开发与预览地址 | 浏览器直接访问算法服务时的 CORS 来源白名单，逗号分隔 |
 | `FALL_MAX_UPLOAD_MB` | `500` | 上传视频大小上限（MB），超限返回 413 |
-| `FALL_HOST` / `FALL_PORT` | `0.0.0.0` / `8001` | 监听地址与端口 |
-| `FALL_RELOAD` | `false` | 开发热重载 |
 
 > 请求级 `confidence` / `cooldown` 表单字段会**覆盖本次推理**的服务级阈值与冷却，推理结束自动恢复默认值
 > （覆盖发生在推理锁内，并发请求之间互不影响）。范围：`confidence` ∈ (0, 1]，`cooldown` ∈ [0, 100000]，越界返回 400。
@@ -246,13 +249,15 @@ HUD 只在生成标注视频时绘制；`with_output=false` 时不会为了 HUD 
 
 ## 八、命令行（不启动服务）
 
+CLI 与 HTTP 服务共用 algorithm/.env 和 settings.py 配置。CLI 参数显式传入时覆盖配置文件；未传入的模型、阈值、设备、HUD 和时序参数均使用同一运行时配置。
+
     cd algorithm/models
     python detect_falls.py -i sample.mp4 -o out_annotated.mp4 -j events.json
     python detect_falls.py -i sample.mp4 -o out_detail.mp4 --hud detail
     python detect_falls.py -i sample.mp4 -o out_no_hint.mp4 --fast-hint off
 
-默认值均为仓库内实际存在的路径：`--yolo-model yolo11n-pose-fallen.pt`、
-`--model models/checkpoints/v2_hard_samples_20260903/last.pth`。
+未指定 CLI 参数时使用 `.env`/环境变量中的模型配置，代码默认是通用姿态权重
+`yolo11n-pose.pt` 和 `models/checkpoints/v2_hard_samples_20260903/last.pth`。
 回退 v1：`--model models/checkpoints/best.pth`。
 HUD 默认 `--hud compact`；`--hud off` 恢复原有骨架/标签样式，并关闭快提示；`--hud detail` 显示重心位移、
 框宽高比、关键点均值、腿角与事件阈值，适合录制技术展示视频。
@@ -482,6 +487,5 @@ python -m unittest discover -s tests -v
 生产部署建议：
 
 1. 设置随机 `FALL_API_KEY` 开启鉴权（`/health` 保持匿名供监控探活）；
-2. 把 CORS `allow_origins` 由 `*` 收窄为前端域名白名单（当前代码仍为 `*` + `allow_credentials=True`，
-   属待收紧项，见 `docs/RELEASE_CHECKLIST.md` 的已知遗留）；
+2. 设置 `FALL_CORS_ALLOWED_ORIGINS` 为实际前端域名白名单；
 3. `detect/file` 仅接受 `uploads/`、`outputs/` 内路径，若需接入外部存储请挂载到这两个目录之下。

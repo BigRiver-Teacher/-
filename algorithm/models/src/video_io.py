@@ -206,7 +206,7 @@ class VideoWriter:
 
         tmp_path = self.path.with_suffix(".tmp.mp4")
         try:
-            subprocess.run(
+            result = subprocess.run(
                 [
                     ffmpeg_exe, "-y", "-i", str(self.path),
                     "-c:v", "libx264", "-preset", "fast", "-crf", "23",
@@ -216,7 +216,7 @@ class VideoWriter:
                 capture_output=True,
                 timeout=300,
             )
-            if tmp_path.exists() and tmp_path.stat().st_size > 0:
+            if result.returncode == 0 and tmp_path.exists() and tmp_path.stat().st_size > 0:
                 tmp_path.replace(self.path)
                 logger.debug(f"Converted to H.264: {self.path}")
             else:

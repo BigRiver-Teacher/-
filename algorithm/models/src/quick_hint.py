@@ -46,8 +46,22 @@ class QuickHintConfig:
     max_history_seconds: float = 3.0
 
     @classmethod
-    def from_env(cls, enabled: bool | None = None) -> "QuickHintConfig":
+    def from_env(cls, enabled: bool | None = None, settings=None) -> "QuickHintConfig":
         """Build config from ``FALL_FAST_HINT_*``; invalid values are logged."""
+        if settings is not None:
+            return cls(
+                enabled=settings.fast_hint_enabled if enabled is None else bool(enabled),
+                lookback_seconds=settings.fast_hint_lookback_seconds,
+                min_history_seconds=min(settings.fast_hint_min_history_seconds, settings.fast_hint_lookback_seconds),
+                descent_threshold=settings.fast_hint_descent_threshold,
+                descent_support_threshold=min(settings.fast_hint_descent_support_threshold, settings.fast_hint_descent_threshold),
+                torso_change_threshold_deg=settings.fast_hint_torso_deg,
+                torso_support_threshold_deg=min(settings.fast_hint_torso_support_deg, settings.fast_hint_torso_deg),
+                display_seconds=settings.fast_hint_display_seconds,
+                release_seconds=settings.fast_hint_release_seconds,
+                cooldown_seconds=settings.fast_hint_cooldown_seconds,
+                max_history_seconds=max(settings.fast_hint_max_history_seconds, settings.fast_hint_lookback_seconds),
+            )
         env = os.environ
         default_enabled = True
         enabled_value = default_enabled if enabled is None else bool(enabled)

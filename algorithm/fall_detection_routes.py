@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import tempfile
 import threading
 import time
@@ -27,13 +26,8 @@ router = APIRouter(prefix="/api/fall-detection", tags=["摔倒检测"])
 # 允许上传的视频扩展名
 ALLOWED_EXTENSIONS = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".flv"}
 
-# 阶段3：上传限制。默认 500MB，可用 FALL_MAX_UPLOAD_MB 覆盖。
 def _max_upload_bytes() -> int:
-    try:
-        mb = int(os.getenv("FALL_MAX_UPLOAD_MB", "500"))
-    except ValueError:
-        mb = 500
-    return max(1, mb) * 1024 * 1024
+    return get_service().settings.max_upload_mb * 1024 * 1024
 
 # 常见视频文件头（用于识别伪造扩展名）
 _VIDEO_MAGIC = (
@@ -179,6 +173,8 @@ async def detect_sync(
         raise HTTPException(409, str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         logger.exception("同步检测失败")
+        if output_path is not None:
+            output_path.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail="视频检测失败，请检查文件是否可正常解码") from exc
     finally:
         # 清理上传的原始视频（保留标注视频供下载）
@@ -186,6 +182,10 @@ async def detect_sync(
             input_path.unlink(missing_ok=True)
 
     data = dict(result)
+    metadata = data.get("metadata")
+    if isinstance(metadata, dict) and metadata.get("input_file"):
+        data["metadata"] = dict(metadata)
+        data["metadata"]["input_file"] = Path(metadata["input_file"]).name
     if output_path and output_path.exists():
         data["output_file"] = output_path.name
         data["output_url"] = "/api/fall-detection/output/" + output_path.name
@@ -227,6 +227,10 @@ async def detect_async(
     except InferenceBusyError as exc:
         input_path.unlink(missing_ok=True)
         raise HTTPException(409, str(exc)) from exc
+    except Exception as exc:
+        input_path.unlink(missing_ok=True)
+        logger.exception("异步检测任务提交失败")
+        raise HTTPException(status_code=503, detail="检测任务暂时无法提交") from exc
     return _ok({"task_id": task_id, "status": "pending"}, "任务已提交")
 
 
@@ -234,7 +238,7 @@ async def detect_async(
 async def get_task(task_id: str) -> Dict[str, Any]:
     """查询异步检测任务状态与结果。
 
-    状态取值：pending / running / done / failed。
+    状态取值：pending / running / done / failed / timed_out。
     """
     service = get_service()
     task = service.get_task_status(task_id)
@@ -278,12 +282,23 @@ async def detect_by_path(
     service = get_service()
     # 阶段3：仅允许服务自身 uploads/ 与 outputs/ 目录内的视频，防止任意路径探测
     allowed_roots = (service.upload_dir.resolve(), service.output_dir.resolve())
+    if not path.is_absolute():
+        raise HTTPException(status_code=400, detail="input_path 必须为绝对路径")
     try:
         resolved = path.resolve(strict=True)
         if not any(_is_under(resolved, root) for root in allowed_roots):
             raise HTTPException(status_code=400, detail="仅支持检测服务 uploads/ 与 outputs/ 目录内的视频")
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="文件不存在")
+    if resolved.suffix.lower() not in ALLOWED_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="文件类型不是受支持的视频")
+    try:
+        with resolved.open("rb") as video_file:
+            header = video_file.read(32)
+    except OSError as exc:
+        raise HTTPException(status_code=400, detail="无法读取视频文件") from exc
+    if not any(header.startswith(magic) or magic in header[:32] for magic in _VIDEO_MAGIC):
+        raise HTTPException(status_code=400, detail="文件内容不是可识别的视频格式")
     _ensure_model()
     output_path: Optional[Path] = None
     if with_output:
@@ -327,22 +342,13 @@ def get_live_service() -> LiveDetectionService:
             if _live_service is None:
                 service = get_service()
 
-                def _env_float(name: str, default: float) -> float:
-                    try:
-                        return float(os.getenv(name, "") or default)
-                    except ValueError:
-                        return default
-
+                settings = service.settings
                 _live_service = LiveDetectionService(
                     ensure_pipeline=service.ensure_live_pipeline,
                     output_dir=service.output_dir,
                     inference_lock=service._inference_lock,
-                    idle_ttl_seconds=_env_float(
-                        "FALL_LIVE_SESSION_IDLE_TTL_SECONDS", 30.0
-                    ),
-                    closed_handle_ttl_seconds=_env_float(
-                        "FALL_LIVE_CLOSED_HANDLE_TTL_SECONDS", 60.0
-                    ),
+                    idle_ttl_seconds=settings.stream_idle_ttl_seconds,
+                    closed_handle_ttl_seconds=settings.stream_closed_handle_ttl_seconds,
                     max_queue_age_ms=_env_float("DEMO_MAX_QUEUE_AGE_MS", 6000.0),
                 )
                 service._legacy_camera_active = lambda: (

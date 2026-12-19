@@ -9,25 +9,20 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from camera_stream_service import CameraStreamService, StreamError
-from fall_detection_service import get_service
 
 router = APIRouter(prefix='/api/fall-detection/stream', tags=['连续摄像头'])
-_service = None
-_service_lock = threading.Lock()
-_peers = {}
 
 
-def manager():
-    global _service
-    with _service_lock:
-        if _service is None:
-            _service = CameraStreamService(get_service())
-    return _service
+def manager(request: Request) -> CameraStreamService:
+    service = getattr(request.app.state, 'camera_stream_service', None)
+    if service is None:
+        raise HTTPException(503, '实时摄像头服务尚未初始化')
+    return service
 
 
-def lookup(session_id):
+def lookup(service: CameraStreamService, session_id: str):
     try:
-        return manager().get(session_id)
+        return service.get(session_id)
     except StreamError as exc:
         raise HTTPException(exc.status, str(exc)) from exc
 
@@ -48,7 +43,7 @@ class OfferBody(BaseModel):
 @router.post('/sessions')
 async def create(body: CreateBody, request: Request):
     try:
-        session = await run_in_threadpool(manager().create, body.camera_index)
+        session = await run_in_threadpool(manager(request).create, body.camera_index)
     except StreamError as exc:
         raise HTTPException(exc.status, str(exc)) from exc
     except ImportError as exc:
@@ -68,19 +63,23 @@ async def create(body: CreateBody, request: Request):
 
 
 @router.post('/sessions/{session_id}/offer')
-async def offer(session_id: str, body: OfferBody):
+async def offer(session_id: str, body: OfferBody, request: Request):
     from webrtc_video import StreamPeer
-    session = lookup(session_id)
+    service = manager(request)
+    peers = request.app.state.stream_peers
+    peers_lock = request.app.state.stream_peers_lock
+    session = lookup(service, session_id)
     if session.status not in ('starting', 'running'):
         raise HTTPException(409, '会话正在停止或已停止')
     if session.peer_claimed:
         raise HTTPException(409, '会话已建立连接，请重新开始')
     session.peer_claimed = True
     peer = StreamPeer(session)
-    _peers[session_id] = peer
-    for old_id, old_peer in list(_peers.items()):
-        if old_id != session_id and old_peer.session.status == 'stopped':
-            _peers.pop(old_id, None)
+    with peers_lock:
+        peers[session_id] = peer
+        for old_id, old_peer in list(peers.items()):
+            if old_id != session_id and old_peer.session.status == 'stopped':
+                peers.pop(old_id, None)
     try:
         return ok(await peer.answer(body.sdp, body.type))
     except (ValueError, asyncio.TimeoutError) as exc:
@@ -88,23 +87,26 @@ async def offer(session_id: str, body: OfferBody):
 
 
 @router.get('/sessions/{session_id}')
-async def status(session_id: str):
-    closed = manager().closed_state(session_id)
+async def status(session_id: str, request: Request):
+    service = manager(request)
+    closed = service.closed_state(session_id)
     if closed:
         return ok(closed)
-    session = lookup(session_id)
+    session = lookup(service, session_id)
     session.heartbeat()
     return ok(session.snapshot())
 
 
 @router.delete('/sessions/{session_id}')
-async def stop(session_id: str):
-    closed = manager().closed_state(session_id)
+async def stop(session_id: str, request: Request):
+    service = manager(request)
+    closed = service.closed_state(session_id)
     if closed:
         return ok(closed)
-    session = lookup(session_id)
+    session = lookup(service, session_id)
     session.stop()
-    peer = _peers.pop(session_id, None)
+    with request.app.state.stream_peers_lock:
+        peer = request.app.state.stream_peers.pop(session_id, None)
     if peer:
         await peer.close()
     return ok(session.snapshot())
@@ -112,7 +114,7 @@ async def stop(session_id: str):
 
 @router.get('/sessions/{session_id}/events')
 async def events(session_id: str, request: Request):
-    session = lookup(session_id)
+    session = lookup(manager(request), session_id)
 
     async def stream():
         while not await request.is_disconnected():
@@ -126,9 +128,13 @@ async def events(session_id: str, request: Request):
         headers={'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no'})
 
 
-async def shutdown():
-    if _service:
-        _service.shutdown()
-    for peer in list(_peers.values()):
+async def shutdown(app):
+    service = getattr(app.state, 'camera_stream_service', None)
+    if service:
+        service.shutdown()
+    peers = getattr(app.state, 'stream_peers', {})
+    with getattr(app.state, 'stream_peers_lock', threading.Lock()):
+        active_peers = list(peers.values())
+        peers.clear()
+    for peer in active_peers:
         await peer.close()
-    _peers.clear()

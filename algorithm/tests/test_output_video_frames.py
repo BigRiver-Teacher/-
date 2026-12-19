@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import sys
 import tempfile
+import subprocess
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,6 +27,7 @@ sys.path.insert(0, str(MODEL_ROOT))
 _IMPORT_ERROR: Exception | None = None
 try:
     import cv2
+    import imageio_ffmpeg
     import numpy as np
 
     from src.pipeline import FallDetectionPipeline
@@ -161,21 +163,45 @@ class ProcessVideoWritesFramesTest(unittest.TestCase):
         self.assertEqual(len(writer.frames), len(processed))
         self.assertEqual(len(writer.frames), 4)
 
+    def test_worker_thread_never_registers_process_signal_handlers(self):
+        import threading
+
+        processed: list[int] = []
+        pipeline = _stub_pipeline(processed)
+        errors = []
+
+        def run():
+            try:
+                with patch("src.pipeline.signal.signal", side_effect=AssertionError("signal handler called")):
+                    with patch("src.pipeline.VideoReader", return_value=_FakeReader(5)):
+                        FallDetectionPipeline.process_video(pipeline, "input.mp4", None)
+            except Exception as exc:
+                errors.append(exc)
+
+        worker = threading.Thread(target=run)
+        worker.start()
+        worker.join(timeout=2)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(errors, [])
+
 
 @unittest.skipIf(_IMPORT_ERROR is not None, f"依赖缺失: {_IMPORT_ERROR}")
 class ProcessVideoRealEncodeTest(unittest.TestCase):
     def test_output_video_decodes_with_same_frame_count(self):
         total, fps, width, height = 60, 12.0, 64, 48
         with tempfile.TemporaryDirectory() as tmpdir:
-            src_path = Path(tmpdir) / "in.mp4"
-            out_path = Path(tmpdir) / "out.mp4"
-
-            fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-            cap_out = cv2.VideoWriter(str(src_path), fourcc, fps, (width, height))
-            self.assertTrue(cap_out.isOpened(), "无法创建测试输入视频")
-            for i in range(total):
-                cap_out.write(np.full((height, width, 3), i % 255, dtype=np.uint8))
-            cap_out.release()
+            tmp_path = Path(tmpdir)
+            src_path = tmp_path / "in.mp4"
+            out_path = tmp_path / "out.mp4"
+            frames_path = tmp_path / "frames.bgr"
+            frames = np.stack([np.full((height, width, 3), i % 255, dtype=np.uint8) for i in range(total)])
+            frames_path.write_bytes(frames.tobytes())
+            subprocess.run(
+                [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-f", "rawvideo", "-pix_fmt", "bgr24",
+                 "-s", f"{width}x{height}", "-r", str(fps), "-i", str(frames_path),
+                 "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(src_path)],
+                capture_output=True, check=True,
+            )
             self.assertTrue(src_path.exists())
 
             processed: list[int] = []
@@ -199,6 +225,8 @@ class ProcessVideoRealEncodeTest(unittest.TestCase):
 
             self.assertEqual(processed, list(range(total)))
             self.assertEqual(decoded, total)
+            for path in (out_path, src_path, frames_path):
+                path.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
