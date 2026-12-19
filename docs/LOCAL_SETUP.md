@@ -1,5 +1,7 @@
 # 朝夕护行 · 本地运行指南（clone 后照着做）
 
+**已有库请先备份、停止写入，按 [智慧照护 V1 交付说明](智慧照护V1交付.md) 执行增量迁移，再启动新版。** 已有库禁止重跑初始化和演示数据脚本。
+
 适用对象：拿到仓库但没有运行过本项目的同学。目标是在本机跑起完整链路（前端 → 后端 → MySQL → 算法），并用浏览器做跌倒检测。
 
 > 重要前提：算法是本地 Python 服务（FastAPI，8001），不是线上服务。别人访问不到你的 8001，你也不能访问别人的。每个人都要在自己机器上跑一遍下面的步骤。对方不需要懂算法，但要按清单把环境装好。
@@ -11,7 +13,7 @@
 | 组件 | 版本要求 | 用途 |
 | --- | --- | --- |
 | JDK | 17 或 21 | 后端 Spring Boot |
-| Maven | 3.6+ | 构建后端 jar（仓库已带构建产物，可跳过） |
+| Maven | 3.6+ | 构建新版后端 JAR |
 | Node.js | 22+ | 前端 Vite |
 | MySQL | 8.0 | 业务数据库 |
 | Python | 3.10 或 3.13（推荐 3.13） | 算法服务 |
@@ -101,20 +103,17 @@ python -c "import fastapi, uvicorn, torch, ultralytics, cv2, lap; print('deps OK
 
 ---
 
-## 5. 初始化数据库
+## 5. 准备数据库
 
-项目 SQL 在 backend/src/main/resources/init.sql（37 张表）和 seed_data.sql（演示数据）。
+在项目根目录运行 PowerShell 命令。默认连接本机 MySQL 8 的 3306 端口，库名应与后端 DB_URL 一致。未提供环境变量时脚本会提示输入密码。
 
-方式 A：用本机已有 MySQL（记得密码）
+- 已有库先运行第一条只读预检。核对目标、停止写入并完成备份之后，再运行带 -Apply 的第二条命令。
+- 全新本地演示库只需运行 `scripts\01-init-db.bat`，会新建 elderly_care、导入虚构数据并执行三份增量迁移。已有同名库时退出。
 
-```bash
-mysql -uroot -p -e "source backend/src/main/resources/init.sql"
-mysql -uroot -p -e "source backend/src/main/resources/seed_data.sql"
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/upgrade-care.ps1 -Database elderly_care
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/upgrade-care.ps1 -Database elderly_care -Apply
 ```
-
-方式 B：另起独立实例（本机 MySQL 密码不明的场景）
-
-参考 scripts/01-init-db.bat，默认端口 3307、root 密码 123456。若启动时报 MY-013039 undo 冲突，删除数据目录下残留的 undo_001、undo_002、undo_*_trunc.log 后重启，并带参数 --innodb-undo-directory=<数据目录>。
 
 后端默认连 3306。如果你的库在 3307，启动后端时要显式设置：
 
@@ -136,10 +135,11 @@ cd backend
 unset SERVER__PORT
 export DB_PASSWORD=<你的 MySQL root 密码>
 export JWT_SECRET=<一串随机字符串>     # 也可留空，首次启动自动生成到 .jwt-secret.local
-java -Dserver.port=8080 -jar target/javapratice-0.0.1-SNAPSHOT.jar
+mvn -DskipTests package
+java -Dserver.port=8080 -jar target/javapratice-0.0.2-SNAPSHOT.jar
 ```
 
-> 仓库已带构建好的 jar。改过后端源码则需 mvn -DskipTests package 重新构建。
+> JAR 为本地构建产物。使用实时测试时可直接从项目根目录运行 start-all.bat，一并启动 8091 中转。
 
 ### 6.2 前端（5173）
 

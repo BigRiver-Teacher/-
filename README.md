@@ -1,5 +1,7 @@
 # 朝夕护行 · 多模态防跌倒智慧养老平台
 
+**已有库请先备份、停止写入，按 [智慧照护 V1 交付说明](docs/智慧照护V1交付.md) 执行增量迁移，再启动新版。** 已有库禁止重跑初始化和演示数据脚本。
+
 面向居家与社区养老场景的安全监护平台：通过姿态估计 + 跨帧跟踪 + 时序分类识别跌倒，联动告警推送、家属/社区处置与健康档案管理。
 
 > ⚠️ **免责声明**：本项目提供的数据库演示数据均为虚构，仅用于功能测试。
@@ -37,6 +39,7 @@ zhaoxi-huxing/
 │   │   └── util/                 工具类（JWT、响应封装等）
 │   ├── src/main/resources/
 │   │   ├── application.properties          主配置（支持环境变量覆盖）
+│   │   ├── migrations/                    001 修复、002 照护、003 授权与索引
 │   │   ├── init.sql                        建库建表（37 张表）
 │   │   └── seed_data.sql                   演示数据（含四端账号、服务关系、聊天、健康指标）
 │   └── pom.xml
@@ -78,11 +81,11 @@ zhaoxi-huxing/
 
 ## 快速开始
 
-启动顺序：**数据库 → 后端(8080) → 前端(5173) → 算法服务(8001)**。
+启动顺序为 **数据库 → 后端(8080) → 前端(5173) → 算法服务(8001) → 实时中转(8091)**。
 
 ### 一键启动（推荐）
 
-数据库已初始化过（库里已有 `elderly_care`）时，直接双击项目根目录的 **`start-all.bat`**：
+完成第 0 步并停止旧版服务后，双击项目根目录的 **start-all.bat**。
 
 ```
 start-all.bat                  # 等价于 powershell -ExecutionPolicy Bypass -File scripts\start-all.ps1
@@ -97,14 +100,17 @@ scripts\start-all.ps1 -BackendPort 8081 -FrontendPort 5174 -AlgorithmPort 8002
 
 > 脚本只检查 3306 是否监听、不负责建库建表。首次拉代码请先做下面的「第 0 步」。
 
-### 第 0 步：初始化数据库
+### 第 0 步　准备数据库
 
-```bash
-mysql -uroot -p --default-character-set=utf8mb4 -e "source backend/src/main/resources/init.sql"
-mysql -uroot -p --default-character-set=utf8mb4 -e "source backend/src/main/resources/seed_data.sql"
+在项目根目录运行 PowerShell 命令。默认连接本机 MySQL 8 的 3306 端口，库名应与后端 DB_URL 一致。未提供环境变量时脚本会提示输入密码。
+
+- 已有库先运行第一条只读预检。核对目标、停止写入并完成备份之后，再运行带 -Apply 的第二条命令。
+- 全新本地演示库只需运行 `scripts\01-init-db.bat`，会新建 elderly_care、导入虚构数据并执行三份增量迁移。已有同名库时退出。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/upgrade-care.ps1 -Database elderly_care
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/upgrade-care.ps1 -Database elderly_care -Apply
 ```
-
-或直接运行 `scripts\01-init-db.bat`（可用 `DB_USER` / `DB_PASSWORD` 覆盖默认账号）。
 
 ### 第 1 步：启动后端
 
@@ -131,9 +137,10 @@ scripts\02-start-backend.bat        # 生成 backend\.jwt-secret.local（已 git
 也可直接在 IDE 终端启动（VSCode / IDEA，三种方式任选）：
 
 ```powershell
-# 方式一：直接用 jar（工作目录为 backend/ 或项目根目录均可）
+# 方式一　在 backend 目录构建并运行新版 JAR
 cd backend
-java -jar target\javapratice-0.0.1-SNAPSHOT.jar
+mvn -DskipTests package
+java -jar target\javapratice-0.0.2-SNAPSHOT.jar
 
 # 方式二：Maven 插件运行
 cd backend
@@ -143,7 +150,7 @@ mvn spring-boot:run
 # PowerShell:
 $env:DB_PASSWORD="123456"
 $env:JWT_SECRET="请填写至少32位的随机字符串"
-java -jar target\javapratice-0.0.1-SNAPSHOT.jar
+java -jar target\javapratice-0.0.2-SNAPSHOT.jar
 ```
 
 > ⚠️ **PowerShell 里不要用 bash 写法** `JWT_SECRET=xxx java -jar ...`，会报
@@ -345,14 +352,11 @@ Windows 下也可双击运行 `scripts\05-insert-video.bat`（参数同上）。
 1. 前端通过 `/api` 经 Vite 代理访问后端 8080；
 2. 后端独占访问 MySQL `elderly_care`，前端不直连数据库；
 3. 算法服务为独立微服务，通过自身 HTTP 接口（8001）提供视频跌倒检测，与后端暂无强制依赖，可单独启动；
-4. 告警业务数据（跌倒记录、处置台账）由后端提供，算法侧事件回写为后续扩展能力。
+4. 告警业务数据（跌倒记录、处置台账）由后端提供，管理员在视频检测结果中选定老人和事件后可以转为业务告警。算法测试不会自动派单。
 
 ## 常见问题
 
-- **会话列表为空 / 新建对话报「无权访问该会话」**：种子数据里会话的 `family_user_id`、`service_user_id`
-  曾按自增 ID 硬编码，账号表顺序一变就会把会话挂到别人的账号上。现已改为按手机号子查询，
-  拉取代码后重新执行 `scripts\01-init-db.bat`（或分别导入 `init.sql` + `seed_data.sql`）即可恢复
-  6 组预置对话；若库里数据是自己造的，也可只重跑 `seed_data.sql` 前先清空 `conversation` / `message`。
+- **会话列表为空** 请核对家属关联、服务账号和会话双方的 ID。修正已有资料前先备份，勿清空会话或重新导入演示数据。
 - **8080 被占用**：`netstat -ano | findstr 8080` 结束进程，或改 `server.port` 并同步前端代理。
 - **JDK 版本过高**：改用 JDK 17 或 21。
 - **npm install 慢**：切换镜像源，或使用仓库内的 `pnpm-lock.yaml`。

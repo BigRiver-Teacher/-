@@ -2,18 +2,14 @@
 
 ## 总体结构
 
-```
-浏览器 (localhost:5173 dev / 4173 preview)
-   │  /api  (Vite dev / preview proxy)
-   ▼
-Spring Boot 后端 (localhost:8080)  ──►  MySQL 8 (localhost:3306 / elderly_care)
-   ▲
-   │  HTTP（可选，独立部署；当前由接口文档/脚本直接调用）
-FastAPI 跌倒检测服务 (localhost:8001)  ──►  模型工程（YOLO11n-pose + LSTM）
-```
+浏览器访问 Vite 5173 或预览 4173。业务请求带登录身份，代理保留 /api 前缀。
 
-> 后端与算法服务为**并列独立**关系，无相互 HTTP 调用；两者可由同一前端或外部调用方分别接入。
-> 算法服务可选用 `FALL_API_KEY` 开启 `X-API-Key` 鉴权，`/health` 始终匿名以便探活。
+| 路径 | 默认目标 | 用途 |
+| --- | --- | --- |
+| /api/fall-detection | FastAPI 8001 | 视频任务、异步结果和标注视频。按部署配置附加 X-API-Key |
+| /api/algo-demo | Node 8091 | 实时测试鉴权、WebRTC 信令、统计事件中转 |
+| 其他 /api | Spring Boot 8080 | 五角色业务、MySQL 8、私有附件鉴权 |
+| /uploads | 旧公开资源 | 照护照片与检查附件独立存放，禁止使用此目录 |
 
 ## 四端与 5 类角色
 
@@ -53,11 +49,13 @@ FastAPI 跌倒检测服务 (localhost:8001)  ──►  模型工程（YOLO11n-p
 
 ## 数据流
 
-1. 前端页面通过 `/api` 调用后端；Vite 将请求代理到 8080（后端无 `/api` 前缀，代理不 rewrite）。
-2. 后端读写 MySQL `elderly_care`（**37 张表**，演示数据由 `seed_data.sql` 导入）。
-3. 算法服务独立提供 HTTP 接口（8001），接收视频并输出事件 JSON 与标注视频；
-   当前前端与后端均未直接调用该服务，属可独立验证的推理微服务，事件回写告警为后续扩展能力
-   （见 `algorithm/README.md` 第十二节）。
+1. Spring Boot 的 care 包复用现有登录、事务与 MySQL。care_resident 确定社区，care_active_relation 区分在职护工档案与账号，care_primary 只返回明确指定的有效主责。授权时重新校验关系。
+2. WorkCenter 聚合原任务、审批、会话、通知和各 WorkItem.Source。业务表记录状态，按业务类型、编号、节点去重。站内消息以接收者和事件键去重，care_delivery 记录重试。
+3. 算法输出检测结果。人工选定老人和事件后，业务端用任务编号和事件编号去重。SOS 和服务紧急上报也进入 AlarmFlow。时间轴、复核、跌倒记录、回访任务和业务状态在事务中维护。
+4. VisitService 按预约处理打卡、项目、观察、异常与反馈。CarePhotos 和 InspectionFiles 在鉴权后调用 PrivateFiles。客户端离开照片页面后释放临时图像地址。
+5. CareChanged 在事务提交后触发独立重评，RiskEvidence 提取依据，RiskRules 计算各维度，RiskService 保存有效快照和待复核事项。启动与每日凌晨复查。超时扫描单独按数据库期限处理。
+
+详见 [升级、配置与验收](智慧照护V1交付.md)。
 
 ## 关键约定
 
@@ -72,5 +70,5 @@ FastAPI 跌倒检测服务 (localhost:8001)  ──►  模型工程（YOLO11n-p
 
 ## 运行顺序
 
-数据库（初始化）→ 后端（8080）→ 前端（5173）→ 算法（8001，按需）。
+数据库完成三份迁移后，依次启动后端 8080、前端 5173、算法 8001、实时中转 8091。
 详见根目录 `README.md` 的“快速开始”，回归与发布检查见 `docs/RELEASE_CHECKLIST.md`。

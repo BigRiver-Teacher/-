@@ -1,5 +1,7 @@
 # 朝夕护行 · 快速开始（新人版）
 
+**已有库请先备份、停止写入，按 [智慧照护 V1 交付说明](智慧照护V1交付.md) 执行增量迁移，再启动新版。** 已有库禁止重跑初始化和演示数据脚本。
+
 这份文档给**第一次接触本项目**的同学用。按顺序做，大约 30 分钟就能在自己的电脑上跑起来，并用浏览器完成一次跌倒检测。
 
 > 算法是**本地服务**：推理跑在你自己的电脑上，不需要联网调用线上接口，也不需要懂算法原理。每人都需要在自己机器上装一遍环境。
@@ -18,7 +20,7 @@
 | MySQL | 8.0 | https://dev.mysql.com/downloads/mysql/ | 记住 root 密码，后面要用 |
 | Git | 任意新版 | https://git-scm.com/downloads/ | 默认安装 |
 
-Maven 可选：仓库已带构建好的后端 jar，只有改过后端源码才需要 Maven（https://maven.apache.org/download.cgi）。
+安装 [Maven](https://maven.apache.org/download.cgi) 3.6+，用于构建当前后端源码。
 
 ---
 
@@ -54,18 +56,19 @@ scripts\setup-local.bat
 
 ---
 
-## 四、初始化数据库
+## 四、准备数据库
 
-用命令行执行（把 `<你的MySQL密码>` 换成安装时设的密码）：
+在项目根目录运行 PowerShell 命令。默认连接本机 MySQL 8 的 3306 端口，库名应与后端 DB_URL 一致。未提供环境变量时脚本会提示输入密码。
 
-```bash
-mysql -uroot -p -e "source backend/src/main/resources/init.sql"
-mysql -uroot -p -e "source backend/src/main/resources/seed_data.sql"
+- 已有库先运行第一条只读预检。核对目标、停止写入并完成备份之后，再运行带 -Apply 的第二条命令。
+- 全新本地演示库只需运行 `scripts\01-init-db.bat`，会新建 elderly_care、导入虚构数据并执行三份增量迁移。已有同名库时退出。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/upgrade-care.ps1 -Database elderly_care
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/upgrade-care.ps1 -Database elderly_care -Apply
 ```
 
-这两条命令会建 37 张表并写入演示数据。
-
----
+完成后双击根目录 start-all.bat，可同时启动前后端、算法和中转服务。下方是分开调试前三项的方式。
 
 ## 五、启动三个服务
 
@@ -76,7 +79,8 @@ mysql -uroot -p -e "source backend/src/main/resources/seed_data.sql"
 ```bash
 cd backend
 set DB_PASSWORD=<你的MySQL密码>
-java -jar target\javapratice-0.0.1-SNAPSHOT.jar --server.port=8080
+mvn -DskipTests package
+java -jar target\javapratice-0.0.2-SNAPSHOT.jar --server.port=8080
 ```
 
 ### 窗口 2：前端（5173）
