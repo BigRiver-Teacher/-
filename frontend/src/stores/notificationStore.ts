@@ -7,6 +7,7 @@ import {
   markNotificationRead,
   markAllNotificationsRead,
   type NotificationVO,
+  type NotificationPageQuery,
 } from '@/api/notification'
 
 export type { NotificationVO as Notification }
@@ -28,10 +29,7 @@ export const useNotificationStore = defineStore('notificationStore', () => {
   // ===== Actions =====
 
   /** 加载通知列表（分页） */
-  async function fetchNotifications(params?: {
-    page?: number
-    size?: number
-  }): Promise<void> {
+  async function fetchNotifications(params?: NotificationPageQuery): Promise<void> {
     loading.value = true
     try {
       const res = await getNotificationList(params)

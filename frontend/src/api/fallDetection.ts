@@ -5,7 +5,7 @@ import type { Result } from '@/utils/request'
  * 跌倒检测算法服务（FastAPI，默认 8001）接口封装。
  *
  * 与业务后端（8080）相互独立：
- * - 不携带业务 JWT，算法侧用自己的 X-API-Key（.env 中 FALL_API_KEY，留空则匿名）
+ * - 不携带业务 JWT。算法 API Key 由开发代理或生产反向代理注入
  * - baseURL 前缀 /api/fall-detection 由 vite.config.ts 单独代理到 8001，
  *   该规则必须排在 '/api' 之前，否则会被转发到后端导致 404
  */
@@ -68,15 +68,6 @@ const detectApi = axios.create({
   // 单次同步检测可能跑几分钟，超时放宽到 15 分钟
   baseURL: '/api/fall-detection',
   timeout: 15 * 60 * 1000,
-})
-
-detectApi.interceptors.request.use((config) => {
-  // 算法服务若启用了 API Key（FALL_API_KEY），前端通过环境变量注入
-  const apiKey = import.meta.env.VITE_FALL_API_KEY
-  if (apiKey && config.headers) {
-    config.headers['X-API-Key'] = apiKey as string
-  }
-  return config
 })
 
 /** 查询服务与模型状态；服务未启动时抛错，页面据此降级 */

@@ -171,7 +171,7 @@
             <div class="timeline-left">
               <div class="timeline-time">{{ item.time }}</div>
               <div class="timeline-dot" :class="item.reviewStatus">
-                <el-icon v-if="item.reviewStatus === 'pending'"><Clock /></el-icon>
+                <el-icon v-if="item.reviewStatus === 'pending_review'"><Clock /></el-icon>
                 <el-icon v-else-if="item.reviewStatus === 'approved'"><CircleCheck /></el-icon>
                 <el-icon v-else-if="item.reviewStatus === 'rejected'"><CircleClose /></el-icon>
               </div>
@@ -254,7 +254,7 @@
                   编辑
                 </el-button>
                 <el-button
-                  v-if="item.reviewStatus === 'pending'"
+                  v-if="item.reviewStatus === 'pending_review'"
                   size="small"
                   type="success"
                   link
@@ -406,7 +406,7 @@
       <template #footer>
         <el-button @click="detailVisible = false">关闭</el-button>
         <el-button
-          v-if="detailData?.reviewStatus === 'pending'"
+          v-if="detailData?.reviewStatus === 'pending_review'"
           type="success"
           @click="
             () => {
@@ -553,7 +553,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, reactive, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Document,
@@ -573,40 +573,26 @@ import {
   Paperclip,
   Upload,
 } from '@element-plus/icons-vue'
-import { getCommunityList, addCommunity, updateCommunity, deleteCommunity, reviewCommunity } from '@/api/community'
+import { addCommunity, updateCommunity, deleteCommunity } from '@/api/community'
 import { statusText } from '@/utils/statusText'
+import { useCommunityData } from '@/composables/useCommunityData'
 
 // ===== 用户角色（模拟） =====
 const userRole = ref('admin')
 
-// ===== 统计数据 =====
-const stats = reactive({
-  total: 0,
-  today: 0,
-  pendingReview: 0,
-  completed: 0,
-})
-
-// ===== 短时间格式化（后端 time 可能是完整时间，页面时间线需要 HH:mm） =====
-function formatShortTime(value: any): string {
-  if (!value) return ''
-  const s = String(value).replace('T', ' ')
-  const m = s.match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
-  if (m) return m[0].slice(11)
-  return s.slice(0, 5)
-}
-
-// ===== 数据列表 =====
-const communityList = ref([])
-
-// ===== 筛选条件 =====
-const filterForm = reactive({
-  elderName: '',
-  handler: '',
-  result: '',
-  reviewStatus: '',
-  dateRange: [],
-})
+const {
+  stats,
+  filterForm,
+  currentPage,
+  pageSize,
+  filteredList,
+  groupedList,
+  total,
+  loadCommunity,
+  removeItem,
+  reviewRecord,
+  resetFilter: resetCommunityFilter,
+} = useCommunityData()
 
 const reviewStatusOptions = [
   { label: '全部', value: '' },
@@ -615,10 +601,6 @@ const reviewStatusOptions = [
   { label: '已通过', value: 'approved' },
   { label: '已驳回', value: 'rejected' },
 ]
-
-// ===== 分页 =====
-const currentPage = ref(1)
-const pageSize = ref(5)
 
 // ===== 详情弹框 =====
 const detailVisible = ref(false)
@@ -657,47 +639,6 @@ const formRules = {
 
 const formRef = ref(null)
 
-// ===== 加载社区处理台账（筛选条件下推后端） =====
-async function loadCommunity() {
-  try {
-    const params: Record<string, any> = { page: 1, size: 1000 }
-    if (filterForm.elderName) params.elderName = filterForm.elderName
-    if (filterForm.handler) params.handler = filterForm.handler
-    if (filterForm.result) params.result = filterForm.result
-    if (filterForm.reviewStatus) params.reviewStatus = filterForm.reviewStatus
-    if (filterForm.dateRange && filterForm.dateRange.length === 2) {
-      params.startDate = filterForm.dateRange[0]
-      params.endDate = filterForm.dateRange[1]
-    }
-    const res = await getCommunityList(params)
-    const data = res.data.data
-    const list = data?.list ?? []
-    communityList.value = list.map((item) => ({
-      id: item.id,
-      code: item.code,
-      elderName: item.elderName,
-      alertType: item.alertType,
-      action: item.action,
-      handler: item.handler,
-      handlerId: item.handlerId,
-      result: item.result,
-      reviewStatus: String(item.reviewStatus || '').toLowerCase(),
-      time: formatShortTime(item.time || item.fullTime),
-      fullTime: item.fullTime ? String(item.fullTime).replace('T', ' ') : item.fullTime || '',
-      description: item.description || '',
-      attachments: Array.isArray(item.attachments) ? item.attachments : [],
-      community: item.community || '',
-      alertCode: item.alertCode || '',
-      reviewer: item.review || '',
-      reviewTime: item.reviewTime ? String(item.reviewTime).replace('T', ' ') : item.reviewTime || '',
-      rejectReason: item.rejectReason || '',
-    }))
-    updateStats()
-  } catch {
-    // 请求失败时由响应拦截器统一提示
-  }
-}
-
 // ===== 初始化数据 =====
 function initData() {
   loadCommunity()
@@ -716,86 +657,6 @@ watch(
   },
   { deep: true },
 )
-
-// ===== 更新统计数据 =====
-function updateStats() {
-  const list = communityList.value
-  stats.total = list.length
-  const today = new Date().toISOString().split('T')[0]
-  stats.today = list.filter((item) => (item.fullTime || '').startsWith(today)).length
-  stats.pendingReview = list.filter((item) => item.reviewStatus === 'pending_review').length
-  stats.completed = list.filter(
-    (item) => item.reviewStatus === 'approved' || item.reviewStatus === 'rejected',
-  ).length
-}
-
-// ===== 排序函数 =====
-function sortByStatusAndTime(list) {
-  const statusOrder = {
-    pending: 0,
-    approved: 1,
-    rejected: 2,
-  }
-
-  return [...list].sort((a, b) => {
-    // 先按状态排序（待审核 > 已通过 > 已驳回）
-    if (statusOrder[a.reviewStatus] !== statusOrder[b.reviewStatus]) {
-      return statusOrder[a.reviewStatus] - statusOrder[b.reviewStatus]
-    }
-    // 同状态下按时间倒序
-    return new Date(b.fullTime) - new Date(a.fullTime)
-  })
-}
-
-// ===== 按日期分组 =====
-const groupedList = computed(() => {
-  const sorted = sortByStatusAndTime(filteredList.value)
-  const groups = {}
-
-  sorted.forEach((item) => {
-    const date = item.fullTime.split(' ')[0]
-    if (!groups[date]) {
-      groups[date] = []
-    }
-    groups[date].push(item)
-  })
-
-  // 按日期倒序排列
-  const sortedDates = Object.keys(groups).sort((a, b) => new Date(b) - new Date(a))
-  return sortedDates.map((date) => ({
-    date: date,
-    items: groups[date],
-  }))
-})
-
-// ===== 筛选数据 =====
-const filteredList = computed(() => {
-  let list = [...communityList.value]
-
-  if (filterForm.elderName) {
-    list = list.filter((item) => String(item.elderName || '').includes(filterForm.elderName))
-  }
-  if (filterForm.handler) {
-    list = list.filter((item) => String(item.handler || '').includes(filterForm.handler))
-  }
-  if (filterForm.result) {
-    // 处理结果是自由文本，按关键词包含匹配
-    list = list.filter((item) => String(item.result || '').includes(filterForm.result))
-  }
-  if (filterForm.reviewStatus) {
-    list = list.filter((item) => item.reviewStatus === filterForm.reviewStatus)
-  }
-  if (filterForm.dateRange && filterForm.dateRange.length === 2) {
-    list = list.filter((item) => {
-      const date = String(item.fullTime || '').split(' ')[0]
-      return date >= filterForm.dateRange[0] && date <= filterForm.dateRange[1]
-    })
-  }
-
-  return list
-})
-
-const total = computed(() => filteredList.value.length)
 
 // ===== 工具函数 =====
 function getAlertTypeColor(type) {
@@ -840,7 +701,7 @@ function getResultColor(result) {
 
 function getReviewStatusType(status) {
   const map = {
-    pending: 'warning',
+    pending_review: 'warning',
     approved: 'success',
     rejected: 'danger',
   }
@@ -848,6 +709,7 @@ function getReviewStatusType(status) {
 }
 
 function getReviewStatusText(status) {
+  if (status === 'pending_review') return '待审核'
   return statusText(status, 'communityReview')
 }
 
@@ -901,15 +763,8 @@ function handleDelete(item) {
     .then(async () => {
       try {
         await deleteCommunity(item.id)
-        const index = communityList.value.findIndex(
-          (i) =>
-            i.code === item.code && i.elderName === item.elderName && i.fullTime === item.fullTime,
-        )
-        if (index > -1) {
-          communityList.value.splice(index, 1)
-        }
+        removeItem(item)
         ElMessage.success('删除成功')
-        updateStats()
       } catch {
         // 失败提示由拦截器统一处理
       }
@@ -933,25 +788,13 @@ async function submitReview() {
   const row = reviewData.value
   if (!row) return
   try {
-    await reviewCommunity(row.id, {
+    await reviewRecord(row, {
       reviewStatus: reviewForm.result,
       review: reviewForm.comment,
       rejectReason: reviewForm.result === 'rejected' ? reviewForm.comment : '',
     })
-    const index = communityList.value.findIndex(
-      (i) => i.code === row.code && i.elderName === row.elderName && i.fullTime === row.fullTime,
-    )
-    if (index > -1) {
-      communityList.value[index].reviewStatus = reviewForm.result
-      communityList.value[index].reviewer = reviewForm.comment
-      communityList.value[index].reviewTime = new Date().toLocaleString('zh-CN')
-      if (reviewForm.result === 'rejected') {
-        communityList.value[index].rejectReason = reviewForm.comment
-      }
-    }
     ElMessage.success(`审核${reviewForm.result === 'approved' ? '通过' : '驳回'}成功`)
     reviewDialogVisible.value = false
-    updateStats()
   } catch {
     // 失败提示由拦截器统一处理
   }
@@ -995,12 +838,7 @@ function handleExport() {
 }
 
 function resetFilter() {
-  filterForm.elderName = ''
-  filterForm.handler = ''
-  filterForm.result = ''
-  filterForm.reviewStatus = ''
-  filterForm.dateRange = []
-  currentPage.value = 1
+  resetCommunityFilter()
 }
 
 function refreshData() {

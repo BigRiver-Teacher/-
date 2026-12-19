@@ -644,7 +644,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   House,
@@ -665,16 +665,26 @@ import {
   List,
   Upload,
 } from '@element-plus/icons-vue'
-import { getSpaceList, getSpaceById, createSpace, updateSpace, deleteSpace, addInspection } from '@/api/space'
+import { getSpaceById, createSpace, updateSpace, deleteSpace, addInspection } from '@/api/space'
 import { statusText } from '@/utils/statusText'
+import { formatDateTime } from '@/utils/serializedFields'
+import { mapSpace, useSpaceData } from '@/composables/useSpaceData'
 
-// ===== 统计数据 =====
-const stats = reactive({
-  total: 0,
-  occupied: 0,
-  vacant: 0,
-  safeRooms: 0,
-})
+const {
+  stats,
+  spaceList,
+  filterForm,
+  currentPage,
+  pageSize,
+  buildingChoices,
+  buildingOptions,
+  floorOptions,
+  filteredList,
+  total,
+  paginatedList,
+  loadData,
+  updateStats,
+} = useSpaceData()
 
 // ===== 所有适老化配置 =====
 const allFacilities = [
@@ -686,54 +696,6 @@ const allFacilities = [
   { key: '可调节床', label: '可调节床' },
   { key: '轮椅通道', label: '轮椅通道' },
   { key: '无障碍设施', label: '无障碍设施' },
-]
-
-// ===== 数据来源：后端 API（GET /space/list） =====
-
-// ===== 数据列表 =====
-const spaceList = ref([])
-
-// ===== 筛选条件 =====
-const filterForm = reactive({
-  building: '',
-  floor: '',
-  occupancyStatus: '',
-  safetyRating: '',
-  elderName: '',
-})
-
-// 楼栋/楼层选项：原来硬编码「3栋/4栋/5栋」「1~7 层」，而库里是 A栋/B栋/C栋 与「3层」字符串，
-// 导致楼栋选不到、楼层（数字 === 字符串）永远匹配不上。改为按实际数据生成，并给新增表单留保底楼栋。
-const BUILDING_FALLBACK = ['A栋', 'B栋', 'C栋']
-
-const buildingChoices = computed(() => {
-  const fromData = spaceList.value.map((item) => item.building).filter(Boolean)
-  return [...new Set([...fromData, ...BUILDING_FALLBACK])].sort((a, b) => String(a).localeCompare(String(b), 'zh'))
-})
-
-const buildingOptions = computed(() => [
-  { label: '全部', value: '' },
-  ...buildingChoices.value.map((b) => ({ label: b, value: b })),
-])
-
-const floorOptions = computed(() => {
-  const floors = [...new Set(spaceList.value.map((item) => item.floor).filter(Boolean))]
-  floors.sort((a, b) => parseInt(String(a)) - parseInt(String(b)))
-  return [{ label: '全部', value: '' }, ...floors.map((f) => ({ label: f, value: f }))]
-})
-
-const occupancyOptions = [
-  { label: '全部', value: '' },
-  { label: '已入住', value: 'occupied' },
-  { label: '空置', value: 'vacant' },
-]
-
-const ratingOptions = [
-  { label: '全部', value: '' },
-  { label: 'A级', value: 'A' },
-  { label: 'B级', value: 'B' },
-  { label: 'C级', value: 'C' },
-  { label: 'D级', value: 'D' },
 ]
 
 // ===== 老人选项 =====
@@ -751,10 +713,6 @@ const elderOptions = ref([
   { label: '钱素琴', value: '钱素琴' },
   { label: '冯建华', value: '冯建华' },
 ])
-
-// ===== 分页 =====
-const currentPage = ref(1)
-const pageSize = ref(6)
 
 // ===== 详情弹框 =====
 const detailVisible = ref(false)
@@ -866,111 +824,6 @@ function calculateSafetyRating(item) {
   if (score >= 55) return 'C'
   return 'D'
 }
-
-// ===== 字段解析 / 格式化 =====
-function parseJsonArray(value) {
-  if (Array.isArray(value)) return value
-  if (typeof value === 'string' && value) {
-    try {
-      const parsed = JSON.parse(value)
-      return Array.isArray(parsed) ? parsed : []
-    } catch {
-      return []
-    }
-  }
-  return []
-}
-
-function formatDateTime(value) {
-  if (!value) return ''
-  return String(value).replace('T', ' ')
-}
-
-function mapSpace(item) {
-  return {
-    ...item,
-    facilities: parseJsonArray(item.facilities),
-    risks: parseJsonArray(item.risks),
-    moveInDate: formatDateTime(item.moveInDate),
-    lastOccupied: formatDateTime(item.lastOccupied),
-    lastInspection: formatDateTime(item.lastInspection),
-    nextInspection: formatDateTime(item.nextInspection),
-  }
-}
-
-// ===== 加载数据（筛选条件下推后端） =====
-async function loadData() {
-  try {
-    const params: Record<string, any> = { page: 1, size: 1000 }
-    if (filterForm.building) params.building = filterForm.building
-    if (filterForm.floor) params.floor = filterForm.floor
-    if (filterForm.occupancyStatus) params.occupancyStatus = filterForm.occupancyStatus
-    if (filterForm.safetyRating) params.safetyRating = filterForm.safetyRating
-    if (filterForm.elderName) params.elderName = filterForm.elderName
-    const res = await getSpaceList(params)
-    const data = res.data.data
-    spaceList.value = (data.list || []).map(mapSpace)
-    updateStats()
-  } catch {
-    // 错误已由响应拦截器统一提示
-  }
-}
-
-// 筛选条件变化后 300ms 重新向后端要数据
-let filterTimer: ReturnType<typeof setTimeout> | null = null
-watch(
-  filterForm,
-  () => {
-    if (filterTimer) clearTimeout(filterTimer)
-    filterTimer = setTimeout(() => {
-      currentPage.value = 1
-      loadData()
-    }, 300)
-  },
-  { deep: true },
-)
-
-// ===== 更新统计数据 =====
-function updateStats() {
-  const list = spaceList.value
-  stats.total = list.length
-  stats.occupied = list.filter((item) => item.occupancyStatus === 'occupied').length
-  stats.vacant = list.filter((item) => item.occupancyStatus === 'vacant').length
-  stats.safeRooms = list.filter(
-    (item) => item.safetyRating === 'A' || item.safetyRating === 'B',
-  ).length
-}
-
-// ===== 筛选数据 =====
-const filteredList = computed(() => {
-  let list = [...spaceList.value]
-
-  if (filterForm.building) {
-    list = list.filter((item) => item.building === filterForm.building)
-  }
-  if (filterForm.floor) {
-    list = list.filter((item) => item.floor === filterForm.floor)
-  }
-  if (filterForm.occupancyStatus) {
-    list = list.filter((item) => item.occupancyStatus === filterForm.occupancyStatus)
-  }
-  if (filterForm.safetyRating) {
-    list = list.filter((item) => item.safetyRating === filterForm.safetyRating)
-  }
-  if (filterForm.elderName) {
-    list = list.filter((item) => item.elderName && item.elderName.includes(filterForm.elderName))
-  }
-
-  return list
-})
-
-const total = computed(() => filteredList.value.length)
-
-const paginatedList = computed(() => {
-  const start = (currentPage.value - 1) * pageSize.value
-  const end = start + pageSize.value
-  return filteredList.value.slice(start, end)
-})
 
 // ===== 工具函数 =====
 function getSafetyRatingClass(rating) {
@@ -1286,7 +1139,7 @@ function handleDeleteFromDetail() {
 
 // ===== 生命周期 =====
 onMounted(() => {
-  loadData()
+  void loadData()
 })
 </script>
 

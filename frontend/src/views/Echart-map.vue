@@ -198,13 +198,24 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import AMapLoader from '@amap/amap-jsapi-loader'
 import BigScreenShell from '@/components/BigScreenShell.vue'
-import request from '@/utils/request'
-import { statusText } from '@/utils/statusText'
 import { chinaGeo, jiangxiGeo, loadCityGeo, type GeoCollection } from '@/assets/geo'
+import { useMapElders } from '@/composables/useMapElders'
+import { useAmapInstance } from '@/composables/useAmapInstance'
+import { useAmapPoints } from '@/composables/useAmapPoints'
 import type { RegionStat } from '@/utils/screenRegions'
-import type { MapLevel } from '@/components/screen3d/mapScene'
+import { useMapNavigation, type RegionNode } from '@/composables/useMapNavigation'
+import {
+  CAREGIVER_POSITION_COLORS,
+  EXPERT_TITLE_COLORS,
+  buildTitleShares,
+  communityKey,
+  communityShort,
+  donutStyle,
+  extractDistrictToken,
+  regionStatsFor,
+  type MapElder,
+} from '@/utils/mapStatistics'
 
 /**
  * 三维地图组件按需加载：three 只在进入本页时下载，且单独成 chunk，不进主包。
@@ -214,39 +225,13 @@ const ScreenMap = defineAsyncComponent(() => import('@/components/screen3d/Scree
 /* ================================================================
    类型
    ================================================================ */
-interface Person {
-  id: number
-  name: string
-  title?: string
-}
-
-interface MapElder {
-  id: number
-  name: string
-  age: number
-  gender: string
-  address: string
-  residenceType: string
-  remark: string
-  experts: Person[]
-  caregivers: Person[]
-}
-
-interface RegionNode {
-  name: string
-  keyword: string
-}
-
 /** 老人档案列表页（现无详情页，直接跳列表） */
 const ELDER_LIST_PATH = '/home/elder/base'
-const AMAP_PLUGINS = ['AMap.Geocoder', 'AMap.InfoWindow', 'AMap.Text']
 /** 三维地图数据覆盖范围：全国 → 江西省 → 南昌市 → 区县（高德） */
 const JIANGXI = '江西省'
 const NANCHANG = '南昌市'
 const NANCHANG_CODE = '360100'
 /** 标准底图用高德浅色默认样式（接近手机端地图观感）；卫星图保留深色底图压住瓦片上的注记 */
-const MAP_STYLE_LIGHT = 'amap://styles/normal'
-const MAP_STYLE_DARK = 'amap://styles/darkblue'
 
 const route = useRoute()
 const router = useRouter()
@@ -281,13 +266,10 @@ function saveMapState() {
       activeCommunity: activeCommunity.value,
       isSatellite: isSatellite.value,
     }
-    if (map) {
-      const center = map.getCenter?.()
-      const zoom = map.getZoom?.()
-      if (center && typeof zoom === 'number') {
-        state.center = [center.lng, center.lat]
-        state.zoom = zoom
-      }
+    const view = amapInstance.getView()
+    if (view) {
+      state.center = view.center
+      state.zoom = view.zoom
     }
     sessionStorage.setItem(MAP_STATE_KEY, JSON.stringify(state))
   } catch {
@@ -298,53 +280,53 @@ function saveMapState() {
 /* ================================================================
    状态
    ================================================================ */
-const elders = ref<MapElder[]>([])
-const nodes = ref<RegionNode[]>([{ name: '中国', keyword: '' }])
-const activeCommunity = ref('')
-const isSatellite = ref(true)
+const {
+  nodes,
+  activeCommunity,
+  isSatellite,
+  viewLevel,
+  currentRegionName,
+  isAmapLevel,
+  sceneLevel,
+  jumpTo: truncateNavigation,
+  goUp: truncateNavigationUp,
+} = useMapNavigation()
 const loading = ref(false)
-const mapError = ref('')
-const geoHint = ref('')
-const emptyHint = ref(false)
-const eldersLoaded = ref(false)
 /** 高德图层淡入：几何与光点都排布好之后再把容器透明度推到 1 */
 const amapReady = ref(false)
 
 /** 当前三维图层要画的 GeoJSON（区县层为 null，改用高德） */
 const sceneGeo = shallowRef<GeoCollection | null>(null)
 const sceneMapName = ref('')
+const elders = ref<MapElder[]>([])
+const amapInstance = useAmapInstance(mapEl, isSatellite)
+const currentElders = computed(() => {
+  const keys = nodes.value.map((node) => node.keyword).filter(Boolean)
+  return elders.value.filter((elder) => keys.every((key) => (elder.address || '').includes(key)))
+})
+const amapPoints = useAmapPoints(amapInstance, elders, currentElders, (elder, community, position) => {
+  activeCommunity.value = communityShort(community) || community
+  amapInstance.openInfo(buildInfoContent(elder, community), position)
+})
+const visibleElders = amapPoints.visibleElders
+const mapGeoHint = ref('')
+const geoHint = computed(() => amapPoints.geoHint.value || mapGeoHint.value)
+const emptyHint = amapPoints.emptyHint
+const mapError = amapInstance.error
+const { load: loadElders } = useMapElders({
+  elders,
+  loading,
+  isAmapLevel,
+  isMapReady: () => Boolean(amapInstance.map),
+  renderVisiblePoints: () => amapPoints.render(false),
+})
 
 /** views: 0=全国(省) 1=省(市) 2=市(区县) 3=区县(小区光点) */
-const viewLevel = computed(() => nodes.value.length - 1)
-const currentRegionName = computed(() => activeCommunity.value || nodes.value[viewLevel.value].name)
-const isAmapLevel = computed(() => viewLevel.value >= 3)
-const sceneLevel = computed<MapLevel>(() =>
-  viewLevel.value === 0 ? 'country' : viewLevel.value === 1 ? 'province' : 'city',
-)
-
-let AMap: any = null
-let map: any = null
-let satelliteLayer: any = null
-let geocoder: any = null
-let infoWindow: any = null
-let overlays: any[] = []
-let viewportHandler: (() => void) | null = null
-const geocodeCache = new Map<string, [number, number]>()
-/** 全部老人的落点坐标（按 id 缓存），用于高德层按视野范围筛选 */
-const elderPositions = new Map<number, [number, number]>()
-/** 高德层：当前视野内可见的老人，随缩放/拖动实时更新 */
-const visibleElders = ref<MapElder[]>([])
-
 /* ================================================================
    数据统计
    - 三维层：按 address.includes(省/市/区县名) 过滤
    - 高德层：按当前地图视野范围筛选，缩放/拖动后实时刷新右侧统计
    ================================================================ */
-const currentElders = computed(() => {
-  const keys = nodes.value.map((n) => n.keyword).filter(Boolean)
-  return elders.value.filter((e) => keys.every((k) => (e.address || '').includes(k)))
-})
-
 /** 右侧统计与占比使用的老人列表：高德层跟随视野，三维层按区域 */
 const statElders = computed(() => (isAmapLevel.value ? visibleElders.value : currentElders.value))
 
@@ -373,87 +355,7 @@ const ratioList = computed(() => {
    - 人员按 id 去重（与 expertCount / caregiverCount 同口径）
    - 每人取字典映射后的中文职称，按人数降序分组
    ================================================================ */
-interface TitleShare {
-  name: string
-  value: number
-  percent: number
-  color: string
-}
 
-const EXPERT_TITLE_COLORS: Record<string, string> = {
-  主任医师: '#38e1ff',
-  副主任医师: '#22d3a7',
-  主治医师: '#8b5cf6',
-  康复师: '#f5a524',
-  教授: '#4f8cff',
-  其他: '#a8c2de',
-}
-
-const CAREGIVER_POSITION_COLORS: Record<string, string> = {
-  陪护主管: '#38e1ff',
-  护理主管: '#4f8cff',
-  高级陪护员: '#22d3a7',
-  陪护员: '#8b5cf6',
-  康复护理师: '#f5a524',
-  心理辅导师: '#ff5c7c',
-  其他: '#a8c2de',
-}
-
-const FALLBACK_COLORS = ['#38e1ff', '#22d3a7', '#8b5cf6', '#f5a524', '#ff5c7c', '#4f8cff']
-/** 后端未维护职称/职位时的兜底模拟值（按人员 id 稳定分配，保证图例不出现空项） */
-const EXPERT_TITLES = ['主任医师', '副主任医师', '主治医师', '康复师']
-const CAREGIVER_POSITIONS = ['陪护主管', '护理主管', '高级陪护员', '陪护员', '康复护理师', '心理辅导师']
-
-function simulatedTitle(id: number, kind: 'expertTitle' | 'caregiverPosition'): string {
-  const list = kind === 'expertTitle' ? EXPERT_TITLES : CAREGIVER_POSITIONS
-  const index = Math.abs(Number(id) || 0) % list.length
-  return list[index]
-}
-
-/** 职称/职位展示文案：优先取后端真实值，缺失或无法识别时用模拟值补齐 */
-function resolveTitle(id: number, raw: string | undefined, kind: 'expertTitle' | 'caregiverPosition') {
-  const text = (raw || '').trim()
-  if (!text) return simulatedTitle(id, kind)
-  const mapped = statusText(text, kind)
-  if (mapped !== '-' && mapped !== '其他') return mapped
-  return /[\u4e00-\u9fa5]/.test(text) ? text : simulatedTitle(id, kind)
-}
-
-function buildTitleShares(
-  list: Person[],
-  kind: 'expertTitle' | 'caregiverPosition',
-  colors: Record<string, string>,
-): TitleShare[] {
-  const titleById = new Map<number, string>()
-  list.forEach((p) => {
-    if (!titleById.has(p.id)) titleById.set(p.id, p.title || '')
-  })
-  const groups = new Map<string, number>()
-  titleById.forEach((title, id) => {
-    const name = resolveTitle(id, title, kind)
-    groups.set(name, (groups.get(name) || 0) + 1)
-  })
-  const total = titleById.size || 1
-  return [...groups.entries()]
-    .map(([name, value]) => ({ name, value, percent: Math.round((value / total) * 100) }))
-    .sort((a, b) => b.value - a.value)
-    .map((item, i) => ({
-      ...item,
-      color: colors[item.name] || FALLBACK_COLORS[i % FALLBACK_COLORS.length],
-    }))
-}
-
-function donutStyle(shares: TitleShare[]) {
-  const total = shares.reduce((sum, s) => sum + s.value, 0)
-  if (!total) return { background: 'rgba(86, 148, 220, 0.16)' }
-  let acc = 0
-  const stops = shares.map((s) => {
-    const start = (acc / total) * 100
-    acc += s.value
-    return `${s.color} ${start.toFixed(2)}% ${((acc / total) * 100).toFixed(2)}%`
-  })
-  return { background: `conic-gradient(${stops.join(', ')})` }
-}
 
 const allExperts = computed(() => statElders.value.flatMap((e) => e.experts || []))
 const allCaregivers = computed(() => statElders.value.flatMap((e) => e.caregivers || []))
@@ -478,20 +380,7 @@ const avgCaregiversPerElder = computed(() => {
 })
 
 /** 三维地图各区域的人数口径（只用于标签排序，数字在右侧面板） */
-const regionStats = computed<RegionStat[]>(() => {
-  const geo = sceneGeo.value
-  if (!geo) return []
-  const list = currentElders.value
-  return geo.features.map((feature) => ({
-    adcode: String(feature.properties.adcode),
-    name: feature.properties.name,
-    approved: list.filter((e) => (e.address || '').includes(feature.properties.name)).length,
-    pending: 0,
-    warnings: 0,
-    pendingCreate: 0,
-    pendingDispose: 0,
-  }))
-})
+const regionStats = computed(() => regionStatsFor(sceneGeo.value, currentElders.value))
 
 /**
  * 非标准行政区（如"高新区"）：既不在 GeoJSON 里，也没有标准边界，
@@ -512,99 +401,11 @@ const syntheticRegions = computed(() => {
 })
 
 /** 地址去掉楼栋号后的"小区名"（同时作为地理编码与分组键） */
-function communityKey(address: string): string {
-  const raw = (address || '').trim()
-  if (!raw) return ''
-  return raw.replace(/\d+\s*[栋幢号].*$/, '').trim()
-}
-
-/** 小区名去掉省/市/区/县前缀，便于展示 */
-function communityShort(key: string): string {
-  const i = Math.max(
-    key.lastIndexOf('省'),
-    key.lastIndexOf('市'),
-    key.lastIndexOf('区'),
-    key.lastIndexOf('县'),
-  )
-  return i >= 0 ? key.slice(i + 1) : key
-}
-
-/** 从地址里截取"区/县"级关键词（先去掉上一级省/市关键词） */
-function extractDistrictToken(address: string, parentKeywords: string[]): string {
-  let tail = address || ''
-  parentKeywords.forEach((k) => {
-    const i = tail.indexOf(k)
-    if (i >= 0) tail = tail.slice(i + k.length)
-  })
-  tail = tail.replace(/^(市辖区|市本级)/, '')
-  const matched = tail.match(/^[\u4e00-\u9fa5]{2,8}?(?:新区|开发区|区|县)/)
-  return matched ? matched[0] : ''
-}
-
-function genderColor(gender: string) {
-  return (gender || '').toUpperCase() === 'FEMALE' ? '#ff5c7c' : '#4f8cff'
-}
-
 /** 等两帧：用于让某个 DOM 状态先被真实绘制一次，再触发 CSS 过渡 */
 function nextFrame() {
   return new Promise<void>((resolve) => {
     requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
   })
-}
-
-/* ================================================================
-   接口
-   ================================================================ */
-async function loadElders() {
-  try {
-    const res = await request.get('/map/elders')
-    elders.value = res.data?.data || []
-  } catch {
-    // 网络异常时保留已有数据，避免地图统计被瞬间清空
-  } finally {
-    eldersLoaded.value = true
-  }
-}
-
-/* ----------------------------------------------------------------
-   与后端实时同步：前端在其他页面新增/编辑老人、专家、陪护后，
-   回到本页（窗口重新聚焦 / 标签页重新可见）即重新拉取数据库最新数据
-   ---------------------------------------------------------------- */
-let syncTimer: ReturnType<typeof setTimeout> | null = null
-let syncing = false
-
-async function syncElders() {
-  if (syncing || loading.value) return
-  syncing = true
-  try {
-    const res = await request.get('/map/elders')
-    const next: MapElder[] = res.data?.data || []
-    if (JSON.stringify(next) === JSON.stringify(elders.value)) return
-    elders.value = next
-    eldersLoaded.value = true
-    // 高德层需要重绘光点；保持当前视野不跳动
-    if (isAmapLevel.value && map) await renderElderPoints(false)
-  } catch {
-    // 后端暂不可用时保留当前展示
-  } finally {
-    syncing = false
-  }
-}
-
-function scheduleSync() {
-  if (syncTimer) clearTimeout(syncTimer)
-  syncTimer = setTimeout(() => {
-    syncTimer = null
-    void syncElders()
-  }, 300)
-}
-
-function onWindowFocus() {
-  scheduleSync()
-}
-
-function onVisibilityChange() {
-  if (document.visibilityState === 'visible') scheduleSync()
 }
 
 /* ================================================================
@@ -627,9 +428,10 @@ async function resolveGeoFor(list: RegionNode[]): Promise<GeoCollection | null> 
    ================================================================ */
 async function refresh(keepActive = false) {
   loading.value = true
-  mapError.value = ''
-  geoHint.value = ''
-  emptyHint.value = false
+  amapInstance.error.value = ''
+  amapPoints.geoHint.value = ''
+  mapGeoHint.value = ''
+  amapPoints.emptyHint.value = false
   if (!keepActive) activeCommunity.value = ''
 
   try {
@@ -642,22 +444,24 @@ async function refresh(keepActive = false) {
       sceneMapName.value = ''
       amapReady.value = false
       await nextTick()
-      const ready = await ensureMap()
+      const ready = await amapInstance.ensure(pendingRestoreView ?? undefined)
       if (!ready) return
       // 从后台返回时已恢复原视野，不再自动 fitView 覆盖
-      await renderElderPoints(pendingRestoreView === null)
+      await amapPoints.render(pendingRestoreView === null)
       // 等两帧，让 opacity:0 的状态真实绘制过一次，后面的过渡才有起点
       await nextFrame()
       amapReady.value = true
+      mapGeoHint.value = ''
       return
     }
 
     // 全国/省/市：完全不创建高德实例，只用 Three.js 场景
-    destroyMap()
+    amapPoints.destroy()
+    amapInstance.destroy()
     const geo = await resolveGeoFor(nodes.value)
     if (!geo) {
       sceneGeo.value = null
-      geoHint.value = '该区域暂未接入三维地图数据（当前覆盖 江西省 → 南昌市）'
+      mapGeoHint.value = '该区域暂未接入三维地图数据（当前覆盖 江西省 → 南昌市）'
       return
     }
     sceneMapName.value = nodes.value
@@ -667,235 +471,17 @@ async function refresh(keepActive = false) {
       .concat(`@${sceneLevel.value}`)
     sceneGeo.value = geo
   } catch {
-    geoHint.value = '区域数据加载失败，请稍后重试'
+    mapGeoHint.value = '区域数据加载失败，请稍后重试'
   } finally {
     loading.value = false
   }
 }
 
-/* ================================================================
-   高德地图：只在区县层创建，返回上级立即销毁
-   ================================================================ */
-async function ensureMap(): Promise<boolean> {
-  if (map) return true
-  if (!mapEl.value) return false
-
-  const env = import.meta.env as unknown as Record<string, string | undefined>
-  const key = env.VITE_AMAP_KEY || ''
-  if (!key) {
-    mapError.value = '未配置高德地图 Key（frontend/.env.local 的 VITE_AMAP_KEY）'
-    return false
-  }
-  ;(window as any)._AMapSecurityConfig = {
-    securityJsCode: env.VITE_AMAP_SECURITY_CODE || '',
-  }
-
-  if (!AMap) {
-    try {
-      AMap = await AMapLoader.load({ key, version: '2.0', plugins: AMAP_PLUGINS })
-    } catch {
-      mapError.value = '高德地图脚本加载失败，请检查网络或 Key 配置'
-      return false
-    }
-  }
-
-  map = new AMap.Map(mapEl.value, {
-    zoom: pendingRestoreView?.zoom ?? 12,
-    center: pendingRestoreView?.center ?? [115.9, 28.68],
-    viewMode: '2D',
-    mapStyle: isSatellite.value ? MAP_STYLE_DARK : MAP_STYLE_LIGHT,
-  })
-  // 只显示国内：限制可拖动范围，避免拖到境外
-  map.setLimitBounds(new AMap.Bounds(new AMap.LngLat(73, 3), new AMap.LngLat(136, 54)))
-  satelliteLayer = new AMap.TileLayer.Satellite()
-  // 默认卫星图，标准图由工具栏手动切换
-  satelliteLayer.setMap(isSatellite.value ? map : null)
-  geocoder = new AMap.Geocoder({ city: NANCHANG })
-  infoWindow = new AMap.InfoWindow({ offset: new AMap.Pixel(0, -16) })
-  return true
-}
-
-function destroyMap() {
-  amapReady.value = false
-  visibleElders.value = []
-  viewportHandler = null
-  if (!map) return
-  try {
-    infoWindow?.close?.()
-    map.clearMap?.()
-    map.destroy()
-  } catch {
-    /* 高德实例可能已被页面卸载销毁，忽略 */
-  }
-  map = null
-  overlays = []
-  satelliteLayer = null
-  geocoder = null
-  infoWindow = null
-}
-
-/* ================================================================
-   最后一级：小区光点（全部老人均落点，视野范围决定右侧统计）
-   ================================================================ */
-async function renderElderPoints(fitView = true) {
-  if (!map) return
-  const all = elders.value
-  if (!all.length) {
-    emptyHint.value = true
-    return
-  }
-
-  const drilledIds = new Set(currentElders.value.map((e) => e.id))
-  elderPositions.clear()
-  // 重复进入高德层时先清掉旧覆盖物，避免残留上一轮光点
-  if (overlays.length) {
-    try {
-      map.remove(overlays)
-    } catch {
-      /* 地图刚重建时的旧覆盖物可能已失效，忽略 */
-    }
-    overlays = []
-  }
-
-  const groups = new Map<string, MapElder[]>()
-  all.forEach((e) => {
-    const key = communityKey(e.address) || '地址未填写'
-    const arr = groups.get(key) || []
-    arr.push(e)
-    groups.set(key, arr)
-  })
-
-  let resolved = 0
-  /** 刚钻入区县对应的光点，用于把初始视野聚焦到该区县 */
-  const drilledOverlays: any[] = []
-  await Promise.all(
-    [...groups.entries()].map(async ([key, group]) => {
-      const center = await geocode(key)
-      if (!center || !map) return
-      resolved += group.length
-      const offsets = ringOffsets(group.length)
-      const inDrilled = group.some((e) => drilledIds.has(e.id))
-      group.forEach((elder, i) => {
-        elderPositions.set(elder.id, center)
-        const color = genderColor(elder.gender)
-        const dot = new AMap.Marker({
-          position: center,
-          anchor: 'center',
-          offset: new AMap.Pixel(offsets[i][0], offsets[i][1]),
-          zIndex: 140,
-          cursor: 'pointer',
-          bubble: true,
-          content:
-            '<span style="display:block;width:11px;height:11px;border-radius:50%;' +
-            `border:1.5px solid #eaf9ff;background:${color};box-shadow:0 0 10px ${color}"></span>`,
-        })
-        dot.on('click', () => openElderInfo(elder, key, center))
-        overlays.push(dot)
-        if (inDrilled) drilledOverlays.push(dot)
-      })
-
-      const label = new AMap.Text({
-        text: communityShort(key) || key,
-        position: center,
-        anchor: 'bottom-center',
-        zIndex: 130,
-        style: {
-          padding: '1px 6px',
-          borderRadius: '4px',
-          border: '1px solid rgba(56,225,255,0.3)',
-          backgroundColor: 'rgba(4,12,26,0.66)',
-          color: '#bcd9f5',
-          fontSize: '11px',
-          whiteSpace: 'nowrap',
-        },
-      })
-      overlays.push(label)
-      if (inDrilled) drilledOverlays.push(label)
-    }),
-  )
-
-  if (!resolved) {
-    emptyHint.value = false
-    geoHint.value = '地址解析失败，暂无法在地图上定位'
-    return
-  }
-  if (!map) return
-  if (overlays.length) map.add(overlays)
-  // 初始视野仍聚焦在刚钻入的区县；之后缩放/拖动，右侧统计跟随视野实时变化
-  const fitTargets = drilledOverlays.length ? drilledOverlays : overlays
-  if (fitView && fitTargets.length) map.setFitView(fitTargets, false, [64, 64, 80, 80], 16)
-  bindViewportListener()
-  updateVisibleElders()
-}
-
-/** 监听地图视野变化，实时刷新右侧统计（缩放/拖动都会触发） */
-function bindViewportListener() {
-  if (!map || viewportHandler) return
-  viewportHandler = () => updateVisibleElders()
-  map.on('moveend', viewportHandler)
-  map.on('zoomend', viewportHandler)
-}
-
-/** 当前地图可视范围（经纬度矩形）内的老人 */
-function updateVisibleElders() {
-  if (!map) return
-  const bounds = map.getBounds?.()
-  if (!bounds) return
-  const sw = bounds.getSouthWest()
-  const ne = bounds.getNorthEast()
-  const minLng = Math.min(sw.lng, ne.lng)
-  const maxLng = Math.max(sw.lng, ne.lng)
-  const minLat = Math.min(sw.lat, ne.lat)
-  const maxLat = Math.max(sw.lat, ne.lat)
-  const list: MapElder[] = []
-  elders.value.forEach((e) => {
-    const pos = elderPositions.get(e.id)
-    if (!pos) return
-    if (pos[0] >= minLng && pos[0] <= maxLng && pos[1] >= minLat && pos[1] <= maxLat) list.push(e)
-  })
-  visibleElders.value = list
-}
-
-/** 同一小区多人：按像素环形排布，避免光点重叠 */
-function ringOffsets(count: number): Array<[number, number]> {
-  if (count <= 1) return [[0, 0]]
-  const radius = count <= 4 ? 16 : count <= 8 ? 24 : 32
-  return Array.from({ length: count }, (_, i) => {
-    const angle = (Math.PI * 2 * i) / count - Math.PI / 2
-    return [Math.cos(angle) * radius, Math.sin(angle) * radius] as [number, number]
-  })
-}
-
-/* ================================================================
-   地理编码
-   ================================================================ */
-function geocode(address: string): Promise<[number, number] | null> {
-  if (!address) return Promise.resolve(null)
-  const cached = geocodeCache.get(address)
-  if (cached) return Promise.resolve(cached)
-  return new Promise((resolve) => {
-    geocoder.getLocation(address, (status: string, result: any) => {
-      const location = result?.geocodes?.[0]?.location
-      if (status === 'complete' && location) {
-        const pos: [number, number] = [location.lng, location.lat]
-        geocodeCache.set(address, pos)
-        resolve(pos)
-      } else {
-        resolve(null)
-      }
-    })
-  })
-}
+/* AMap instance creation and elder overlays are managed by dedicated composables. */
 
 /* ================================================================
    InfoWindow
    ================================================================ */
-function openElderInfo(elder: MapElder, community: string, position: [number, number]) {
-  activeCommunity.value = communityShort(community) || community
-  infoWindow.setContent(buildInfoContent(elder, community))
-  infoWindow.open(map, position)
-}
-
 function buildInfoContent(elder: MapElder, community: string) {
   const box = document.createElement('div')
   box.className = 'map-iw'
@@ -939,7 +525,7 @@ function buildInfoContent(elder: MapElder, community: string) {
   link.textContent = '查看档案'
   link.addEventListener('click', (ev) => {
     ev.preventDefault()
-    infoWindow.close()
+    amapInstance.closeInfo()
     // 带上老人 id，基础档案页打开后自动弹出该老人的详情
     router.push({ path: ELDER_LIST_PATH, query: { elderId: String(elder.id) } })
   })
@@ -961,7 +547,7 @@ async function drillTo(name: string) {
   if (next.length - 1 < 3) {
     const geo = await resolveGeoFor(next)
     if (!geo) {
-      geoHint.value = `「${name}」暂未接入三维地图数据（当前覆盖 江西省 → 南昌市）`
+      mapGeoHint.value = `「${name}」暂未接入三维地图数据（当前覆盖 江西省 → 南昌市）`
       return
     }
   }
@@ -970,33 +556,24 @@ async function drillTo(name: string) {
 }
 
 function jumpTo(index: number) {
-  if (index >= nodes.value.length - 1) return
-  nodes.value = nodes.value.slice(0, index + 1)
-  void refresh()
+  if (truncateNavigation(index)) void refresh()
 }
 
 function goUp() {
-  if (nodes.value.length <= 1) return
-  nodes.value = nodes.value.slice(0, -1)
-  void refresh()
+  if (truncateNavigationUp()) void refresh()
 }
 
 function setSatellite(on: boolean) {
   isSatellite.value = on
-  if (!satelliteLayer || !map) return
-  if (on) satelliteLayer.setMap(map)
-  else satelliteLayer.setMap(null)
-  map.setMapStyle?.(on ? MAP_STYLE_DARK : MAP_STYLE_LIGHT)
+  amapInstance.setSatellite(on)
 }
 
 function onWindowResize() {
-  map?.resize?.()
+  amapInstance.map?.resize?.()
 }
 
 onMounted(async () => {
   window.addEventListener('resize', onWindowResize)
-  window.addEventListener('focus', onWindowFocus)
-  document.addEventListener('visibilitychange', onVisibilityChange)
 
   // 从后台点击“返回地图预览大屏”：恢复跳转前所在的层级与视野
   const restoreRequested = route.query.restore === '1'
@@ -1019,11 +596,9 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onWindowResize)
-  window.removeEventListener('focus', onWindowFocus)
-  document.removeEventListener('visibilitychange', onVisibilityChange)
-  if (syncTimer) clearTimeout(syncTimer)
   saveMapState()
-  destroyMap()
+  amapPoints.destroy()
+  amapInstance.destroy()
   sceneGeo.value = null
 })
 </script>

@@ -66,7 +66,7 @@ copy .env.example .env        # Windows
 .env 里按需调整：
 
 - FALL_DEVICE=：留空自动选择；写 cpu 强制 CPU（没有显卡就用 CPU）
-- FALL_API_KEY=：留空则不鉴权，方便本地演示；设置后前端会读取同一个 .env 自动带上请求头
+- FALL_API_KEY=：留空则不鉴权，方便本地演示；设置后 Vite 开发/预览代理从 algorithm/.env 读取并注入请求头
 - FALL_MODEL_DIR=models：保持默认即可
 
 > CPU 实测约 8~10 帧/秒，12 秒 1080p 视频约需 48 秒，属于正常速度，不是卡死。
@@ -194,4 +194,4 @@ python -m uvicorn main:app --host 0.0.0.0 --port 8001
 | 上传 .webm/.flv/.m4v 报不支持 | 确认 fall_detection_routes.py 的 ALLOWED_EXTENSIONS 与 video_io.py 的 SUPPORTED_EXTENSIONS 一致（本版本已对齐） |
 | 前端启动报 SAFE_DELETE_BULK_CONFIRM_REQUIRED | 设置 CODEBUDDY_SAFE_DELETE_BULK_THRESHOLD=100000 后重启 |
 | 检测很慢 | CPU 推理约 8~10 FPS，属正常；有显卡可设 FALL_DEVICE=cuda 并装 CUDA 版 torch |
-| 前端报「检测服务未启动（8001 无响应）」 | 算法服务没起，或 FALL_API_KEY 与算法 .env 不一致 |
+| 前端报「检测服务未启动（8001 无响应）」 | 算法服务没起，或 Vite 代理未读取 algorithm/.env 中的 FALL_API_KEY，或代理 Key 与算法服务配置不一致 |

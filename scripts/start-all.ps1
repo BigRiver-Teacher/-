@@ -281,7 +281,19 @@ if ($backendAlive) {
     Write-Step '后端已在运行，跳过启动（需要重启请先 taskkill 对应 PID）'
 } else {
 Write-Step '准备后端'
-if (-not (Test-Path $JarPath)) {
+$backendBuildInputs = @(
+    (Get-Item (Join-Path $BackendDir 'pom.xml'))
+)
+$backendSourceDir = Join-Path (Join-Path $BackendDir 'src') 'main'
+if (Test-Path $backendSourceDir) {
+    $backendBuildInputs += @(Get-ChildItem $backendSourceDir -Recurse -File)
+}
+$backendNeedsBuild = -not (Test-Path $JarPath)
+if (-not $backendNeedsBuild) {
+    $jarLastWrite = (Get-Item $JarPath).LastWriteTime
+    $backendNeedsBuild = @($backendBuildInputs | Where-Object { $_.LastWriteTime -gt $jarLastWrite }).Count -gt 0
+}
+if ($backendNeedsBuild) {
     $mvnCmd = Get-Command mvn -ErrorAction SilentlyContinue
     if (-not $mvnCmd) {
         Fail '未找到后端 jar，且没有 mvn 可用' '安装 Maven 3.6+ 后执行 mvn -DskipTests package；或向项目作者索取 target 下的 jar'
@@ -328,7 +340,18 @@ if ($frontendAlive) {
 } else {
 Write-Step '准备前端'
 $nodeModules = Join-Path $FrontendDir 'node_modules'
-if (-not (Test-Path $nodeModules)) {
+$frontendPackageFiles = @(
+    (Get-Item (Join-Path $FrontendDir 'package.json'))
+)
+$packageLock = Join-Path $FrontendDir 'package-lock.json'
+if (Test-Path $packageLock) { $frontendPackageFiles += Get-Item $packageLock }
+$installedLock = Join-Path $nodeModules '.package-lock.json'
+$frontendNeedsInstall = -not (Test-Path $installedLock)
+if (-not $frontendNeedsInstall) {
+    $installedLockLastWrite = (Get-Item $installedLock).LastWriteTime
+    $frontendNeedsInstall = @($frontendPackageFiles | Where-Object { $_.LastWriteTime -gt $installedLockLastWrite }).Count -gt 0
+}
+if ($frontendNeedsInstall) {
     Write-Step '首次运行，正在安装前端依赖（npm install，可能较慢）...'
     Push-Location $FrontendDir
     $install = Invoke-Native $npmCmd.Source @('install')

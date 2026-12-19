@@ -6,7 +6,7 @@ export interface AlertVO {
   /** 后端按字符串返回，兼容历史雪花 ID（19 位，超过 JS 安全整数） */
   id: string
   elderlyName: string
-  elderlyId: string
+  elderlyId: number
   warningType: string
   priority: string
   description: string
@@ -23,12 +23,13 @@ export interface AlertVO {
 export interface AlertQueryDTO {
   page?: number
   size?: number
-  warningType?: string
-  priority?: string
+  /** 后端 AlertQueryDTO 字段 */
+  alertType?: string
+  level?: string
   status?: string
+  elderName?: string
   startDate?: string
   endDate?: string
-  keyword?: string
 }
 
 // ===== 告警列表（分页） =====

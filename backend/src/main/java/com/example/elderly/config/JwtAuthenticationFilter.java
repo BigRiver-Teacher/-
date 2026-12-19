@@ -38,6 +38,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     /** 不需要认证的路径前缀（保持最小集） */
     private static final String[] WHITE_LIST = {
             "/api/auth/",      // 登录 / 注册 / 找回密码（注册与找回由 Controller 开关二次封禁）
+            "/api/health",    // 服务探针
             "/swagger",        // Knife4j / Swagger 静态资源与 swagger-resources
             "/v3/api-docs",    // OpenAPI JSON
             "/doc.html",       // Knife4j 入口
@@ -99,6 +100,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     /** 判断是否为白名单路径 */
     private boolean isWhiteListed(String uri) {
         for (String prefix : WHITE_LIST) {
+            if ("/api/health".equals(prefix) && !"/api/health".equals(uri)) {
+                continue;
+            }
             if (uri.startsWith(prefix)) {
                 return true;
             }

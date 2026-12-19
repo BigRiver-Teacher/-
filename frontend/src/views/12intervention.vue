@@ -899,7 +899,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Tools,
@@ -924,9 +924,8 @@ import {
   Upload,
   Warning as WarningIcon,
 } from '@element-plus/icons-vue'
-import { getElderList } from '@/api/elder'
+import { useInterventionData } from '@/composables/useInterventionData'
 import {
-  getInterventionList,
   createIntervention,
   getInterventionById,
   getInterventionRecords,
@@ -940,28 +939,23 @@ import {
 } from '@/api/intervention'
 import { statusText } from '@/utils/statusText'
 
-// ===== 统计数据 =====
-const stats = reactive({
-  total: 0,
-  ongoing: 0,
-  completed: 0,
-  pendingReview: 0,
-  avgRating: 0,
-})
+const {
+  stats,
+  interventionList,
+  elderOptions,
+  filterForm,
+  currentPage,
+  pageSize,
+  filteredList,
+  total,
+  paginatedList,
+  loadElderOptions,
+  elderNameOf,
+  loadData,
+  updateStats,
+} = useInterventionData()
 
-// ===== 数据来源：后端 API（GET /intervention/list） =====
-
-// ===== 数据列表 =====
-const interventionList = ref([])
-
-// ===== 筛选条件 =====
-const filterForm = reactive({
-  name: '',
-  type: '',
-  status: '',
-  priority: '',
-  elderName: '',
-})
+// 列表数据、统计、筛选和分页由 useInterventionData 管理。
 
 // 干预类型：库里存的是英文常量（大写 + 下划线），label 走中文。
 // 新增类型时这里和 seed_data.sql 要同步，否则筛选下拉点不到。
@@ -986,33 +980,6 @@ const priorityOptions = [
   { label: '重要', value: 'important' },
   { label: '普通', value: 'normal' },
 ]
-
-// ===== 老人选项（来自真实档案，value 用 elder.id） =====
-// 原来是 12 个写死的假名字（张桂花/李建国…），跟库里 14 个老人完全对不上；
-// 而方案里的 associatedElders 存的是 elder.id，所以列表里只能显示成 1、2 这种数字。
-const elderOptions = ref<{ label: string; value: number }[]>([])
-
-async function loadElderOptions() {
-  try {
-    const res = await getElderList({ page: 1, size: 1000 })
-    elderOptions.value = (res.data.data?.list ?? []).map((e: any) => ({
-      label: e.name,
-      value: e.id,
-    }))
-  } catch {
-    elderOptions.value = []
-  }
-}
-
-/** elderId -> 姓名，取不到时退回原值（保证永远返回字符串，避免筛选时 .includes 抛错） */
-function elderNameOf(id: any): string {
-  const matched = elderOptions.value.find((o) => o.value === Number(id))
-  return matched ? matched.label : String(id ?? '')
-}
-
-// ===== 分页 =====
-const currentPage = ref(1)
-const pageSize = ref(5)
 
 // ===== 详情弹框 =====
 const detailVisible = ref(false)
@@ -1082,100 +1049,7 @@ const execRules = {
   rating: [{ required: true, message: '请选择评分', trigger: 'change' }],
 }
 
-// ===== 字段解析 / 格式化 =====
-function parseJsonArray(value) {
-  if (Array.isArray(value)) return value
-  if (typeof value === 'string' && value) {
-    try {
-      const parsed = JSON.parse(value)
-      return Array.isArray(parsed) ? parsed : []
-    } catch {
-      return []
-    }
-  }
-  return []
-}
-
-function formatDateTime(value) {
-  if (!value) return ''
-  return String(value).replace('T', ' ')
-}
-
-function mapIntervention(item) {
-  return {
-    ...item,
-    associatedElders: parseJsonArray(item.associatedElders),
-    goals: parseJsonArray(item.goals),
-    measures: parseJsonArray(item.measures),
-    records: Array.isArray(item.records) ? item.records : [],
-    startDate: formatDateTime(item.startDate),
-    endDate: formatDateTime(item.endDate),
-    createTime: formatDateTime(item.createTime),
-  }
-}
-
-// ===== 加载数据 =====
-async function loadData() {
-  try {
-    const res = await getInterventionList({ page: 1, size: 1000 })
-    const data = res.data.data
-    interventionList.value = (data.list || []).map(mapIntervention)
-    updateStats()
-  } catch {
-    // 错误已由响应拦截器统一提示
-  }
-}
-
-// ===== 更新统计数据 =====
-function updateStats() {
-  const list = interventionList.value
-  stats.total = list.length
-  stats.ongoing = list.filter((item) => statusIs(item.status, 'ongoing')).length
-  stats.completed = list.filter((item) => statusIs(item.status, 'completed')).length
-  stats.pendingReview = list.filter((item) => statusIs(item.status, 'pending')).length
-  const rated = list.filter((item) => item.rating > 0)
-  stats.avgRating =
-    rated.length > 0
-      ? parseFloat((rated.reduce((sum, item) => sum + item.rating, 0) / rated.length).toFixed(1))
-      : 0
-}
-
-// ===== 筛选数据 =====
-const filteredList = computed(() => {
-  let list = [...interventionList.value]
-
-  if (filterForm.name) {
-    list = list.filter((item) => String(item.name || '').includes(filterForm.name))
-  }
-  if (filterForm.type) {
-    // 库里类型是大写常量，下拉 value 也是大写，这里再兜一层大小写
-    list = list.filter((item) => norm(item.type).toUpperCase() === filterForm.type.toUpperCase())
-  }
-  if (filterForm.status) {
-    list = list.filter((item) => statusIs(item.status, filterForm.status.toLowerCase()))
-  }
-  if (filterForm.priority) {
-    list = list.filter((item) => statusIs(item.priority, filterForm.priority.toLowerCase()))
-  }
-  if (filterForm.elderName) {
-    const keyword = filterForm.elderName
-    // 关联老人存的是 elder.id，必须换成姓名再匹配；
-    // 之前直接 elder.includes(...)，而 elder 是数字，一点就抛 TypeError -> 整页报「页面加载异常」
-    list = list.filter((item) =>
-      (item.associatedElders || []).some((eid) => elderNameOf(eid).includes(keyword)),
-    )
-  }
-
-  return list
-})
-
-const total = computed(() => filteredList.value.length)
-
-const paginatedList = computed(() => {
-  const start = (currentPage.value - 1) * pageSize.value
-  const end = start + pageSize.value
-  return filteredList.value.slice(start, end)
-})
+// ===== 筛选和分页由 useInterventionData 提供 =====
 
 // ===== 工具函数 =====
 // 枚举归一化：库里 type 是大写常量、status/priority 以后端枚举 code（小写）为准，

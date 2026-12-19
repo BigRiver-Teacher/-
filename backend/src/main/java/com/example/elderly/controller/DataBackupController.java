@@ -51,6 +51,12 @@ public class DataBackupController {
         return Result.success("备份恢复成功");
     }
 
+    @PostMapping("/restore/{id}/isolated")
+    public Result<String> restoreIsolated(@PathVariable Long id, @RequestParam String database) {
+        dataBackupService.restoreBackupToDatabase(id, database);
+        return Result.success("隔离数据库恢复成功");
+    }
+
     @DeleteMapping("/{id}")
     public Result<String> delete(@PathVariable Long id) {
         boolean flag = dataBackupService.removeBackup(id);
