@@ -147,10 +147,10 @@
         <el-table-column prop="score" label="步态评分" width="100" align="center">
           <template #default="{ row }">
             <el-tag
-              :type="row.score >= 80 ? 'success' : row.score >= 60 ? 'warning' : 'danger'"
+              :type="row.score == null ? 'info' : row.score >= 80 ? 'success' : row.score >= 60 ? 'warning' : 'danger'"
               size="small"
             >
-              {{ row.score }}
+              {{ row.score ?? '未测' }}
             </el-tag>
           </template>
         </el-table-column>
@@ -268,6 +268,7 @@
         <el-form-item label="评估结果" prop="result">
           <el-select v-model="formData.result" style="width: 100%">
             <el-option label="正常" value="正常" />
+            <el-option label="临界" value="临界" />
             <el-option label="异常" value="异常" />
             <el-option label="高风险" value="高风险" />
           </el-select>
@@ -304,7 +305,7 @@
         </div>
         <div class="detail-item">
           <span class="detail-label">步态评分</span>
-          <span class="detail-value">{{ detailData.score }}</span>
+          <span class="detail-value">{{ detailData.score ?? '未测' }}</span>
         </div>
         <div class="detail-item full-width">
           <span class="detail-label">评估结果</span>
@@ -368,12 +369,13 @@ const RESULT_TEXT_MAP = {
   NORMAL: '正常',
   ABNORMAL: '异常',
   HIGH_RISK: '高风险',
-  BORDERLINE: '异常',
+  BORDERLINE: '临界',
 }
 
 // ===== 评估结果枚举映射（页面中文 → 后端 code） =====
 const RESULT_CODE_MAP = {
   正常: 'NORMAL',
+  临界: 'BORDERLINE',
   异常: 'ABNORMAL',
   高风险: 'HIGH_RISK',
 }
@@ -532,6 +534,7 @@ const filterForm = reactive({
 const resultOptions = [
   { label: '全部', value: '' },
   { label: '正常', value: '正常' },
+  { label: '临界', value: '临界' },
   { label: '异常', value: '异常' },
   { label: '高风险', value: '高风险' },
 ]
@@ -650,7 +653,6 @@ async function submitForm() {
       return
     }
 
-    const score = Math.floor(Math.random() * 30 + 50)
     const payload = {
       name: formData.name,
       elderId: elderId,
@@ -658,7 +660,6 @@ async function submitForm() {
       speed: formData.speed,
       frequency: formData.frequency,
       stepLength: formData.stepLength,
-      score: score,
       result: RESULT_CODE_MAP[formData.result] || formData.result,
     }
 

@@ -27,6 +27,12 @@ import java.util.Objects;
 @Service
 @RequiredArgsConstructor
 public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements SpaceService {
+    @jakarta.annotation.Resource
+    private org.springframework.context.ApplicationEventPublisher careEvents;
+    private void reassess(Long elder){
+        if(careEvents!=null && elder!=null)careEvents.publishEvent(new com.example.elderly.care.CareChanged(elder));
+    }
+
     private final SpaceInspectionMapper inspectionMapper;
     private final com.example.elderly.service.InspectionFiles files;
     private final com.example.elderly.util.DataScopeUtil scope;
@@ -69,6 +75,7 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void saveOrUpdateSpace(SpaceSaveDTO dto) {
+        Space prior=dto.getId()==null?null:getById(dto.getId());
         Space entity = new Space();
         entity.setId(dto.getId());
         entity.setName(dto.getName());
@@ -102,14 +109,18 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
         }
         entity.setUpdateTime(LocalDateTime.now());
         saveOrUpdate(entity);
+        if(prior!=null&&!Objects.equals(prior.getElderId(),entity.getElderId()))reassess(prior.getElderId());
+        reassess(entity.getElderId());
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteSpace(Long id) {
+        Space prior=getById(id);
         files.cleanup(id);
         inspectionMapper.delete(Wrappers.lambdaQuery(SpaceInspection.class).eq(SpaceInspection::getSpaceId, id));
         removeById(id);
+        if(prior!=null)reassess(prior.getElderId());
     }
 
     @Override

@@ -6,7 +6,7 @@ import WorkSummary from './WorkSummary.vue'
 import {type Items,type WorkItem,get,put,role,changed,countdown,useRefresh} from './api'
 const router=useRouter(), tab=ref('todo'), page=ref(1), type=ref(''), rows=ref<WorkItem[]>([]), total=ref(0), now=ref(Date.now())
 const current=ref<WorkItem>(), visible=ref(false), note=ref(''),saving=ref(false)
-const filters:Record<string,string>={VISIT:'上门服务',ALERT:'紧急告警与回访',PRIMARY:'主责关系',TASK:'调度任务',EXPERT_APPLY:'专家排班',LEAVE:'护工申请',CONSULT:'专家咨询'}
+const filters:Record<string,string>={RISK:'风险评估',VISIT:'上门服务',ALERT:'紧急告警与回访',PRIMARY:'主责关系',TASK:'调度任务',EXPERT_APPLY:'专家排班',LEAVE:'护工申请',CONSULT:'专家咨询'}
 const tabs={todo:'待我处理',mine:'我发起的',related:'关于我的',done:'已处理的'}
 let ticker:ReturnType<typeof setInterval>
 onActivated(()=>{clearInterval(ticker);ticker=setInterval(()=>now.value=Date.now(),1000)})
@@ -21,6 +21,7 @@ const {failed,refresh,busy}=useRefresh(load)
 watch([tab,type],()=>{page.value=1;void load()}); watch(page,load)
 function open(row:WorkItem){
  const paths:Record<string,string>={VISIT:'/care/visits',ALERT:'/care/alerts',PRIMARY:'/care/primary',CONSULT:role()==='expert'?'/expert/consult':'/elder/consult'}
+ if(row.type==='RISK')return router.push({path:'/care/risk',query:{id:row.elderId}})
  if(paths[row.type])return router.push({path:paths[row.type],query:{id:row.id,elderId:row.elderId}})
  current.value=row;note.value='';visible.value=true
 }

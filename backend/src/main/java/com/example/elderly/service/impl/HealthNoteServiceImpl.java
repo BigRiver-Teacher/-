@@ -23,6 +23,12 @@ import java.util.List;
 
 @Service
 public class HealthNoteServiceImpl extends ServiceImpl<HealthNoteMapper, HealthNote> implements IHealthNoteService {
+    @jakarta.annotation.Resource
+    private org.springframework.context.ApplicationEventPublisher careEvents;
+    private void reassess(Long elder){
+        if(careEvents!=null && elder!=null)careEvents.publishEvent(new com.example.elderly.care.CareChanged(elder));
+    }
+
 
     @Resource
     private DataScopeUtil dataScopeUtil;
@@ -62,6 +68,7 @@ public class HealthNoteServiceImpl extends ServiceImpl<HealthNoteMapper, HealthN
 
     @Override
     public Long add(HealthNoteAddDTO dto) {
+        dataScopeUtil.assertElderAccessible(dto.getElderId());
         HealthNote note = new HealthNote();
         note.setElderId(dto.getElderId());
         note.setElderName(dto.getElderName());
@@ -72,6 +79,7 @@ public class HealthNoteServiceImpl extends ServiceImpl<HealthNoteMapper, HealthN
         note.setFallowStatus(dto.getFallowStatus());
         note.setRecorder(dto.getRecorder());
         save(note);
+        reassess(note.getElderId());
         return note.getId();
     }
 
@@ -83,6 +91,8 @@ public class HealthNoteServiceImpl extends ServiceImpl<HealthNoteMapper, HealthN
         }
         // 归属校验：非管理员只能删除本人服务对象的健康备注
         dataScopeUtil.assertElderAccessible(note.getElderId());
-        return removeById(id);
+        boolean removed=removeById(id);
+        if(removed)reassess(note.getElderId());
+        return removed;
     }
 }

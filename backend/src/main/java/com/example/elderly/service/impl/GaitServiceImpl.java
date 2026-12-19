@@ -20,6 +20,12 @@ import java.util.List;
 
 @Service
 public class GaitServiceImpl extends ServiceImpl<GaitMapper,GaitRecord> implements  GaitService {
+    @jakarta.annotation.Resource
+    private org.springframework.context.ApplicationEventPublisher careEvents;
+    private void reassess(Long elder){
+        if(careEvents!=null && elder!=null)careEvents.publishEvent(new com.example.elderly.care.CareChanged(elder));
+    }
+
 
     @Resource
     private DataScopeUtil dataScopeUtil;
@@ -62,6 +68,7 @@ public class GaitServiceImpl extends ServiceImpl<GaitMapper,GaitRecord> implemen
         record.setResult(dto.getResult());
         record.setScore(dto.getScore());
         save(record);
+        reassess(record.getElderId());
         return record.getId();
     }
 
@@ -73,6 +80,8 @@ public class GaitServiceImpl extends ServiceImpl<GaitMapper,GaitRecord> implemen
         }
         // 归属校验：非管理员只能删除本人服务对象的步态记录
         dataScopeUtil.assertElderAccessible(record.getElderId());
-        return removeById(id);
+        boolean removed=removeById(id);
+        if(removed)reassess(record.getElderId());
+        return removed;
     }
 }

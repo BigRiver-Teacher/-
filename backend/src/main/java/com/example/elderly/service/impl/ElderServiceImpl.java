@@ -19,6 +19,12 @@ import java.util.List;
 
 @Service
 public class ElderServiceImpl extends ServiceImpl<ElderMapper, Elder> implements ElderService {
+    @jakarta.annotation.Resource
+    private org.springframework.context.ApplicationEventPublisher careEvents;
+    private void reassess(Long elder){
+        if(careEvents!=null && elder!=null)careEvents.publishEvent(new com.example.elderly.care.CareChanged(elder));
+    }
+
 
     @Resource
     private DataScopeUtil dataScopeUtil;
@@ -96,6 +102,7 @@ public class ElderServiceImpl extends ServiceImpl<ElderMapper, Elder> implements
         elder.setRemark(dto.getRemark());
         elder.setDeviceBound(false);
         save(elder);
+        reassess(elder.getId());
         return elder.getId();
     }
 
@@ -119,7 +126,9 @@ public class ElderServiceImpl extends ServiceImpl<ElderMapper, Elder> implements
         }
         elder.setRemark(dto.getRemark());
 
-        return updateById(elder);
+        boolean saved=updateById(elder);
+        if(saved)reassess(id);
+        return saved;
     }
 
     @Override

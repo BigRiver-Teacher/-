@@ -23,6 +23,12 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class SpaceInspectionServiceImpl extends ServiceImpl<SpaceInspectionMapper, SpaceInspection> implements SpaceInspectionService {
+    @jakarta.annotation.Resource
+    private org.springframework.context.ApplicationEventPublisher careEvents;
+    private void reassess(Long elder){
+        if(careEvents!=null && elder!=null)careEvents.publishEvent(new com.example.elderly.care.CareChanged(elder));
+    }
+
 
     private final SpaceMapper spaceMapper;
     private final InspectionFiles files;
@@ -64,6 +70,7 @@ public class SpaceInspectionServiceImpl extends ServiceImpl<SpaceInspectionMappe
         space.setNextInspection(latest.getDate().plusMonths(1).atStartOfDay());
         space.setSafetyRating(InspectionResult.parse(latest.getResult()).rating);
         if (spaceMapper.updateById(space) != 1) throw new BusinessException(409,"空间已发生变化");
+        reassess(space.getElderId());
         return space;
     }
 

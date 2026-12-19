@@ -383,6 +383,7 @@ const careMenu = computed(()=>{
   const role=currentRole()
   const items=[{path:'/care/work',icon:'List',name:'工作中心'}]
   if(['admin','staff','supervisor'].includes(role)) items.push({path:'/care/primary',icon:'User',name:'主责护工'})
+  if(role!=='elder') items.push({path:'/care/risk',icon:'Warning',name:'老人风险管理'})
   if(role!=='expert') items.push({path:'/care/alerts',icon:'Bell',name:role==='elder'?'求助进度':'告警处置流程'})
   if(role!=='expert')items.push({path:'/care/visits',icon:'Calendar',name:role==='elder'?'今日照护与历史服务':'陪护服务管理'})
   if(['admin','staff','supervisor'].includes(role))items.push({path:'/care/consent',icon:'Camera',name:'服务照片授权'})

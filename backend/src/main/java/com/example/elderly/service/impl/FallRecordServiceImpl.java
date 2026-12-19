@@ -22,6 +22,12 @@ import java.util.List;
 
 @Service
 public class FallRecordServiceImpl extends ServiceImpl<FallRecordMapper, FallRecord> implements IFallRecordService {
+    @jakarta.annotation.Resource
+    private org.springframework.context.ApplicationEventPublisher careEvents;
+    private void reassess(Long elder){
+        if(careEvents!=null && elder!=null)careEvents.publishEvent(new com.example.elderly.care.CareChanged(elder));
+    }
+
 
     @Resource
     private DataScopeUtil dataScopeUtil;
@@ -71,12 +77,14 @@ public class FallRecordServiceImpl extends ServiceImpl<FallRecordMapper, FallRec
         record.setTreatment(dto.getTreatment());
         record.setHandler(dto.getHandler());
         save(record);
+        reassess(record.getElderId());
         return record.getId();
     }
 
     @Override
     public Boolean update(FallRecordUpdateDTO dto) {
         FallRecord record = getById(dto.getId());
+        Long old=record==null?null:record.getElderId();
         if(record==null){
             return false;
         }
@@ -93,7 +101,9 @@ public class FallRecordServiceImpl extends ServiceImpl<FallRecordMapper, FallRec
         record.setRecoverStatus(dto.getRecoverStatus());
         record.setTreatment(dto.getTreatment());
         record.setHandler(dto.getHandler());
-        return updateById( record);
+        boolean saved=updateById(record);
+        if(saved){reassess(old);if(!java.util.Objects.equals(old,record.getElderId()))reassess(record.getElderId());}
+        return saved;
     }
 
     @Override
@@ -104,6 +114,8 @@ public class FallRecordServiceImpl extends ServiceImpl<FallRecordMapper, FallRec
         }
         // 归属校验：非管理员只能删除本人服务对象的跌倒记录
         dataScopeUtil.assertElderAccessible(record.getElderId());
-        return removeById(id);
+        boolean removed=removeById(id);
+        if(removed)reassess(record.getElderId());
+        return removed;
     }
 }
