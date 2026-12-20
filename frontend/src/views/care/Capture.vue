@@ -71,17 +71,23 @@ async function shoot() {
 }
 </script>
 <template>
-  <el-button @click="start">现场拍摄</el-button>
+  <el-button type="primary" plain icon="Camera" @click="start">现场拍摄</el-button>
   <p v-if="error" role="status">{{ error }}</p>
   <el-dialog
     v-model="visible"
+    class="care-overlay"
     title="仅拍摄服务内容"
     width="420px"
     @close="stop"
     :close-on-click-modal="false"
     ><p>避免拍摄面部、卧室、卫生间等隐私画面。</p>
-    <video ref="video" muted playsinline autoplay style="width: 100%; max-height: 46vh" /><template
-      #footer
+    <video
+      ref="video"
+      muted
+      playsinline
+      autoplay
+      style="width: 100%; margin-top: 12px; max-height: 46vh"
+    /><template #footer
       ><el-button @click="stop">取消</el-button>
       <el-button type="primary" :loading="busy" @click="shoot">拍照并保存</el-button></template
     ></el-dialog

@@ -208,8 +208,21 @@
 
       <!-- 内容区域 -->
       <section class="content">
-        <nav class="care-mobile"><button v-for="item in careMenu" :key="item.path" @click="router.push(item.path)">{{item.name}}</button><button v-if="isElder" class="sos" @click="handleSos">紧急呼叫</button></nav>
-        <WorkSummary v-if="careEnabled && ['/home/management','/expert/workbench','/caregiver/workbench','/elder/home'].includes(route.path)"/>
+        <nav v-if="careMenu.length || isElder" class="care-mobile" aria-label="智慧照护">
+          <el-button
+            v-for="item in careMenu"
+            :key="item.path"
+            :icon="item.icon"
+            :type="route.path === item.path ? 'primary' : 'default'"
+            :aria-current="route.path === item.path ? 'page' : undefined"
+            @click="router.push(item.path)"
+          >{{ item.name }}</el-button>
+          <el-button v-if="isElder" type="danger" icon="PhoneFilled" :loading="sosLoading" @click="handleSos">紧急呼叫</el-button>
+        </nav>
+        <WorkSummary
+          v-if="careEnabled && ['/home/management', '/expert/workbench', '/caregiver/workbench', '/elder/home'].includes(route.path)"
+          :class="{ 'caregiver-summary': route.path === '/caregiver/workbench' }"
+        />
         <RouterView v-slot="{ Component }">
           <keep-alive :max="10">
             <component :is="Component" />
@@ -218,8 +231,8 @@
       </section>
     </main>
 
-    <el-dialog v-model="sosOpen" title="确认紧急呼叫对象" width="min(390px,92vw)" destroy-on-close>
-      <el-select v-model="sosId" placeholder="选择老人" aria-label="呼叫对象">
+    <el-dialog class="care-overlay" v-model="sosOpen" title="确认紧急呼叫对象" width="min(390px,92vw)" destroy-on-close>
+      <el-select style="width: 100%" v-model="sosId" placeholder="选择老人" aria-label="呼叫对象">
         <el-option v-for="person in sosOptions" :key="person.id" :value="person.id" :label="person.name+' · #'+person.id"/>
       </el-select>
       <template #footer><el-button @click="sosOpen=false">取消</el-button><el-button type="danger" :disabled="!sosId" :loading="sosLoading" @click="confirmSos">立即呼叫</el-button></template>
@@ -1597,11 +1610,27 @@ onUnmounted(() => {
   }
 }
 
-.care-mobile {display:none}
+.caregiver-summary {
+  margin: 8px 4px 0;
+}
+.care-mobile {
+  display: none;
+}
 @media (max-width: 480px) {
-  .care-mobile{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
-  .care-mobile button{min-height:40px;border-radius:8px;background:white;color:#135f68;border:1px solid #cae2e1;font-size:14px;padding:6px 10px}
-  .care-mobile .sos{background:#cc3949;color:white}
+  .care-mobile {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 0 12px 12px;
+  }
+  .care-mobile .el-button {
+    margin: 0;
+    padding: 6px;
+    height: auto;
+    min-height: 42px;
+    white-space: normal;
+    line-height: 1.4;
+  }
   .sidebar {
     display: none;
   }

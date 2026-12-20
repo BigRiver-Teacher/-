@@ -44,7 +44,8 @@ watch(() => props.id, load, { immediate: true })
 <template>
   <el-image
     v-if="url"
-    style="width: 108px; height: 90px; border-radius: 10px"
+    alt="服务记录照片"
+    style="width: 108px; height: 90px; border-radius: 8px"
     fit="cover"
     :src="url"
     :preview-src-list="[url]"

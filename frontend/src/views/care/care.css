@@ -76,7 +76,7 @@
 .care-tools:last-child {
   margin-bottom: 0;
 }
-.care-page .care-tools > .el-button + .el-button {
+.care-tools > .el-button + .el-button {
   margin-left: 0;
 }
 .care-tools > :is(.el-select, .el-input) {
@@ -93,7 +93,7 @@
   overflow-wrap: anywhere;
 }
 .care-panel > h3:first-child,
-.care-panel > .care-line:first-child {
+.care-panel > .care-line:first-child:not(:only-child) {
   padding-bottom: 12px;
   margin-bottom: 14px;
   border-bottom: 1px solid #f0f0f0;

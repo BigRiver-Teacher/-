@@ -246,12 +246,13 @@ const grade: Record<string, string> = {
     </section>
     <section v-if="family" class="care-panel">
       <h3>照护时间线</h3>
-      <ol class="events">
+      <ol v-if="timeline.length" class="events">
         <li v-for="event in timeline" :key="event.label">
           <time>{{ stamp(event.at).slice(11) }}</time
           >{{ event.label }}
         </li>
       </ol>
+      <el-empty v-else description="暂无照护记录" :image-size="72" />
     </section>
     <h3 style="margin-bottom: 12px">服务项目</h3>
     <div class="care-grid">
@@ -411,7 +412,7 @@ const grade: Record<string, string> = {
   list-style: none;
 }
 .events li {
-  border-left: 2px solid #9ddace;
+  border-left: 2px solid var(--el-border-color-light);
   position: relative;
   padding: 0 0 14px 18px;
 }
@@ -424,7 +425,7 @@ const grade: Record<string, string> = {
   position: absolute;
   left: -6px;
   top: 7px;
-  background: #008777;
+  background: var(--el-color-primary);
   width: 10px;
   height: 10px;
   border-radius: 50%;
@@ -432,7 +433,7 @@ const grade: Record<string, string> = {
 .events time {
   font-variant-numeric: tabular-nums;
   margin-right: 12px;
-  color: #497467;
+  color: var(--el-text-color-regular);
   font-size: 15px;
 }
 .care-panel p {
@@ -443,7 +444,7 @@ const grade: Record<string, string> = {
   margin-bottom: 12px;
 }
 a {
-  color: #00776c;
+  color: var(--el-color-primary);
   text-decoration: underline;
   font-weight: 600;
 }

@@ -2,6 +2,7 @@
 import { ref, watch, onBeforeUnmount, onDeactivated, onActivated } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import ManagementHeader from '@/components/ManagementHeader.vue'
 import WorkSummary from './WorkSummary.vue'
 import {
   type Items,
@@ -113,26 +114,24 @@ async function decide(status: string) {
 </script>
 <template>
   <main class="care-page">
-    <header class="care-head">
-      <div>
-        <h2>我的工作中心</h2>
-        <p>紧急事项优先 · 每 15 秒刷新</p>
-      </div>
-      <el-button :loading="busy" @click="refresh">刷新</el-button>
-    </header>
+    <ManagementHeader title="我的工作中心" icon="List">
+      <el-button type="primary" plain icon="Refresh" :loading="busy" @click="refresh"
+        >刷新</el-button
+      >
+    </ManagementHeader>
     <WorkSummary compact @time="sync" />
-    <el-tabs v-model="tab"
-      ><el-tab-pane v-for="(label, key) in tabs" :key="key" :name="key" :label="label"
-    /></el-tabs>
-    <div class="care-tools">
-      <el-select v-model="type" placeholder="全部事项" clearable
-        ><el-option
-          v-for="(label, key) in filters"
-          :key="key"
-          :value="key"
-          :label="label" /></el-select
-      ><small>共 {{ total }} 项</small>
-    </div>
+    <section class="care-panel">
+      <el-tabs v-model="tab"
+        ><el-tab-pane v-for="(label, key) in tabs" :key="key" :name="key" :label="label"
+      /></el-tabs>
+      <div class="care-tools">
+        <el-select v-model="type" placeholder="全部事项" aria-label="事项类型" clearable>
+          <el-option v-for="(label, key) in filters" :key="key" :value="key" :label="label" />
+        </el-select>
+        <el-tag type="info" size="small">共 {{ total }} 项</el-tag>
+        <small>紧急事项优先 · 每 15 秒刷新</small>
+      </div>
+    </section>
     <el-alert v-if="failed" type="error" title="待办加载失败，请重试" />
     <article
       v-for="r in rows"
@@ -154,13 +153,14 @@ async function decide(status: string) {
     <el-empty v-if="!rows.length && !busy && !failed" description="暂无相关事项" />
     <el-pagination
       v-if="total > 16"
+      background
       v-model:current-page="page"
       layout="prev,pager,next"
       :pager-count="5"
       :page-size="16"
       :total="total"
     />
-    <el-dialog v-model="visible" :title="current?.label" width="480px"
+    <el-dialog class="care-overlay" v-model="visible" :title="current?.label" width="480px"
       ><template v-if="current"
         ><h3>{{ current.name }} · #{{ current.id }}</h3>
         <p>{{ current.detail }}</p>

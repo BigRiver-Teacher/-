@@ -32,7 +32,7 @@ async function save() {
 }
 </script>
 <template>
-  <el-form label-position="top">
+  <el-form class="visit-plan" label-position="top">
     <el-form-item label="服务对象"
       ><el-select
         filterable
@@ -83,14 +83,31 @@ async function save() {
         >应急上门允许时间冲突，请核对受影响的日常服务。</small
       ></el-form-item
     >
-    <el-button
-      type="primary"
-      :loading="saving"
-      :disabled="
-        !elder?.primaryName || !form.items.length || !form.address.trim() || !(minutes > 0)
-      "
-      @click="save"
-      >创建预约</el-button
-    ></el-form
+    <div class="plan-actions">
+      <el-button
+        type="primary"
+        :loading="saving"
+        :disabled="
+          !elder?.primaryName || !form.items.length || !form.address.trim() || !(minutes > 0)
+        "
+        @click="save"
+        >创建预约</el-button
+      >
+    </div></el-form
   >
 </template>
+<style scoped>
+.visit-plan :deep(.el-date-editor.el-input) {
+  width: 100%;
+}
+.plan-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+@media (max-width: 768px) {
+  .visit-plan .el-checkbox {
+    min-height: 42px;
+    margin-right: 16px;
+  }
+}
+</style>
