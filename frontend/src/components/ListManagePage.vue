@@ -1,15 +1,7 @@
 <template>
   <div class="list-manage-page">
-    <!-- ===== 页面标题（左上角标明当前模块） ===== -->
-    <div class="page-header">
-      <h2 class="page-title">
-        <el-icon><component :is="icon" /></el-icon>
-        {{ title }}
-      </h2>
-      <div class="header-actions">
-        <slot name="header-actions" />
-      </div>
-    </div>
+    <ManagementHeader :title="title" :icon="icon"><slot name="header-actions" /></ManagementHeader>
+    <slot name="overview" />
 
     <!-- ===== 统计卡片（基础卡片预览） ===== -->
     <div v-if="showStats && stats.length" class="stats-grid">
@@ -20,8 +12,7 @@
     <div v-if="showFilter" class="filter-section">
       <div class="filter-header">
         <div class="filter-title">
-          <el-icon><Search /></el-icon>
-          <span>搜索</span>
+          <slot name="filter-title"><el-icon><Search /></el-icon><span>搜索</span></slot>
         </div>
         <div class="filter-actions">
           <slot name="filter-actions" />
@@ -47,19 +38,20 @@
 
       <slot name="table" />
 
-      <!-- 分页 -->
-      <div v-if="showPagination" class="pagination-wrapper">
-        <el-pagination
-          background
-          v-model:current-page="currentPage"
-          v-model:page-size="currentPageSize"
-          :page-sizes="[5, 10, 20, 50]"
-          :total="total"
-          layout="total, sizes, prev, pager, next, jumper"
-          @update:current-page="(v) => emit('page-change', v)"
-          @update:page-size="(v) => emit('size-change', v)"
-        />
-      </div>
+      <slot name="pagination">
+        <div v-if="showPagination" class="pagination-wrapper">
+          <el-pagination
+            background
+            v-model:current-page="currentPage"
+            v-model:page-size="currentPageSize"
+            :page-sizes="[5, 10, 20, 50]"
+            :total="total"
+            layout="total, sizes, prev, pager, next, jumper"
+            @update:current-page="(v) => emit('page-change', v)"
+            @update:page-size="(v) => emit('size-change', v)"
+          />
+        </div>
+      </slot>
     </div>
 
     <!-- ===== 详情 / 编辑弹窗 ===== -->
@@ -70,6 +62,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { Search, List } from '@element-plus/icons-vue'
+import ManagementHeader from './ManagementHeader.vue'
 import StatsCard from './StatsCard.vue'
 
 interface StatItem {
@@ -118,31 +111,6 @@ const currentPageSize = ref(10)
   padding: 20px;
   background-color: #f0f2f5;
   min-height: 100%;
-}
-
-/* ===== 页面标题 ===== */
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 20px;
-}
-.page-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 22px;
-  font-weight: 700;
-  color: #1a1a1a;
-  margin: 0;
-}
-.page-title .el-icon {
-  font-size: 26px;
-  color: #409eff;
-}
-.header-actions {
-  display: flex;
-  gap: 10px;
 }
 
 /* ===== 统计卡片 ===== */
@@ -252,11 +220,6 @@ const currentPageSize = ref(10)
   }
 }
 @media (max-width: 768px) {
-  .page-header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
-  }
   .stats-grid {
     grid-template-columns: 1fr;
   }

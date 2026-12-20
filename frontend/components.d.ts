@@ -76,6 +76,7 @@ declare module 'vue' {
     ElUpload: typeof import('element-plus/es')['ElUpload']
     InspectionFiles: typeof import('./src/components/InspectionFiles.vue')['default']
     ListManagePage: typeof import('./src/components/ListManagePage.vue')['default']
+    ManagementHeader: typeof import('./src/components/ManagementHeader.vue')['default']
     MonitorVideo: typeof import('./src/components/MonitorVideo.vue')['default']
     NotificationCenter: typeof import('./src/components/NotificationCenter.vue')['default']
     ProfilePage: typeof import('./src/components/ProfilePage.vue')['default']
