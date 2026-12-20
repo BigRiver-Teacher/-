@@ -148,10 +148,12 @@ watch(mode, (m) => {
     @reset="reset"
   >
     <template #actions>
-      <el-button v-if="manager()" icon="Plus" type="primary" @click="show = true"
-        >新建预约</el-button
+      <el-button v-if="manager()" type="primary" @click="show = true"
+        ><el-icon><Plus /></el-icon>新建预约</el-button
       >
-      <el-button type="primary" plain icon="Refresh" @click="load">刷新</el-button>
+      <el-button type="primary" plain @click="load"
+        ><el-icon><Refresh /></el-icon>刷新</el-button
+      >
     </template>
     <template #overview>
       <el-tabs v-model="mode"
@@ -199,7 +201,7 @@ watch(mode, (m) => {
       /></el-form-item>
     </template>
     <template #table>
-      <el-table :data="rows" row-key="id" stripe empty-text="暂无服务记录">
+      <el-table :data="rows" row-key="id" stripe border empty-text="暂无服务记录">
         <el-table-column prop="id" label="服务单号" min-width="90" />
         <el-table-column prop="name" label="老人姓名" min-width="120" />
         <el-table-column prop="caregiver" label="主责护工" min-width="110" />
@@ -283,5 +285,18 @@ watch(mode, (m) => {
 }
 .care-page :deep(.el-calendar-day) {
   height: 46px;
+}
+@media (max-width: 768px) {
+  .care-page :deep(.el-calendar__header) {
+    padding: 0 0 12px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .care-page :deep(.el-calendar__body) {
+    padding: 0;
+  }
+  .care-page :deep(.el-calendar-day) {
+    padding: 6px;
+  }
 }
 </style>

@@ -261,6 +261,18 @@ onUnmounted(() => {
 }
 
 @media (max-width: 768px) {
+  .expert-workbench {
+    padding: 12px;
+  }
+  .stat-card {
+    padding: 14px 12px;
+  }
+  .stat-icon {
+    width: 32px;
+    height: 32px;
+    margin-right: 8px;
+    font-size: 20px;
+  }
   .stats-row {
     grid-template-columns: repeat(2, 1fr);
   }

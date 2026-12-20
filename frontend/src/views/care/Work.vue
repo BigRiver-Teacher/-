@@ -115,8 +115,8 @@ async function decide(status: string) {
 <template>
   <main class="care-page">
     <ManagementHeader title="我的工作中心" icon="List">
-      <el-button type="primary" plain icon="Refresh" :loading="busy" @click="refresh"
-        >刷新</el-button
+      <el-button type="primary" plain :loading="busy" @click="refresh"
+        ><el-icon><Refresh /></el-icon>刷新</el-button
       >
     </ManagementHeader>
     <WorkSummary compact @time="sync" />

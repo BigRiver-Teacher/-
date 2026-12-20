@@ -79,8 +79,8 @@ function choose(key: string) {
   >
     <template #actions>
       <el-button icon="Document" @click="rulesOpen = true">评分规则</el-button>
-      <el-button type="primary" plain icon="Refresh" :loading="busy" @click="refresh"
-        >刷新总览</el-button
+      <el-button type="primary" plain :loading="busy" @click="refresh"
+        ><el-icon><Refresh /></el-icon>刷新总览</el-button
       >
     </template>
     <template #overview>
@@ -169,6 +169,7 @@ function choose(key: string) {
         class="desk"
         :data="data?.list || []"
         stripe
+        border
         row-key="id"
         empty-text="暂无匹配记录"
         @row-click="(row) => open(row.id)"
@@ -188,7 +189,7 @@ function choose(key: string) {
         <el-table-column label="趋势" width="100"
           ><template #default="{ row }">{{ changeText(row.delta) }}</template></el-table-column
         >
-        <el-table-column label="主要因素" min-width="190"
+        <el-table-column label="主要因素" align="left" min-width="190"
           ><template #default="{ row }">{{ factors(row.basis) }}</template></el-table-column
         >
         <el-table-column label="操作" width="100" fixed="right"
@@ -241,11 +242,20 @@ function choose(key: string) {
   </CareList>
 </template>
 <style scoped>
+@media (min-width: 769px) {
+  .care-page :deep(.care-filters .el-input),
+  .care-page :deep(.care-filters .el-select) {
+    width: 140px;
+  }
+}
 .risk-stats {
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 12px;
 }
 .kpi {
+  padding: 0;
+  font-family: inherit;
+  line-height: inherit;
   border: 0;
   background: transparent;
   border-radius: 12px;
@@ -291,6 +301,9 @@ function choose(key: string) {
 @media (max-width: 650px) {
   .risk-stats {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .risk-stats > :last-child {
+    grid-column: 1 / -1;
   }
   .risk-stats :deep(.stat-card) {
     padding: 12px 4px;

@@ -86,7 +86,9 @@ async function change() {
     v-model:page="page"
   >
     <template #actions
-      ><el-button type="primary" plain icon="Refresh" @click="load">刷新</el-button></template
+      ><el-button type="primary" plain @click="load"
+        ><el-icon><Refresh /></el-icon>刷新</el-button
+      ></template
     >
     <template #overview>
       <section class="care-panel">
@@ -139,7 +141,7 @@ async function change() {
       </section>
     </template>
     <template #table>
-      <el-table :data="pageRows" row-key="id" stripe empty-text="尚未登记授权">
+      <el-table :data="pageRows" row-key="id" stripe border empty-text="尚未登记授权">
         <el-table-column label="登记时间" min-width="168"
           ><template #default="{ row }">{{ stamp(row.created) }}</template></el-table-column
         >
@@ -158,7 +160,7 @@ async function change() {
             }}</el-tag></template
           ></el-table-column
         >
-        <el-table-column prop="evidence" label="核验依据或撤回原因" min-width="180" />
+        <el-table-column prop="evidence" align="left" label="核验依据或撤回原因" min-width="180" />
         <el-table-column prop="actor" label="登记人" min-width="96" />
       </el-table>
     </template>

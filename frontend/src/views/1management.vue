@@ -552,6 +552,7 @@ onUnmounted(() => {
   gap: 16px;
 }
 .chart-box {
+  min-width: 0;
   background: #fff;
   border-radius: 12px;
   padding: 16px 20px;

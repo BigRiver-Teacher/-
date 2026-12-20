@@ -1,7 +1,8 @@
 <template>
-  <div class="layout">
+  <div class="layout" @keydown.esc="menuOpen = false">
     <!-- 侧边栏 -->
-    <aside class="sidebar">
+    <button v-if="menuOpen" class="menu-mask" aria-label="关闭导航" @click="menuOpen = false" />
+    <aside id="main-menu" class="sidebar" :class="{ 'menu-open': menuOpen }">
       <div class="logo" @click="router.push('/echart')" style="cursor: pointer">
         <el-icon :size="26" color="#1890ff"><Management /></el-icon>
         <h2>朝夕护行</h2>
@@ -53,6 +54,15 @@
     <main class="main">
       <header class="header">
         <div class="header-left">
+          <el-button
+            class="mobile-toggle"
+            text
+            :icon="Menu"
+            aria-label="打开导航"
+            aria-controls="main-menu"
+            :aria-expanded="menuOpen"
+            @click="menuOpen = !menuOpen"
+          />
           <div class="breadcrumb-wrapper">
             <el-breadcrumb separator="/">
               <el-breadcrumb-item :to="{ path: '/home' }">
@@ -150,7 +160,7 @@
 
           <!-- 用户下拉菜单 -->
           <el-dropdown trigger="click" @command="handleUserCommand" class="user-dropdown">
-            <span class="user-info">
+            <span class="user-info" :aria-label="displayName">
               <el-avatar :size="32" :src="user_pic" />
               <span class="admin-name">{{ displayName }}</span>
               <el-icon class="dropdown-arrow"><ArrowDown /></el-icon>
@@ -216,7 +226,7 @@
             :type="route.path === item.path ? 'primary' : 'default'"
             :aria-current="route.path === item.path ? 'page' : undefined"
             @click="router.push(item.path)"
-          >{{ item.name }}</el-button>
+          >{{ item.path === '/care/visits' && isElder ? '家人照护' : item.name }}</el-button>
           <el-button v-if="isElder" type="danger" icon="PhoneFilled" :loading="sosLoading" @click="handleSos">紧急呼叫</el-button>
         </nav>
         <WorkSummary
@@ -305,6 +315,8 @@ import { bigScreenOrigin, clearBigScreenOrigin } from '@/utils/bigScreenOrigin'
 
 const router = useRouter()
 const route = useRoute()
+const menuOpen = ref(false)
+watch(() => route.path, () => { menuOpen.value = false })
 
 /** 返回来源大屏模块 */
 function backToBigScreen() {
@@ -631,6 +643,7 @@ watch(activeTab, async () => {
 
 // ===== 菜单点击跳转（index 即 path） =====
 const handleSelect = (index: string) => {
+  menuOpen.value = false
   const path = index
   if (path) {
     // 切换左侧导航后返回大屏按钮应立即消失
@@ -1548,11 +1561,6 @@ onUnmounted(() => {
    响应式
    ================================================================ */
 @media (max-width: 768px) {
-  .sidebar {
-    width: 200px;
-    min-width: 200px;
-  }
-
   .search-dropdown {
     width: 300px;
     right: -30px;
@@ -1613,10 +1621,50 @@ onUnmounted(() => {
 .caregiver-summary {
   margin: 8px 4px 0;
 }
-.care-mobile {
+.care-mobile,
+.mobile-toggle.el-button,
+.menu-mask {
   display: none;
 }
-@media (max-width: 480px) {
+@media (max-width: 768px) {
+  .sidebar {
+    display: none;
+  }
+  .sidebar.menu-open {
+    display: flex;
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 110;
+  }
+  .menu-mask {
+    position: fixed;
+    inset: 0;
+    display: block;
+    border: none;
+    background: var(--el-overlay-color-lighter);
+    z-index: 105;
+  }
+  .mobile-toggle.el-button {
+    display: inline-flex;
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    font-size: 20px;
+  }
+  .header-left {
+    gap: 4px;
+  }
+  .header-right {
+    gap: 12px;
+  }
+  .header-right .el-divider,
+  .header-right .admin-name {
+    display: none;
+  }
+  .user-info {
+    gap: 4px;
+    padding: 4px;
+  }
   .care-mobile {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1631,10 +1679,6 @@ onUnmounted(() => {
     white-space: normal;
     line-height: 1.4;
   }
-  .sidebar {
-    display: none;
-  }
-
   .header {
     padding: 0 12px;
   }
@@ -1642,7 +1686,16 @@ onUnmounted(() => {
   .content {
     padding: 12px;
   }
-
+}
+@media (min-width: 540px) and (max-width: 768px) {
+  .care-mobile {
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  }
+}
+@media (max-width: 480px) {
+  .breadcrumb-wrapper :deep(.el-breadcrumb__item:not(:last-child)) {
+    display: none;
+  }
   .search-dropdown {
     width: 280px;
     right: -20px;

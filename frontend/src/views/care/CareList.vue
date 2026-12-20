@@ -28,22 +28,23 @@ onBeforeUnmount(() => narrow.removeEventListener('change', update))
     :table-title="tableTitle"
     :total="total"
     :show-filter="!!$slots.filters"
+    :show-pagination="false"
   >
     <template #header-actions><slot name="actions" /></template>
     <template #overview><slot name="overview" /></template>
     <template #filter-title
-      ><el-icon><Filter /></el-icon>筛选条件</template
+      ><el-icon><Filter /></el-icon><span>筛选条件</span></template
     >
     <template #filter-actions
-      ><el-button v-if="!cardsOnly" type="primary" plain icon="Refresh" @click="$emit('reset')"
-        >重置</el-button
+      ><el-button v-if="!cardsOnly" type="primary" plain @click="$emit('reset')"
+        ><el-icon><Refresh /></el-icon>重置</el-button
       ></template
     >
     <template #filters
-      ><el-form inline class="care-filters" @submit.prevent><slot name="filters" /></el-form
+      ><el-form inline :label-width="mobile ? 72 : 80" class="care-filters" @submit.prevent
+        ><slot name="filters" /></el-form
     ></template>
     <template #table>
-      <slot name="notice" />
       <template v-if="mobile || cardsOnly"
         ><slot name="cards" /><el-empty v-if="!total" description="暂无匹配记录"
       /></template>

@@ -265,4 +265,26 @@ onUnmounted(() => {
   width: 100%;
   height: 260px;
 }
+@media (max-width: 1100px) {
+  .cards {
+    grid-template-columns: repeat(auto-fit, minmax(min(138px, 100%), 1fr));
+  }
+  .chart-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+@media (max-width: 768px) {
+  .elder-home {
+    padding: 12px;
+  }
+  .metric-card {
+    padding: 14px 8px;
+  }
+}
+@media (max-width: 480px) {
+  .page-title {
+    font-size: 18px;
+  }
+}
 </style>

@@ -92,8 +92,8 @@ async function submit() {
     @reset="keyword = ''"
   >
     <template #actions
-      ><el-button type="primary" plain icon="Refresh" :loading="busy" @click="refresh"
-        >刷新</el-button
+      ><el-button type="primary" plain :loading="busy" @click="refresh"
+        ><el-icon><Refresh /></el-icon>刷新</el-button
       ></template
     >
     <template #overview>
@@ -131,7 +131,7 @@ async function submit() {
           placeholder="姓名、社区或护工" /></el-form-item
     ></template>
     <template #table>
-      <el-table :data="pageRows" row-key="id" stripe empty-text="暂无匹配老人">
+      <el-table :data="pageRows" row-key="id" stripe border empty-text="暂无匹配老人">
         <el-table-column prop="id" label="老人编号" min-width="100" />
         <el-table-column prop="name" label="老人姓名" min-width="120" />
         <el-table-column label="所属社区" min-width="140"
@@ -198,3 +198,14 @@ async function submit() {
     </template></CareList
   >
 </template>
+<style scoped>
+@media (max-width: 480px) {
+  .care-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .care-kpis :deep(.stat-card) {
+    padding-inline: 4px;
+  }
+}
+</style>

@@ -86,7 +86,6 @@ const metrics = [
 }
 @media (max-width: 900px) {
   .summary-home {
-    margin: 12px 12px 0;
     padding: 14px;
   }
   .summary-home .care-kpis {
@@ -98,6 +97,20 @@ const metrics = [
   }
   .summary-home .el-button {
     width: 100%;
+  }
+}
+@media (max-width: 768px) {
+  .summary-home {
+    margin: 12px 12px 0;
+  }
+}
+@media (max-width: 480px) {
+  .work-summary .care-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .work-summary :deep(.stat-card) {
+    padding-inline: 4px;
   }
 }
 </style>

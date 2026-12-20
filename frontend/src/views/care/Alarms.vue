@@ -95,8 +95,8 @@ async function act(action: string) {
     v-model:page="page"
   >
     <template #actions
-      ><el-button type="primary" plain icon="Refresh" :loading="busy" @click="refresh"
-        >刷新</el-button
+      ><el-button type="primary" plain :loading="busy" @click="refresh"
+        ><el-icon><Refresh /></el-icon>刷新</el-button
       ></template
     >
     <template #overview>
@@ -104,7 +104,7 @@ async function act(action: string) {
       <el-alert v-if="failed" type="error" title="读取失败，请刷新" />
     </template>
     <template #table>
-      <el-table :data="rows" row-key="id" stripe empty-text="暂无业务告警">
+      <el-table :data="rows" row-key="id" stripe border empty-text="暂无业务告警">
         <el-table-column prop="id" label="告警编号" min-width="192" />
         <el-table-column prop="name" label="老人姓名" min-width="125" />
         <el-table-column label="事项时间" min-width="170"
