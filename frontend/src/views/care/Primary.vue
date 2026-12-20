@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CareList from './CareList.vue'
+import StatsCard from '@/components/StatsCard.vue'
 import type { PrimaryChoice } from './requests'
 import { ref, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -17,7 +19,15 @@ const list = computed(() =>
     [r.name, r.community, r.primaryName].join(' ').includes(keyword.value.trim()),
   ),
 )
-const { refresh, failed } = useRefresh(async () => {
+const unassigned = computed(() => rows.value.filter((r) => !r.primaryName).length)
+const page = ref(1)
+const pageRows = computed(() => list.value.slice((page.value - 1) * 20, page.value * 20))
+watch(keyword, () => (page.value = 1))
+watch(
+  list,
+  (items) => (page.value = Math.min(page.value, Math.max(1, Math.ceil(items.length / 20)))),
+)
+const { refresh, failed, busy } = useRefresh(async () => {
   rows.value = await residents()
   if (route.path === '/care/primary' && route.query.id && !selected.value) {
     const target = rows.value.find((r) => r.id === Number(route.query.id))
@@ -72,48 +82,119 @@ async function submit() {
 }
 </script>
 <template>
-  <main class="care-page">
-    <header class="care-head">
-      <div>
-        <h2>主责护工</h2>
-        <p>每位老人同一时间仅可指定一位在职主责护工</p>
-      </div>
-      <el-button @click="refresh">刷新</el-button>
-    </header>
-    <div class="care-tools">
-      <el-input v-model="keyword" clearable placeholder="姓名、社区或护工" /><span
-        >待指定 {{ rows.filter((r) => !r.primaryName).length }} 人</span
-      >
-    </div>
-    <el-alert v-if="failed" title="读取失败，请刷新" type="error" />
-    <article v-for="r in list" :key="r.id" class="care-tile">
-      <div>
-        <h3>
-          {{ r.name }} <small>#{{ r.id }}</small>
-        </h3>
-        <small>{{ r.community || '待核对社区' }}</small>
-      </div>
-      <strong :class="{ soon: !r.primaryName }">{{ r.primaryName || '未指定' }}</strong
-      ><el-button type="primary" @click="open(r)">{{
-        r.primaryName ? '调整主责' : '指定主责'
-      }}</el-button>
-    </article>
-    <el-empty v-if="!list.length" description="暂无匹配老人" />
-    <el-dialog v-model="visible" title="指定主责护工" width="480px"
-      ><p>{{ selected?.name }} · {{ selected?.community || '待核对社区' }}</p>
-      <el-select style="margin-top: 18px" v-model="pick" filterable placeholder="选择有效护工"
-        ><el-option
-          v-for="c in candidates"
-          :key="c.id"
-          :value="c.id"
-          :label="c.name + ' · ' + c.community + (c.relationId ? ' · 已关联' : ' · 需绑定')"
-      /></el-select>
-      <template #footer
-        ><el-button @click="visible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" :disabled="!pick" @click="submit"
-          >核对并保存</el-button
-        ></template
-      ></el-dialog
+  <CareList
+    title="主责护工"
+    icon="User"
+    table-title="主责护工列表"
+    :total="list.length"
+    :page-size="20"
+    v-model:page="page"
+    @reset="keyword = ''"
+  >
+    <template #actions
+      ><el-button type="primary" plain icon="Refresh" :loading="busy" @click="refresh"
+        >刷新</el-button
+      ></template
     >
-  </main>
+    <template #overview>
+      <div class="care-kpis">
+        <StatsCard
+          icon-component="User"
+          label="老人总数"
+          :value="rows.length"
+          icon-bg-color="#e6f7ff"
+          icon-color="#409eff"
+        />
+        <StatsCard
+          icon-component="CircleCheck"
+          label="已指定主责"
+          :value="rows.length - unassigned"
+          icon-bg-color="#f0f9eb"
+          icon-color="#67c23a"
+        />
+        <StatsCard
+          icon-component="Clock"
+          label="待指定主责"
+          :value="unassigned"
+          icon-bg-color="#fdf6ec"
+          icon-color="#e6a23c"
+        />
+      </div>
+      <el-alert v-if="failed" title="读取失败，请刷新" type="error" />
+    </template>
+    <template #filters
+      ><el-form-item label="关键词"
+        ><el-input
+          v-model="keyword"
+          clearable
+          prefix-icon="Search"
+          placeholder="姓名、社区或护工" /></el-form-item
+    ></template>
+    <template #table>
+      <el-table :data="pageRows" row-key="id" stripe empty-text="暂无匹配老人">
+        <el-table-column prop="id" label="老人编号" min-width="100" />
+        <el-table-column prop="name" label="老人姓名" min-width="120" />
+        <el-table-column label="所属社区" min-width="140"
+          ><template #default="{ row }">{{
+            row.community || '待核对社区'
+          }}</template></el-table-column
+        >
+        <el-table-column label="主责护工" min-width="110"
+          ><template #default="{ row }">{{ row.primaryName || '—' }}</template></el-table-column
+        >
+        <el-table-column label="指定状态" min-width="100"
+          ><template #default="{ row }"
+            ><el-tag :type="row.primaryName ? 'success' : 'warning'">{{
+              row.primaryName ? '已指定' : '未指定'
+            }}</el-tag></template
+          ></el-table-column
+        >
+        <el-table-column label="操作" fixed="right" width="110"
+          ><template #default="{ row }"
+            ><el-button link type="primary" @click="open(row)">{{
+              row.primaryName ? '调整主责' : '指定主责'
+            }}</el-button></template
+          ></el-table-column
+        >
+      </el-table>
+    </template>
+    <template #cards>
+      <article v-for="r in pageRows" :key="r.id" class="care-tile">
+        <div>
+          <h3>
+            {{ r.name }} <small>#{{ r.id }}</small>
+          </h3>
+          <small>{{ r.community || '待核对社区' }}</small>
+        </div>
+        <strong :class="{ soon: !r.primaryName }">{{ r.primaryName || '未指定' }}</strong
+        ><el-button type="primary" @click="open(r)">{{
+          r.primaryName ? '调整主责' : '指定主责'
+        }}</el-button>
+      </article>
+    </template>
+    <template #dialogs>
+      <el-dialog class="care-overlay" v-model="visible" title="指定主责护工" width="480px"
+        ><el-alert
+          type="info"
+          show-icon
+          :closable="false"
+          title="每位老人同一时间仅可指定一位在职主责护工"
+        />
+        <p>{{ selected?.name }} · {{ selected?.community || '待核对社区' }}</p>
+        <el-select style="margin-top: 18px" v-model="pick" filterable placeholder="选择有效护工"
+          ><el-option
+            v-for="c in candidates"
+            :key="c.id"
+            :value="c.id"
+            :label="c.name + ' · ' + c.community + (c.relationId ? ' · 已关联' : ' · 需绑定')"
+        /></el-select>
+        <template #footer
+          ><el-button @click="visible = false">取消</el-button>
+          <el-button type="primary" :loading="saving" :disabled="!pick" @click="submit"
+            >核对并保存</el-button
+          ></template
+        ></el-dialog
+      >
+    </template></CareList
+  >
 </template>

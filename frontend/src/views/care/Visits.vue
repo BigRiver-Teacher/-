@@ -13,6 +13,8 @@ import {
   type Resident,
 } from './api'
 import { type Visit, states } from './visit'
+import CareList from './CareList.vue'
+import ManagementHeader from '@/components/ManagementHeader.vue'
 import Plan from './Plan.vue'
 import VisitDetail from './VisitDetail.vue'
 const router = useRouter(),
@@ -32,6 +34,15 @@ const people = ref<Resident[]>([]),
 const selected = computed(() => String(route.query.id || '')),
   alertId = computed(() => String(route.query.alertId || ''))
 const calendar = ref(new Date())
+const title = family ? '家人照护' : manager() ? '陪护服务管理' : '我的上门服务'
+const icon = family ? 'FirstAidKit' : 'Calendar'
+function reset() {
+  if (!family) elder.value = undefined
+  status.value = ''
+  if (mode.value === 'calendar') calendar.value = new Date()
+  else date.value = ''
+  page.value = 1
+}
 let generation = 0,
   initialization = 0
 async function load() {
@@ -108,31 +119,41 @@ watch(mode, (m) => {
 })
 </script>
 <template>
-  <main class="care-page" :class="{ family }">
-    <header class="care-head">
-      <div>
-        <h2>{{ family ? '家人照护' : manager() ? '陪护服务管理' : '我的上门服务' }}</h2>
-        <p v-if="!selected">
-          {{ family ? '仅展示已提交的服务和获授权的照片' : '按次预约 · 时间签到 · 护理记录' }}
-        </p>
-      </div>
+  <main v-if="selected" class="care-page" :class="{ family }">
+    <ManagementHeader :title="title" :icon="icon">
       <el-button
-        v-if="selected"
+        type="primary"
+        plain
+        icon="Back"
         @click="router.push({ path: '/care/visits', query: { elderId: elder } })"
         >返回服务列表</el-button
       >
-      <template v-else
-        ><el-button v-if="manager()" type="primary" @click="show = true">＋ 新建预约</el-button
-        ><el-button @click="load">刷新</el-button></template
-      >
-    </header>
+    </ManagementHeader>
     <VisitDetail
-      v-if="selected"
-      :key="selected + String(route.query.elderId)"
+      :key="selected + ':' + String(route.query.elderId)"
       :id="selected"
       :elder-id="route.query.elderId ? Number(route.query.elderId) : undefined"
     />
-    <template v-else>
+  </main>
+  <CareList
+    v-else
+    :class="{ family }"
+    :title="title"
+    :icon="icon"
+    :table-title="family ? '照护记录' : '上门服务列表'"
+    :total="total"
+    :cards-only="family"
+    :page-size="20"
+    v-model:page="page"
+    @reset="reset"
+  >
+    <template #actions>
+      <el-button v-if="manager()" icon="Plus" type="primary" @click="show = true"
+        >新建预约</el-button
+      >
+      <el-button type="primary" plain icon="Refresh" @click="load">刷新</el-button>
+    </template>
+    <template #overview>
       <el-tabs v-model="mode"
         ><el-tab-pane name="today" :label="family ? '今日照护' : '今日服务'" /><el-tab-pane
           name="list"
@@ -141,26 +162,87 @@ watch(mode, (m) => {
           name="calendar"
           label="预约日历"
       /></el-tabs>
-      <div class="care-tools">
-        <el-select v-model="elder" filterable placeholder="服务对象" :clearable="!family"
-          ><el-option v-for="e in people" :key="e.id" :value="e.id" :label="e.name + ' · #' + e.id"
-        /></el-select>
-        <el-select v-if="!family" v-model="status" clearable placeholder="全部状态"
-          ><el-option v-for="(label, key) in states" :key="key" :value="key" :label="label"
-        /></el-select>
-        <el-date-picker
-          v-if="mode === 'list'"
+      <el-calendar v-if="mode === 'calendar'" class="care-panel" v-model="calendar" />
+      <div v-if="family" class="care-panel">
+        <div class="care-line">
+          <strong>服务 {{ total }} 次</strong><strong>累计时长 {{ clock(seconds) }}</strong>
+        </div>
+        <small>仅展示已提交的服务和获授权的照片</small>
+      </div>
+      <el-alert v-if="failed" type="error" title="读取失败，请刷新" />
+    </template>
+    <template #filters>
+      <el-form-item label="服务对象"
+        ><el-select v-model="elder" filterable placeholder="服务对象" :clearable="!family">
+          <el-option
+            v-for="e in people"
+            :key="e.id"
+            :value="e.id"
+            :label="e.name + ' · #' + e.id"
+          /> </el-select
+      ></el-form-item>
+      <el-form-item v-if="!family" label="服务状态"
+        ><el-select v-model="status" clearable placeholder="全部状态">
+          <el-option
+            v-for="(label, key) in states"
+            :key="key"
+            :value="key"
+            :label="label"
+          /> </el-select
+      ></el-form-item>
+      <el-form-item v-if="mode === 'list'" label="服务日期"
+        ><el-date-picker
           type="date"
           placeholder="选择日期"
           value-format="YYYY-MM-DD"
           v-model="date"
-        />
-      </div>
-      <el-calendar v-if="mode === 'calendar'" v-model="calendar" />
-      <div v-if="family" class="care-panel care-line">
-        <strong>服务 {{ total }} 次</strong><strong>累计时长 {{ clock(seconds) }}</strong>
-      </div>
-      <el-alert v-if="failed" type="error" title="读取失败，请刷新" />
+      /></el-form-item>
+    </template>
+    <template #table>
+      <el-table :data="rows" row-key="id" stripe empty-text="暂无服务记录">
+        <el-table-column prop="id" label="服务单号" min-width="90" />
+        <el-table-column prop="name" label="老人姓名" min-width="120" />
+        <el-table-column prop="caregiver" label="主责护工" min-width="110" />
+        <el-table-column label="预约时间" min-width="210"
+          ><template #default="{ row }"
+            >{{ stamp(row.starts).slice(0, 16) }} –
+            {{
+              stamp(row.ends).slice(row.starts.slice(0, 10) === row.ends.slice(0, 10) ? 11 : 0, 16)
+            }}</template
+          ></el-table-column
+        >
+        <el-table-column label="服务状态" min-width="114"
+          ><template #default="{ row }"
+            ><el-tag
+              :type="
+                row.status === 'COMPLETED'
+                  ? 'success'
+                  : row.status === 'TERMINATED'
+                    ? 'danger'
+                    : row.status === 'CANCELLED'
+                      ? 'info'
+                      : 'primary'
+              "
+              >{{ states[row.status] }}</el-tag
+            ></template
+          ></el-table-column
+        >
+        <el-table-column label="异常复核" min-width="110"
+          ><template #default="{ row }"
+            ><el-tag v-if="row.pending" type="warning">{{ row.pending }} 项待复核</el-tag
+            ><span v-else>—</span></template
+          ></el-table-column
+        >
+        <el-table-column label="操作" fixed="right" width="105"
+          ><template #default="{ row }"
+            ><el-button type="primary" link @click="open(row.id, row.elder_id)"
+              >服务详情</el-button
+            ></template
+          ></el-table-column
+        >
+      </el-table>
+    </template>
+    <template #cards>
       <article class="care-tile" v-for="v in rows" :key="v.id">
         <div>
           <small>#{{ v.id }} · {{ stamp(v.starts) }} – {{ stamp(v.ends).slice(11, 16) }}</small>
@@ -175,22 +257,22 @@ watch(mode, (m) => {
           family ? '照护小结' : '服务详情'
         }}</el-button>
       </article>
-      <el-empty v-if="!total && !failed" description="暂无服务记录" /><el-pagination
-        v-if="total > 20"
-        v-model:current-page="page"
-        :total="total"
-        :page-size="20"
-        layout="prev,pager,next"
-        :pager-count="5"
-      />
-      <el-dialog v-model="show" title="预约上门服务" destroy-on-close width="530px" top="4vh"
+    </template>
+    <template #dialogs>
+      <el-dialog
+        class="care-overlay"
+        v-model="show"
+        title="预约上门服务"
+        destroy-on-close
+        width="530px"
+        top="4vh"
         ><Plan :rows="people" :elder-id="elder" :alert-id="alertId" @created="open"
       /></el-dialog>
     </template>
-  </main>
+  </CareList>
 </template>
 <style scoped>
-.family {
+.family.care-page {
   font-size: 18px;
 }
 .family :deep(h3) {

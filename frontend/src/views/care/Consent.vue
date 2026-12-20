@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CareList from './CareList.vue'
 import type { ConsentChange } from './requests'
 import { ref, computed, watch, onActivated } from 'vue'
 import { get, post, residents, type Resident, stamp } from './api'
@@ -21,6 +22,10 @@ const rows = ref<Resident[]>([]),
   item = ref('MEAL'),
   note = ref(''),
   saving = ref(false)
+const page = ref(1)
+const pageRows = computed(() => history.value.slice((page.value - 1) * 20, page.value * 20))
+const scopeName = (id: number) =>
+  id ? (families.value.find((f) => f.id === id)?.name || '家属') + ' · #' + id : '现场拍摄'
 const grant = computed(
   () =>
     !!history.value.find((r) => r.item === item.value && r.familyUserId === family.value)?.granted,
@@ -40,6 +45,7 @@ onActivated(() => {
   if (elderId.value) void load()
 })
 watch(elderId, () => {
+  page.value = 1
   history.value = []
   families.value = []
   family.value = 0
@@ -62,6 +68,7 @@ async function change() {
       evidence: note.value,
     } satisfies ConsentChange)
     note.value = ''
+    page.value = 1
     await load()
     ElMessage.success('已更新授权记录')
   } finally {
@@ -70,40 +77,53 @@ async function change() {
 }
 </script>
 <template>
-  <main class="care-page">
-    <header class="care-head">
-      <div>
-        <h2>服务照片授权</h2>
-        <p>先核实老人或监护人同意。拍摄与家属查看分别登记，默认关闭。</p>
-      </div>
-    </header>
-    <div class="care-grid">
+  <CareList
+    title="服务照片授权"
+    icon="Camera"
+    table-title="授权记录"
+    :total="history.length"
+    :page-size="20"
+    v-model:page="page"
+  >
+    <template #actions
+      ><el-button type="primary" plain icon="Refresh" @click="load">刷新</el-button></template
+    >
+    <template #overview>
       <section class="care-panel">
-        <el-form label-position="top">
-          <el-form-item label="服务对象"
-            ><el-select v-model="elderId" filterable
-              ><el-option
-                v-for="e in rows"
-                :key="e.id"
-                :label="e.name + ' · #' + e.id"
-                :value="e.id" /></el-select
-          ></el-form-item>
-          <el-form-item label="授权范围"
-            ><el-select v-model="family"
-              ><el-option label="现场拍摄同意" :value="0" /><el-option
-                v-for="f in families"
-                :key="f.id"
-                :value="f.id"
-                :label="'允许家属查看 · ' + f.name + ' #' + f.id" /></el-select
-          ></el-form-item>
-          <el-form-item label="服务项目"
-            ><el-select v-model="item"
-              ><el-option
-                v-for="(label, k) in items"
-                :key="k"
-                :label="label"
-                :value="k" /></el-select
-          ></el-form-item>
+        <h3>授权登记</h3>
+        <el-alert
+          show-icon
+          :closable="false"
+          type="info"
+          title="先核实老人或监护人同意。拍摄与家属查看分别登记，默认关闭。"
+        />
+        <el-form label-position="top"
+          ><div class="consent-fields">
+            <el-form-item label="服务对象"
+              ><el-select v-model="elderId" filterable
+                ><el-option
+                  v-for="e in rows"
+                  :key="e.id"
+                  :label="e.name + ' · #' + e.id"
+                  :value="e.id" /></el-select
+            ></el-form-item>
+            <el-form-item label="授权范围"
+              ><el-select v-model="family"
+                ><el-option label="现场拍摄同意" :value="0" /><el-option
+                  v-for="f in families"
+                  :key="f.id"
+                  :value="f.id"
+                  :label="'允许家属查看 · ' + f.name + ' #' + f.id" /></el-select
+            ></el-form-item>
+            <el-form-item label="服务项目"
+              ><el-select v-model="item"
+                ><el-option
+                  v-for="(label, k) in items"
+                  :key="k"
+                  :label="label"
+                  :value="k" /></el-select
+            ></el-form-item>
+          </div>
           <el-form-item
             :label="grant ? '当前已同意，填写撤回原因' : '当前未授权，填写同意人、日期及核验依据'"
             ><el-input v-model="note" type="textarea" maxlength="500"
@@ -117,18 +137,49 @@ async function change() {
           ></el-form
         >
       </section>
-      <section class="care-panel">
-        <h3>授权记录</h3>
-        <div v-for="r in history" :key="r.id" style="margin-top: 16px">
-          <b
-            >{{ items[r.item] }} · {{ r.familyUserId ? '家属 #' + r.familyUserId : '现场拍摄' }} ·
-            {{ r.granted ? '同意' : '撤回' }}</b
-          >
-          <p>{{ r.evidence }}</p>
-          <small>{{ r.actor }} · {{ stamp(r.created) }}</small>
+    </template>
+    <template #table>
+      <el-table :data="pageRows" row-key="id" stripe empty-text="尚未登记授权">
+        <el-table-column label="登记时间" min-width="168"
+          ><template #default="{ row }">{{ stamp(row.created) }}</template></el-table-column
+        >
+        <el-table-column label="授权范围" min-width="146"
+          ><template #default="{ row }">{{
+            scopeName(row.familyUserId)
+          }}</template></el-table-column
+        >
+        <el-table-column label="服务项目" min-width="106"
+          ><template #default="{ row }">{{ items[row.item] }}</template></el-table-column
+        >
+        <el-table-column label="登记结果" width="94"
+          ><template #default="{ row }"
+            ><el-tag :type="row.granted ? 'success' : 'danger'">{{
+              row.granted ? '同意' : '撤回'
+            }}</el-tag></template
+          ></el-table-column
+        >
+        <el-table-column prop="evidence" label="核验依据或撤回原因" min-width="180" />
+        <el-table-column prop="actor" label="登记人" min-width="96" />
+      </el-table>
+    </template>
+    <template #cards>
+      <section v-for="r in pageRows" :key="r.id" class="care-panel">
+        <div class="care-line">
+          <h3>{{ items[r.item] }} · {{ scopeName(r.familyUserId) }}</h3>
+          <el-tag :type="r.granted ? 'success' : 'danger'">{{
+            r.granted ? '同意' : '撤回'
+          }}</el-tag>
         </div>
-        <el-empty v-if="!history.length" description="尚未登记授权" />
+        <p>{{ r.evidence }}</p>
+        <small>{{ r.actor }} · {{ stamp(r.created) }}</small>
       </section>
-    </div>
-  </main>
+    </template>
+  </CareList>
 </template>
+<style scoped>
+.consent-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  column-gap: 20px;
+}
+</style>

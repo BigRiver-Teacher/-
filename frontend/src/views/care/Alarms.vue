@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CareList from './CareList.vue'
+import ManagementHeader from '@/components/ManagementHeader.vue'
 import type { WorkflowCommand } from './requests'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -45,7 +47,10 @@ async function load() {
     total.value = list.total
   }
 }
-const { refresh, failed } = useRefresh(load)
+const title = family ? '求助进度' : '告警处置'
+const reminder = '遇到紧急情况，请先救助并及时联络。任何环节均可拨打 120。'
+const showDetail = (id: string) => router.push({ path: '/care/alerts', query: { id } })
+const { refresh, failed, busy } = useRefresh(load)
 watch(
   () => route.fullPath,
   () => {
@@ -79,17 +84,50 @@ async function act(action: string) {
 }
 </script>
 <template>
-  <main class="care-page">
-    <header class="care-head">
-      <div>
-        <h2>{{ family ? '求助进度' : '告警处置' }}</h2>
-        <p>遇到紧急情况，请先救助并及时联络。任何环节均可拨打 120。</p>
-      </div>
-      <el-button v-if="route.query.id" @click="router.push('/care/alerts')">全部事件</el-button
-      ><el-button v-else @click="refresh">刷新</el-button>
-    </header>
-    <el-alert v-if="failed" type="warning" title="记录不存在或无权查看，请刷新" />
-    <template v-if="!route.query.id">
+  <CareList
+    v-if="!route.query.id"
+    :title="title"
+    icon="Bell"
+    :table-title="family ? '求助记录' : '告警事件列表'"
+    :cards-only="family"
+    :total="total"
+    :page-size="20"
+    v-model:page="page"
+  >
+    <template #actions
+      ><el-button type="primary" plain icon="Refresh" :loading="busy" @click="refresh"
+        >刷新</el-button
+      ></template
+    >
+    <template #overview>
+      <el-alert show-icon type="warning" :closable="false" :title="reminder" />
+      <el-alert v-if="failed" type="error" title="读取失败，请刷新" />
+    </template>
+    <template #table>
+      <el-table :data="rows" row-key="id" stripe empty-text="暂无业务告警">
+        <el-table-column prop="id" label="告警编号" min-width="192" />
+        <el-table-column prop="name" label="老人姓名" min-width="125" />
+        <el-table-column label="事项时间" min-width="170"
+          ><template #default="{ row }">{{ stamp(row.created) }}</template></el-table-column
+        >
+        <el-table-column label="处置进度" min-width="135"
+          ><template #default="{ row }"
+            ><el-tag
+              :type="row.urgent ? 'danger' : row.node === 'CLOSED' ? 'success' : 'warning'"
+              >{{ row.label }}</el-tag
+            ></template
+          ></el-table-column
+        >
+        <el-table-column label="操作" fixed="right" width="110"
+          ><template #default="{ row }"
+            ><el-button link type="primary" @click="showDetail(row.id)"
+              >查看进度</el-button
+            ></template
+          ></el-table-column
+        >
+      </el-table>
+    </template>
+    <template #cards>
       <article class="care-tile" :class="{ emergency: r.urgent }" v-for="r in rows" :key="r.id">
         <div>
           <small>{{ stamp(r.created) }} · #{{ r.id }}</small>
@@ -97,21 +135,19 @@ async function act(action: string) {
             {{ r.name }}　<strong>{{ r.label }}</strong>
           </h3>
         </div>
-        <el-button
-          type="primary"
-          @click="router.push({ path: '/care/alerts', query: { id: r.id } })"
-          >查看进度</el-button
-        >
+        <el-button type="primary" @click="showDetail(r.id)">查看进度</el-button>
       </article>
-      <el-empty v-if="!total" description="暂无业务告警" /><el-pagination
-        v-if="total > 20"
-        v-model:current-page="page"
-        :page-size="20"
-        :total="total"
-        layout="prev,pager,next"
-      />
     </template>
-    <template v-else-if="detail">
+  </CareList>
+  <main v-else class="care-page">
+    <ManagementHeader :title="title" icon="Bell"
+      ><el-button type="primary" plain icon="Back" @click="router.push('/care/alerts')"
+        >全部事件</el-button
+      ></ManagementHeader
+    >
+    <el-alert type="warning" :closable="false" show-icon :title="reminder" />
+    <el-alert v-if="failed" type="error" title="记录不存在或无权查看，请刷新" />
+    <template v-if="detail">
       <section class="care-panel">
         <div class="care-line">
           <h3>

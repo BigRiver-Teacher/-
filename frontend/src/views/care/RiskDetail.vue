@@ -207,7 +207,7 @@ async function submit(recalculate = false) {
   margin: 16px 0;
 }
 .factor {
-  background: #f5f8fc;
+  background: var(--el-fill-color-light);
   border-radius: 12px;
   padding: 14px;
   margin-top: 8px;

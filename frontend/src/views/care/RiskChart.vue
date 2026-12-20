@@ -11,9 +11,11 @@ const frame = ref<HTMLDivElement>()
 let chart: echarts.ECharts | undefined, observer: ResizeObserver | undefined
 function render() {
   if (!chart) return
+  const textStyle = { fontFamily: getComputedStyle(frame.value!).fontFamily }
   if (props.counts)
     chart.setOption(
       {
+        textStyle,
         tooltip: { trigger: 'item' },
         legend: { orient: 'vertical', right: '4%', top: 'middle' },
         series: [
@@ -36,6 +38,7 @@ function render() {
   else
     chart.setOption(
       {
+        textStyle,
         tooltip: { trigger: 'axis' },
         grid: { top: 16, left: 36, right: 20, bottom: 35 },
         xAxis: {
@@ -49,9 +52,9 @@ function render() {
             type: 'line',
             name: '风险分数',
             data: props.scores,
-            lineStyle: { color: '#087b76' },
-            itemStyle: { color: '#087b76' },
-            areaStyle: { color: '#d3efe9' },
+            lineStyle: { color: '#409eff' },
+            itemStyle: { color: '#409eff' },
+            areaStyle: { color: '#d9ecff' },
             symbolSize: 8,
           },
         ],
