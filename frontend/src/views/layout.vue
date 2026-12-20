@@ -9,7 +9,7 @@
       </div>
       <nav class="menu">
         <el-menu
-          :default-active="defaultActive"
+          :default-active="route.path"
           :default-openeds="defaultOpeneds"
           @select="handleSelect"
           unique-opened
@@ -193,7 +193,7 @@
             :key="tab.path"
             class="tab-item"
             :class="{ active: activeTab === tab.path }"
-            @click="switchTab(tab.path)"
+            @click="tab.path !== activeTab && router.push(tab.path)"
           >
             <span class="tab-name">{{ tab.name }}</span>
             <el-icon class="tab-close" @click.stop="removeTab(tab.path)">
@@ -208,7 +208,7 @@
             </el-button>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item @click="closeOtherTabs(activeTab)">关闭其他</el-dropdown-item>
+                <el-dropdown-item @click="closeOtherTabs">关闭其他</el-dropdown-item>
                 <el-dropdown-item @click="closeAllTabs">关闭所有</el-dropdown-item>
               </el-dropdown-menu>
             </template>
@@ -301,6 +301,7 @@ import {
   RefreshLeft,
 } from '@element-plus/icons-vue'
 import {familySelection,residents,get,type Resident} from './care/api'
+import { restorePaths, savePaths } from '@/utils/tabSession'
 import WorkSummary from './care/WorkSummary.vue'
 import './care/care.css'
 import { RouterView, useRouter, useRoute } from 'vue-router'
@@ -434,100 +435,15 @@ const sidebarMenuItems = computed(() => {
   }))
 })
 
-// ===== 路由映射 =====
-const routeMap = {
-  // ✅ 添加 /home 的映射（用于处理直接访问 /home）
-  1: '/home/management',
-  2: '/home/warning',
-  '3-1': '/home/elder/base',
-  '3-2': '/home/elder/gait',
-  '3-3': '/home/elder/fall-record',
-  '3-4': '/home/elder/health-note',
-  6: '/home/device',
-  7: '/home/expert',
-  8: '/home/caregiver',
-  9: '/home/profile',
-  '10-1': '/home/alert/list',
-  '10-2': '/home/alert/push-log',
-  '10-3': '/home/alert/community',
-  '10-4': '/home/alert/preference',
-  11: '/home/space',
-  12: '/home/intervention',
-  13: '/home/schedule',
-  '14-1': '/home/system/permission',
-  '14-2': '/home/system/log',
-  '14-3': '/home/system/backup',
-  '14-4': '/home/system/model',
-  '15-1': '/home/custom/sidebar',
-  '15-2': '/home/custom/dashboard',
-  '15-3': '/home/custom/mobile',
+// 面包屑和标签共享当前菜单名称，刷新后按最新的菜单和路由配置重新计算。
+function pageName(path: string) {
+  return careMenu.value.find(item => item.path === path)?.name ||
+    menuStore.findMenuNameByPath(path) || String(router.resolve(path).meta.title || path)
 }
-
-// ===== 反向路由映射 =====
-const pathToIndex = {}
-Object.entries(routeMap).forEach(([index, path]) => {
-  pathToIndex[path] = index
-})
-// ✅ 添加 /home 的反向映射
-pathToIndex['/home'] = '1'
-
-// ===== 菜单名称映射 =====
-const menuNames = {
-  1: '管理主页',
-  2: '跌倒预警',
-  '3-1': '基础档案',
-  '3-2': '步态历史',
-  '3-3': '既往跌倒记录',
-  '3-4': '健康备注',
-  6: '传感设备管理',
-  7: '专家康养咨询',
-  8: '陪护人员管理',
-  9: '个人主页',
-  '10-1': '实时告警列表',
-  '10-2': '家属推送日志',
-  '10-3': '社区处理台账',
-  '10-4': '通知偏好设置',
-  11: '居家空间档案',
-  12: '干预方案管理',
-  13: '日常康养日程',
-  '14-1': '账号权限',
-  '14-2': '操作日志',
-  '14-3': '数据备份',
-  '14-4': '模型参数设置',
-  '15-1': '侧边栏自定义',
-  '15-2': '首页看板布局',
-  '15-3': '移动端导航设置',
-}
-
-// ===== 当前选中的菜单项 =====
-const defaultActive = ref('1')
-
-// ===== 当前激活项所属的父级菜单 ID（用于父级标题高亮） =====
-// 当选中二级菜单时，其所属的一级菜单保持激活态颜色
-const activeParentId = computed(() => {
-  const idx = defaultActive.value
-  if (idx && idx.includes('-')) {
-    return idx.split('-')[0]
-  }
-  return null
-})
-
-// ===== 面包屑导航 =====
-const breadcrumbCurrent = computed(() => {
-  return menuStore.findMenuNameByPath(route.path) || (route.meta.title as string) || ''
-})
-
-const breadcrumbParent = computed(() => {
-  const idx = defaultActive.value
-  if (idx && idx.includes('-')) {
-    const parentId = idx.split('-')[0]
-    const parentGroup = menuStore.sidebarItems.find(
-      (item) => 'children' in item && item.id === parentId
-    ) as any
-    return parentGroup ? parentGroup.name : ''
-  }
-  return ''
-})
+const breadcrumbCurrent = computed(() => pageName(route.path))
+const breadcrumbParent = computed(() => sidebarMenuItems.value.find(
+  item => item.children?.some(child => child.path === route.path),
+)?.name || '')
 
 // ===== 用户下拉菜单 =====
 const handleUserCommand = (command: string) => {
@@ -547,115 +463,59 @@ const handleUserCommand = (command: string) => {
   }
 }
 
-// ===== 打开标签页列表 =====
-const tabs = ref([])
-const activeTab = ref('')
-const tabsContainerRef = ref(null)
-
-// ===== 默认展开的子菜单 =====
+// 仅恢复当前角色可访问的布局子页面。详情参数由地址栏保留，不写入标签缓存。
+const owner = userStore.userInfo!
+const allowedPaths = new Set(router.getRoutes().filter(record => {
+  if (!record.meta.title || record.redirect || record.name === 'NotFound') return false
+  const target = router.resolve(record.path)
+  const roles = target.meta.roles as string[] | undefined
+  return target.matched.length > 1 && !!roles?.includes(owner.role)
+}).map(record => record.path))
+const paths = ref(restorePaths(owner, allowedPaths))
+const activeTab = computed(() => route.path)
+const tabs = computed(() => paths.value.map(path => ({ path, name: pageName(path) })))
+const tabsContainerRef = ref<HTMLElement | null>(null)
 const defaultOpeneds = ref(['/home/elder', '/home/alert', '/home/system', '/home/custom'])
 const user_pic = 'https://cube.elemecdn.com/6/94/4d3ea53c084bad6931a56d5158a48jpeg.jpeg'
 
-// ✅ 更新活跃菜单（path 驱动，各端通用）
-const updateActiveMenu = () => {
-  const currentPath = route.path
-  if (currentPath === '/home' || currentPath === '/') {
-    defaultActive.value = '/home/management'
-    activeTab.value = '/home/management'
-    return
-  }
-  defaultActive.value = currentPath
-  const name = menuStore.findMenuNameByPath(currentPath) || (route.meta.title as string) || currentPath
-  const exists = tabs.value.some((tab) => tab.path === currentPath)
-  if (!exists) {
-    tabs.value.push({ index: currentPath, path: currentPath, name })
-  }
-  activeTab.value = currentPath
-}
-
-// ===== 添加标签页 =====
-function addTab(index) {
-  const path = routeMap[index]
-  const name = menuNames[index] || index
-  const exists = tabs.value.some((tab) => tab.path === path)
-  if (!exists) {
-    tabs.value.push({
-      index: index,
-      path: path,
-      name: name,
-    })
-  }
-  activeTab.value = path
-}
-
-// ===== 移除标签页 =====
-function removeTab(path) {
-  const index = tabs.value.findIndex((tab) => tab.path === path)
-  if (index > -1) {
-    tabs.value.splice(index, 1)
-    if (tabs.value.length === 0) {
-      router.push('/home/management')
-      activeTab.value = ''
-    } else if (activeTab.value === path) {
-      const newIndex = Math.min(index, tabs.value.length - 1)
-      const tab = tabs.value[newIndex]
-      activeTab.value = tab.path
-      router.push(tab.path)
-    }
-  }
-}
-
-// ===== 切换标签页 =====
-function switchTab(path) {
-  if (path !== activeTab.value) {
-    activeTab.value = path
-    router.push(path)
-  }
-}
-
-// ===== 关闭其他标签 =====
-function closeOtherTabs(path) {
-  tabs.value = tabs.value.filter((tab) => tab.path === path)
-  activeTab.value = path
-}
-
-// ===== 关闭所有标签 =====
-function closeAllTabs() {
-  tabs.value = []
-  activeTab.value = ''
-  router.push('/home/management')
-}
-
-// ===== 监听路由变化 =====
-watch(
-  () => route.path,
-  () => {
-    updateActiveMenu()
-  },
-  { immediate: true },
-)
-
-watch(activeTab, async () => {
+// 让成功导航后的实际路由统一驱动标签，覆盖菜单、搜索、通知和浏览器前进后退。
+watch(activeTab, async path => {
+  if (!allowedPaths.has(path)) return
+  if (!paths.value.includes(path)) paths.value = [...paths.value, path]
   await nextTick()
   const activeEl = tabsContainerRef.value?.querySelector('.tab-item.active')
-  activeEl?.scrollIntoView({ behavior: 'smooth', inline: 'center' })
-})
+  activeEl?.scrollIntoView({ block: 'nearest', inline: 'center' })
+}, { immediate: true })
 
-// ===== 菜单点击跳转（index 即 path） =====
-const handleSelect = (index: string) => {
-  menuOpen.value = false
-  const path = index
-  if (path) {
-    // 切换左侧导航后返回大屏按钮应立即消失
-    if (path !== route.path) clearBigScreenOrigin()
-    const name = menuStore.findMenuNameByPath(path) || careMenu.value.find(item=>item.path===path)?.name || path
-    const exists = tabs.value.some((tab) => tab.path === path)
-    if (!exists) {
-      tabs.value.push({ index: path, path: path, name: name })
-    }
-    activeTab.value = path
-    router.push(path)
+watch(paths, value => {
+  if (userStore.userInfo?.id === owner.id && userStore.userInfo.role === owner.role && userStore.isLoggedIn) {
+    savePaths(owner, value)
   }
+}, { immediate: true, flush: 'sync' })
+
+function removeTab(path: string) {
+  const index = paths.value.indexOf(path)
+  if (index < 0) return
+  if (paths.value.length === 1) return closeAllTabs()
+  paths.value = paths.value.filter(item => item !== path)
+  if (activeTab.value === path) router.push(paths.value[Math.min(index, paths.value.length - 1)])
+}
+
+function closeOtherTabs() {
+  paths.value = [activeTab.value]
+}
+
+async function closeAllTabs() {
+  // 根路由按角色分发，包括已经停留在本端首页的情形。
+  await router.push('/')
+  if (allowedPaths.has(route.path)) paths.value = [route.path]
+}
+
+const handleSelect = (path: string) => {
+  menuOpen.value = false
+  if (!path) return
+  if (path !== route.path) clearBigScreenOrigin()
+  router.push(path)
 }
 
 // ===== 搜索功能 =====
@@ -701,15 +561,6 @@ function handleSearch() {
 }
 
 function selectSearchResult(item) {
-  const exists = tabs.value.some((tab) => tab.path === item.path)
-  if (!exists) {
-    tabs.value.push({
-      index: item.path,
-      path: item.path,
-      name: item.name,
-    })
-  }
-  activeTab.value = item.path
   searchVisible.value = false
   searchKeyword.value = ''
   searchResults.value = []
@@ -764,31 +615,11 @@ function markAllRead() {
 }
 
 function goToProfile() {
-  const path = getProfilePath()
-  const exists = tabs.value.some((tab) => tab.path === path)
-  if (!exists) {
-    tabs.value.push({
-      index: path,
-      path: path,
-      name: '个人主页',
-    })
-  }
-  activeTab.value = path
-  router.push(path)
+  router.push(getProfilePath())
 }
 
 function goToProfileWithNotice() {
-  const path = getProfilePath()
-  const exists = tabs.value.some((tab) => tab.path === path)
-  if (!exists) {
-    tabs.value.push({
-      index: path,
-      path: path,
-      name: '个人主页',
-    })
-  }
-  activeTab.value = path
-  router.push({ path: path, state: { expandNotice: true } })
+  router.push({ path: getProfilePath(), state: { expandNotice: true } })
 }
 
 // ===== 搜索容器 =====
@@ -807,51 +638,20 @@ const handleClickOutside = (event) => {
 // ✅ 修复：组件挂载
 onMounted(() => {
   // 加载后端动态菜单（按角色）；本地配置仅作兜底
+  menuStore.dynamicMenus = []
   menuStore.fetchDynamicMenus()
   menuStore.loadConfig()
   void get<{enabled:boolean}>('/care/config').then(config=>{
     careEnabled.value=config.enabled
-    if(!config.enabled&&route.path.startsWith('/care/'))router.replace(getProfilePath())
+    if (!config.enabled) {
+      paths.value = paths.value.filter(path => !path.startsWith('/care/'))
+      if (route.path.startsWith('/care/')) router.replace(getProfilePath())
+    }
   }).catch(()=>{careEnabled.value=false})
   refreshMail()
   window.addEventListener('care-changed',refreshMail)
   window.addEventListener('focus',updateCount)
   mailTimer=setInterval(updateCount,15000)
-  // 刷新后 userInfo 丢失时，拉取当前用户信息（顶栏用户名）
-  if (!userStore.userInfo) {
-    userStore.fetchUserInfo()
-  }
-  const currentPath = route.path
-
-  // ✅ 如果当前路径是 /home，默认打开管理主页
-  if (currentPath === '/home' || currentPath === '/home/') {
-    const name = '管理主页'
-    const exists = tabs.value.some((tab) => tab.path === '/home/management')
-    if (!exists) {
-      tabs.value.push({
-        index: '1',
-        path: '/home/management',
-        name: name,
-      })
-    }
-    activeTab.value = '/home/management'
-    defaultActive.value = '1'
-  } else {
-    const matchedIndex = pathToIndex[currentPath]
-    if (matchedIndex) {
-      const name = menuNames[matchedIndex] || matchedIndex
-      const exists = tabs.value.some((tab) => tab.path === currentPath)
-      if (!exists) {
-        tabs.value.push({
-          index: matchedIndex,
-          path: currentPath,
-          name: name,
-        })
-      }
-      activeTab.value = currentPath
-      defaultActive.value = matchedIndex
-    }
-  }
   document.addEventListener('click', handleClickOutside)
 })
 

@@ -119,17 +119,29 @@ export default defineConfig({
     vue(),
     vueDevTools(),
     videoRegistryGuard(),
+    // main.ts 已全量引入 Element Plus 样式，避免懒加载每个组件时再生成样式依赖。
     AutoImport({
-      resolvers: [ElementPlusResolver()],
+      resolvers: [ElementPlusResolver({ importStyle: false })],
     }),
     Components({
-      resolvers: [ElementPlusResolver()],
+      resolvers: [ElementPlusResolver({ importStyle: false })],
     }),
   ],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
+  },
+  optimizeDeps: {
+    // 自动导入和懒加载的模块在首次扫描时不一定可见，提前与入口依赖一起优化。
+    include: [
+      'vue', 'vue-router', 'pinia', 'axios', 'vuedraggable',
+      'element-plus', 'element-plus/es', 'element-plus/dist/locale/zh-cn.mjs',
+      '@element-plus/icons-vue', 'echarts', '@amap/amap-jsapi-loader', 'three',
+      'three/addons/lines/LineMaterial.js',
+      'three/addons/lines/LineSegments2.js',
+      'three/addons/lines/LineSegmentsGeometry.js',
+    ],
   },
   server: {
     // HMR 配置：延长超时，避免打开多个页面后 WebSocket 断开导致页面刷新

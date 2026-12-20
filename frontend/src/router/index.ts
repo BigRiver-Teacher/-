@@ -2,7 +2,9 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
 import layout from '../views/layout.vue'
-import placeholder from '../views/placeholder.vue'
+import { useUserStore } from '@/stores/user'
+import type { UserInfoVO } from '@/api/auth'
+import { clearTabs } from '@/utils/tabSession'
 import { setBigScreenOrigin, clearBigScreenOrigin } from '../utils/bigScreenOrigin'
 
 /** 大屏模块路径 → 展示名称（用于右下角返回按钮的提示文案） */
@@ -191,80 +193,53 @@ const router = createRouter({
   routes,
 })
 
-// 阶段1：角色以后端 /api/user/profile 返回值为准，localStorage.role 仅作缓存展示，不作为授权依据
-let authoritativeRole: string | null = null
-let authoritativeToken: string | null = null
-let roleFetchPromise: Promise<string | null> | null = null
+// 首次进入和刷新时，使用后端确认的账号与角色恢复导航，不信任本地身份缓存。
+let verified: { token: string; role: string } | null = null
+let pending: { token: string; profile: Promise<UserInfoVO | null> } | null = null
 
-async function resolveAuthoritativeRole(token: string): Promise<string | null> {
-  if (authoritativeToken === token && authoritativeRole) return authoritativeRole
-  if (roleFetchPromise) return roleFetchPromise
-  roleFetchPromise = (async () => {
-    try {
-      // 直接使用 fetch，避免通过 request 拦截器在守卫中触发 401 重定向造成死循环
-      const resp = await fetch('/api/user/profile', {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      const body = await resp.json()
-      const role = body?.data?.role
-      if (resp.ok && body?.code === 200 && typeof role === 'string' && role) {
-        authoritativeToken = token
-        authoritativeRole = role
-        localStorage.setItem('role', role) // 仅刷新展示缓存
-        return role
-      }
-      return null
-    } catch {
-      return null
-    } finally {
-      roleFetchPromise = null
-    }
-  })()
-  return roleFetchPromise
+async function fetchProfile(token: string): Promise<UserInfoVO | null> {
+  try {
+    const resp = await fetch('/api/user/profile', {
+      headers: { Authorization: 'Bearer ' + token },
+    })
+    const body = await resp.json()
+    return resp.ok && body?.code === 200 ? body.data : null
+  } catch {
+    return null
+  }
 }
 
-router.beforeEach(async (to, _from, next) => {
+router.beforeEach(async (to) => {
   const token = localStorage.getItem('token')
-  if (to.path === '/login') {
-    next()
-    return
-  }
   if (!token) {
-    next('/login')
-    return
+    verified = null
+    clearTabs()
   }
-  const role = await resolveAuthoritativeRole(token)
-  if (!role) {
-    // 权威角色获取失败（token 失效 / 网络异常）→ 退回登录页
-    localStorage.removeItem('token')
-    localStorage.removeItem('role')
-    authoritativeToken = null
-    authoritativeRole = null
-    next('/login')
-    return
+  if (to.path === '/login') return
+  if (!token) return '/login'
+
+  const user = useUserStore()
+  if (verified?.token !== token || !user.userInfo) {
+    if (pending?.token !== token) pending = { token, profile: fetchProfile(token) }
+    const profile = await pending.profile
+    if (pending?.token === token) pending = null
+    if (token !== localStorage.getItem('token')) return false
+    if (!profile || !Object.prototype.hasOwnProperty.call(ROLE_HOME, profile.role)) {
+      verified = null
+      user.clearToken()
+      return '/login'
+    }
+    user.token = token
+    user.userInfo = profile
+    verified = { token, role: profile.role }
+    localStorage.setItem('role', profile.role)
   }
-  const knownRole = Object.prototype.hasOwnProperty.call(ROLE_HOME, role)
-  if (!knownRole) {
-    // 待激活/未知角色：无可用端，退回登录页并清理本地登录态
-    localStorage.removeItem('token')
-    localStorage.removeItem('role')
-    authoritativeToken = null
-    authoritativeRole = null
-    next('/login')
-    return
-  }
+  const role = verified.role
   const home = ROLE_HOME[role]
-  if (to.path === '/' || to.path === '/home') {
-    next(home)
-    return
-  }
+  if (to.path === '/' || to.path === '/home') return home
   // 按路由 meta.roles 拦截越权访问，重定向到本端首页
   const allowed = to.meta?.roles as string[] | undefined
-  if (allowed && !allowed.includes(role)) {
-    next(home)
-    return
-  }
-  next()
+  if (allowed && !allowed.includes(role)) return home
 })
 
 /**

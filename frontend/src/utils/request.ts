@@ -2,6 +2,7 @@ import axios from 'axios'
 import type { AxiosError, InternalAxiosRequestConfig, AxiosResponse } from 'axios'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
+import { useUserStore } from '@/stores/user'
 
 // ===== 统一响应类型 =====
 export interface Result<T = any> {
@@ -48,6 +49,14 @@ function toastOnce(message: string) {
   ElMessage.error(message)
 }
 
+function expireLogin(config?: InternalAxiosRequestConfig) {
+  // 退出或换号前发出的请求可能稍后才返回，不能让旧请求清除新账号的标签。
+  const current = localStorage.getItem('token')
+  if (current && config?.headers.Authorization !== 'Bearer ' + current) return
+  useUserStore().clearToken()
+  router.replace('/login')
+}
+
 request.interceptors.response.use(
   (response: AxiosResponse<Result>) => {
     const res = response.data
@@ -63,8 +72,7 @@ request.interceptors.response.use(
 
       // 401 未授权 → 回登录页
       if (res.code === 401) {
-        localStorage.removeItem('token')
-        router.push('/login')
+        expireLogin(response.config)
       }
 
       return Promise.reject(new Error(res.message || '请求失败'))
@@ -79,8 +87,7 @@ request.interceptors.response.use(
 
     switch (status) {
       case 401:
-        localStorage.removeItem('token')
-        router.push('/login')
+        expireLogin(error.config)
         toastOnce('登录过期，请重新登录！')
         break
       case 403:

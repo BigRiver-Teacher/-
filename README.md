@@ -63,7 +63,8 @@ zhaoxi-huxing/
 ├── scripts/                      Windows 一键初始化/启动/自检脚本
 │   ├── start-all.ps1/.bat        一键启动（环境检查 → 后端 → 前端 → 算法，含健康探测）
 │   └── 01~05、99-*.bat           建库、分模块启动、插入视频、自检
-├── start-all.bat                 根目录一键启动入口（双击即用）
+├── start-all.bat                 开发启动入口（支持热更新）
+├── start-all-prod.bat            本地演示入口（构建后预览）
 ├── LICENSE
 └── README.md
 ```
@@ -85,7 +86,16 @@ zhaoxi-huxing/
 
 ### 一键启动（推荐）
 
-完成第 0 步并停止旧版服务后，双击项目根目录的 **start-all.bat**。
+完成第 0 步后，根据用途双击项目根目录的启动脚本。
+
+| 启动入口 | 前端地址 | 使用方式 |
+| --- | --- | --- |
+| `start-all.bat` | http://localhost:5173 | 日常开发，预构建常用依赖，保留热更新。 |
+| `start-all-prod.bat` | http://localhost:4173 | 本地演示或答辩，自动执行 `npm run build` 后由 Vite preview 提供静态文件，不加载开发热更新客户端。 |
+
+两个入口共用后端、算法和中转服务，均支持下方端口及跳过参数。演示入口等价于给 PowerShell 脚本添加 `-Production`。已运行同模式前端时会直接复用。如需更新演示内容，先停止 4173 的前端进程再运行演示脚本。构建和预览日志分别在 `logs/frontend-build.log` 和 `logs/frontend-prod.log`。Vite preview 仅适合本地预览，公网部署请使用正式静态文件服务器。
+
+同一浏览器标签内按 F5 后会按登录账号和角色恢复已打开的页面以及顺序，当前页以地址栏为准。只记录路由路径，不保存表单内容和详情参数。退出登录、登录失效或切换账号时清除标签记录。开发和演示端口的浏览器存储相互独立。
 
 ```
 start-all.bat                  # 等价于 powershell -ExecutionPolicy Bypass -File scripts\start-all.ps1

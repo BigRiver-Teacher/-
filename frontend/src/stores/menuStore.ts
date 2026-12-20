@@ -264,7 +264,9 @@ export const useMenuStore = defineStore('menuStore', () => {
   /** 从后端拉取当前角色的菜单树 */
   async function fetchDynamicMenus(): Promise<boolean> {
     try {
+      const current = localStorage.getItem('token')
       const res = await getMenus()
+      if (current !== localStorage.getItem('token')) return false
       const body = res.data
       if (body.code === 200 && body.data) {
         dynamicMenus.value = body.data

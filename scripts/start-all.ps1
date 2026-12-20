@@ -15,6 +15,7 @@
 
   可选参数：
     -BackendPort 8080 -FrontendPort 5173 -AlgorithmPort 8001 -AlgoDemoPort 8091
+    -Production      构建前端并用 preview 启动本地演示（默认 4173）
     -SkipAlgorithm   只启动后端 + 前端
     -SkipAlgoDemo    不启动算法测试中转服务（「算法测试」页会没有画面）
     -SkipDbCheck     跳过 MySQL 连通性检查（例如数据库在别的机器上）
@@ -26,8 +27,13 @@ param(
     [int]$AlgoDemoPort = 8091,
     [switch]$SkipAlgorithm,
     [switch]$SkipAlgoDemo,
-    [switch]$SkipDbCheck
+    [switch]$SkipDbCheck,
+    [switch]$Production
 )
+
+if ($Production -and -not $PSBoundParameters.ContainsKey('FrontendPort')) { $FrontendPort = 4173 }
+$frontendMode = if ($Production) { '演示' } else { '开发' }
+$frontendLog = if ($Production) { 'frontend-prod' } else { 'frontend' }
 
 $ErrorActionPreference = 'Stop'
 # Invoke-WebRequest 默认会往控制台刷进度条，健康探测时会把输出搅乱
@@ -91,7 +97,7 @@ function Invoke-Native {
     try {
         $output = & $Exe @ArgList 2>&1
         return [pscustomobject]@{
-            Output   = ($output | Out-String).Trim()
+            Output   = ($output | ForEach-Object { $_.ToString() } | Out-String).Trim()
             ExitCode = $LASTEXITCODE
         }
     } finally {
@@ -142,6 +148,17 @@ function Test-HttpOk([string]$Url, [int]$TimeoutSec = 3) {
         }
         return $false
     }
+}
+
+# 仅复用匹配本项目和所选模式的前端，避免演示时误连已有的开发服务。
+function Get-FrontendMode([string]$Url) {
+    try {
+        $response = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 3
+        $html = [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray())
+        if ($html -notmatch '<title>朝夕护行</title>') { return $null }
+        if ($html -match '/@vite/client') { return '开发' }
+        if ($html -match 'src="/assets/index-[^"/]+\.js"') { return '演示' }
+    } catch { return $null }
 }
 
 function Show-LogTail([string]$Path, [int]$Lines = 25) {
@@ -250,7 +267,11 @@ $algoHealthUrl = "http://127.0.0.1:$AlgorithmPort/api/fall-detection/health"
 
 # 先探测「服务是否已经活着」：活着就跳过启动，避免把已运行的三端再次拉起导致端口冲突
 $backendAlive = Test-HttpOk $backendUrl
-$frontendAlive = Test-HttpOk $frontendUrl
+$detectedMode = Get-FrontendMode $frontendUrl
+if ($detectedMode -and $detectedMode -ne $frontendMode) {
+    Fail "端口 $FrontendPort 正在运行$($detectedMode)前端" "当前选择$($frontendMode)模式，请用 -FrontendPort 指定空闲端口"
+}
+$frontendAlive = $detectedMode -eq $frontendMode
 $algoAlive = (-not $SkipAlgorithm) -and (Test-HttpOk $algoHealthUrl)
 
 $portCheck = @(
@@ -320,7 +341,7 @@ if (-not $env:DB_PASSWORD -and -not (Test-Path $envFile)) {
 
 $backendOut = Join-Path $LogDir 'backend.log'
 $backendErr = Join-Path $LogDir 'backend.error.log'
-if ($FrontendPort -ne 5173 -and !$env:APP_CORS_ALLOWED_ORIGINS) {
+if ($FrontendPort -notin @(5173, 4173) -and !$env:APP_CORS_ALLOWED_ORIGINS) {
     $env:APP_CORS_ALLOWED_ORIGINS = "http://localhost:$FrontendPort,http://127.0.0.1:$FrontendPort"
 }
 Write-Step "启动后端（端口 $BackendPort，日志 logs\backend.log）..."
@@ -341,7 +362,8 @@ Write-Ok "后端已就绪：http://127.0.0.1:$BackendPort/doc.html"
 # ---------------------------------------------------------------
 # 前端
 if ($frontendAlive) {
-    Write-Step '前端已在运行，跳过启动'
+    Write-Step "$($frontendMode)前端已在运行，复用当前服务"
+    if ($Production) { Write-Step '如需更新演示版本，请停止该前端后重新运行 start-all-prod.bat' }
 } else {
 Write-Step '准备前端'
 $nodeModules = Join-Path $FrontendDir 'node_modules'
@@ -373,11 +395,25 @@ $env:BACKEND_ORIGIN = "http://localhost:$BackendPort"
 $env:ALGORITHM_ORIGIN = "http://localhost:$AlgorithmPort"
 $env:ALGO_DEMO_PORT = "$AlgoDemoPort"
 
-$frontendOut = Join-Path $LogDir 'frontend.log'
-$frontendErr = Join-Path $LogDir 'frontend.error.log'
-$frontendArgs = @('run', 'dev', '--', '--port', "$FrontendPort", '--strictPort')
-Write-Step "启动前端（端口 $FrontendPort，日志 logs\frontend.log）..."
-$frontendProc = Start-Process -FilePath $npmCmd.Source `
+$frontendOut = Join-Path $LogDir "$frontendLog.log"
+$frontendErr = Join-Path $LogDir "$frontendLog.error.log"
+$frontendArgs = @('node_modules/vite/bin/vite.js')
+if ($Production) {
+    Write-Step '构建演示版前端（npm run build）...'
+    $buildLog = Join-Path $LogDir 'frontend-build.log'
+    Push-Location $FrontendDir
+    try { $build = Invoke-Native $npmCmd.Source @('run', 'build') } finally { Pop-Location }
+    Set-Content -LiteralPath $buildLog -Value $build.Output -Encoding UTF8
+    if ($build.ExitCode -ne 0 -or -not (Test-Path (Join-Path $FrontendDir 'dist/index.html'))) {
+        Show-LogTail $buildLog
+        Fail '前端生产构建失败，未启动演示服务' "请检查 $buildLog"
+    }
+    $frontendArgs += 'preview'
+}
+# 直接记录 Vite 监听进程 PID，结束演示后不会遗留 npm 子进程。
+$frontendArgs += @('--port', "$FrontendPort", '--strictPort')
+Write-Step "启动$($frontendMode)前端（端口 $FrontendPort，日志 $frontendOut）..."
+$frontendProc = Start-Process -FilePath $nodeCmd.Source `
     -ArgumentList $frontendArgs `
     -WorkingDirectory $FrontendDir `
     -RedirectStandardOutput $frontendOut -RedirectStandardError $frontendErr `
@@ -388,7 +424,10 @@ if (-not (Wait-Http "http://localhost:$FrontendPort/" 120 '前端')) {
     Show-LogTail $frontendOut
     Fail '前端启动失败或超时' '查看日志；常见原因：Node 版本过低、依赖不完整（删掉 node_modules 后重装）'
 }
-Write-Ok "前端已就绪：http://localhost:$FrontendPort"
+if ((Get-FrontendMode $frontendUrl) -ne $frontendMode) {
+    Fail '前端响应与所选模式不匹配' '请检查前端日志和端口占用'
+}
+Write-Ok "$($frontendMode)前端已就绪：http://localhost:$FrontendPort"
 }
 
 # ---------------------------------------------------------------
@@ -477,7 +516,7 @@ if ($SkipAlgoDemo) {
 
 # ---------------------------------------------------------------
 Write-Title '启动完成'
-Write-Host "前端          http://localhost:$FrontendPort" -ForegroundColor Green
+Write-Host "$($frontendMode)前端      http://localhost:$FrontendPort" -ForegroundColor Green
 Write-Host "后端接口文档  http://127.0.0.1:$BackendPort/doc.html" -ForegroundColor Green
 if ($algoStarted) {
     Write-Host "算法接口文档  http://127.0.0.1:$AlgorithmPort/docs" -ForegroundColor Green

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { login as loginApi, type UserInfoVO } from '@/api/auth'
+import { clearTabs } from '@/utils/tabSession'
 import { getUserProfile } from '@/api/user'
 
 export const useUserStore = defineStore('user', () => {
@@ -26,6 +27,7 @@ export const useUserStore = defineStore('user', () => {
         lastLoginError.value = 'unknown'
         return false
       }
+      clearTabs()
       token.value = body.data.token
       userInfo.value = body.data.userInfo ?? null
       localStorage.setItem('token', body.data.token)
@@ -50,7 +52,9 @@ export const useUserStore = defineStore('user', () => {
   /** 获取当前用户信息 */
   async function fetchUserInfo(): Promise<void> {
     try {
+      const current = token.value
       const res = await getUserProfile()
+      if (!current || token.value !== current) return
       const body = res.data
       if (!body.data) {
         console.error('获取用户信息失败，响应数据为空')
@@ -64,12 +68,17 @@ export const useUserStore = defineStore('user', () => {
 
   /** 存储登录 token */
   function setToken(val: string): void {
+    if (token.value !== val) {
+      clearTabs()
+      userInfo.value = null
+    }
     token.value = val
     localStorage.setItem('token', val)
   }
 
   /** 清空 token，退出登录 */
   function clearToken(): void {
+    clearTabs()
     token.value = ''
     userInfo.value = null
     localStorage.removeItem('token')
