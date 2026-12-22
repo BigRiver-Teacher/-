@@ -51,11 +51,8 @@ const errorMessage = ref('')
 let scene: ScreenMapScene | null = null
 let observer: ResizeObserver | null = null
 
-/** 重建令牌：快速连点下只有最后一轮能写标签 / 放行标签淡入 */
+/** 快速切换时只有最后一轮可显示标签。 */
 let rebuildToken = 0
-let labelTimer: number | null = null
-/** 新图淡入完成后再等一小段，标签才出现，避免文字抢在图形前面蹦出来 */
-const LABEL_FADE_DELAY = 120
 
 function overlaps(a: Rect, b: Rect) {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
@@ -113,22 +110,13 @@ function emitScale() {
   if (kmPerPixel) emit('scale', kmPerPixel)
 }
 
-function hideLabels() {
-  if (labelTimer !== null) {
-    window.clearTimeout(labelTimer)
-    labelTimer = null
-  }
-  labelsReady.value = false
-}
-
 async function rebuild() {
   const token = ++rebuildToken
-  hideLabels()
+  labelsReady.value = false
   labels.value = []
   if (!scene) return
 
   scene.setStats(props.stats)
-  // setData 内部完成：旧图淡出 160ms → 重建几何 → 新图淡入 240ms（含相机轻推）
   await scene.setData(props.geo, props.level, props.dem)
   if (!scene || token !== rebuildToken) return
 
@@ -136,11 +124,7 @@ async function rebuild() {
   refreshLabels()
   emitScale()
 
-  labelTimer = window.setTimeout(() => {
-    labelTimer = null
-    if (token !== rebuildToken) return
-    labelsReady.value = true
-  }, LABEL_FADE_DELAY)
+  labelsReady.value = true
 }
 
 function onPointerMove(event: MouseEvent) {
@@ -195,7 +179,7 @@ onMounted(() => {
 })
 
 watch(
-  () => [props.geo, props.dem] as const,
+  () => [props.geo, props.level, props.dem] as const,
   () => void rebuild(),
 )
 
@@ -215,10 +199,6 @@ watch(
 onBeforeUnmount(() => {
   observer?.disconnect()
   rebuildToken += 1
-  if (labelTimer !== null) {
-    window.clearTimeout(labelTimer)
-    labelTimer = null
-  }
   scene?.dispose()
   scene = null
 })
@@ -278,13 +258,18 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  /* 淡入完成后再延迟出现，这里只做透明度过渡 */
   opacity: 0;
   transition: opacity 0.24s ease;
 }
 
 .map-labels.is-ready {
   opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-labels {
+    transition: none;
+  }
 }
 
 /* 未就绪时不吃鼠标，避免看不见的标签被点中 */

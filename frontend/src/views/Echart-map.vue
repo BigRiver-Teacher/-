@@ -68,6 +68,7 @@
             ref="mapEl"
             class="map-layer map-layer--amap"
             :class="{ 'is-ready': amapReady }"
+            @contextmenu.capture="amapInstance.selectAtContextMenu"
           ></div>
         </div>
 
@@ -86,19 +87,17 @@
           <button class="bs-btn" @click="openRegion(current.adcode, true)">进入高德地图</button>
         </div>
         <div v-else-if="isAmapLevel && !amapReady" class="map-tip">正在打开高德地图…</div>
-        <div v-else-if="isAmapLevel && loaded && !loadFailed && !elderCount" class="map-tip">
-          该区域暂无老人数据
-        </div>
         <div v-else-if="isAmapLevel && locating" class="map-tip">正在定位老人地址…</div>
-        <div v-else-if="isAmapLevel && unlocated" class="map-tip">
-          有 {{ unlocated }} 位老人地址未能定位，已计入区域统计
+        <div v-else-if="isAmapLevel && loaded && !loadFailed && !elderCount" class="map-tip">
+          当前视野暂无老人点位
         </div>
 
         <div class="map-legend" :class="{ 'map-legend--local': isAmapLevel }">
           <template v-if="isAmapLevel">
             <span><i style="--c: #4f8cff"></i>男</span>
             <span><i style="--c: #ff5c7c"></i>女</span>
-            <span class="map-legend__hint">点击光点查看档案</span>
+          <span class="map-legend__hint">点击光点查看档案</span>
+          <span v-if="nearby.length" class="map-legend__hint">右键周边区县切换</span>
           </template>
           <template v-else>
             <span><i style="--c: #3f7f80"></i>三维地形</span>
@@ -117,8 +116,8 @@
       <!-- ===== 右 30%：当前区域统计 ===== -->
       <aside class="bs-panel map-side" style="--d: 0.08s">
         <header class="bs-panel__head">
-          <span class="bs-panel__title">当前区域统计</span>
-          <span class="bs-panel__tag">{{ currentRegionName }}</span>
+          <span class="bs-panel__title">{{ isAmapLevel ? '当前视野统计' : '当前区域统计' }}</span>
+          <span v-if="!isAmapLevel" class="bs-panel__tag">{{ currentRegionName }}</span>
         </header>
         <div class="bs-panel__body map-side__body">
           <div class="map-stat">
@@ -145,8 +144,12 @@
           <div v-if="loadFailed" class="map-data-hint">
             老人数据更新失败 <button type="button" @click="loadElders()">重试</button>
           </div>
-          <div v-else-if="pending" class="map-data-hint">下级区域归属待确认 {{ pending }} 人</div>
-          <div v-if="isAmapLevel && unlocated" class="map-data-hint">未定位 {{ unlocated }} 人</div>
+          <div v-else-if="!isAmapLevel && pending" class="map-data-hint">
+            下级区域归属待确认 {{ pending }} 人
+          </div>
+          <div v-if="isAmapLevel && unlocated" class="map-data-hint">
+            {{ currentRegionName }}有 {{ unlocated }} 位老人未定位
+          </div>
           <div class="map-ratio">
             <div class="map-ratio__head">
               <span>小区老人占比</span>
@@ -165,7 +168,13 @@
               </li>
             </ul>
             <p v-else class="map-ratio__empty">
-              {{ loadFailed ? '暂无可用数据' : '该区域暂无老人数据' }}
+              {{
+                loadFailed
+                  ? '暂无可用数据'
+                  : isAmapLevel
+                    ? '当前视野暂无老人点位'
+                    : '该区域暂无老人数据'
+              }}
             </p>
           </div>
 
@@ -286,6 +295,7 @@ const {
   scene,
   choices,
   local,
+  nearby,
   isSatellite,
   isAmapLevel,
   loading,
@@ -302,14 +312,18 @@ const elders = shallowRef<MapElder[]>([])
 const resolveAddress = computed(() => createAddressIndex(regions.value))
 const indexed = computed(() => groupByRegion(elders.value, resolveAddress.value))
 const regionalData = computed(() => current.value && indexed.value.groups.get(current.value.adcode))
-const statElders = computed(() => regionalData.value?.elders ?? [])
 const pending = computed(() => regionalData.value?.pending ?? 0)
-const amapInstance = useAmapInstance(mapEl, isSatellite)
+const amapInstance = useAmapInstance(mapEl, isSatellite, ({ node }) => {
+  void openRegion(node.adcode)
+})
 const amapReady = ref(false)
 const amapPoints = useAmapPoints(amapInstance, (elder, community, position) => {
   amapInstance.openInfo(buildInfoContent(elder, community), position)
 })
-const { unlocated, locating } = amapPoints
+const { unlocated, locating, visibleElders } = amapPoints
+const statElders = computed(() =>
+  isAmapLevel.value ? visibleElders.value : (regionalData.value?.elders ?? []),
+)
 const { load: loadElders, loaded, loadFailed } = useMapElders({ elders, loading })
 const mapError = computed(() => failure.value || amapInstance.error.value)
 const regionStats = computed<RegionStat[]>(() =>
@@ -325,9 +339,14 @@ const regionStats = computed<RegionStat[]>(() =>
 )
 
 // Geocoding is independent of framing and the sidebar. Ignore out-of-date batches on navigation.
-watch([amapReady, local, statElders], () => {
+watch([amapReady, local, indexed], () => {
   if (amapReady.value && local.value) {
-    void amapPoints.render(local.value, statElders.value, indexed.value.details)
+    const { groups, details } = indexed.value
+    const nearbyElders = nearby.value.map((region) => ({
+      region,
+      elders: groups.get(region.node.adcode)?.elders ?? [],
+    }))
+    void amapPoints.render(local.value, regionalData.value?.elders ?? [], details, nearbyElders)
   }
 })
 
@@ -344,7 +363,9 @@ const ratioList = computed(() => {
   statElders.value.forEach((e) => {
     const { details, prefixes } = indexed.value
     const name = communityKey(details.get(e.id) || '') || '小区未填写'
-    const key = current.value?.hasChildren ? (prefixes.get(e.id) || '') + name : name
+    const prefix = prefixes.get(e.id) || ''
+    const showPrefix = current.value?.hasChildren || (local.value && prefix !== local.value.prefix)
+    const key = showPrefix ? prefix + name : name
     groups.set(key, (groups.get(key) || 0) + 1)
   })
   const total = statElders.value.length || 1
@@ -479,17 +500,19 @@ async function openRegion(code: string, openLocal = false, view?: MapView) {
   const token = ++generation
   retry = () => openRegion(code, openLocal, view)
   if (!(await navigate(code, openLocal)) || token !== generation) return
-  amapReady.value = false
-  amapPoints.destroy()
-  amapInstance.destroy()
+  if (!local.value || !amapInstance.map) {
+    amapReady.value = false
+    amapPoints.destroy()
+    amapInstance.destroy()
+  }
   amapInstance.error.value = ''
   void loadElders()
   if (!local.value) return
   await nextTick()
   if (token !== generation) return
   try {
-    const ready = await amapInstance.ensure(local.value, view)
-    if (ready && local.value?.node.adcode === code) amapReady.value = true
+    const ready = await amapInstance.ensure(local.value, view, nearby.value)
+    if (ready && token === generation && local.value?.node.adcode === code) amapReady.value = true
   } catch {
     if (token === generation) amapInstance.error.value = '高德地图初始化失败'
   }
@@ -530,7 +553,7 @@ onMounted(async () => {
   const saved = restore && readMapState()
   if (route.query.restore === '1') void router.replace({ path: route.path })
   if (saved) {
-    isSatellite.value = saved.isSatellite !== false
+    isSatellite.value = saved.isSatellite === true
     await openRegion(saved.adcode, saved.local, saved.view)
     if (!current.value && failure.value && regions.value[COUNTRY]) {
       const parent = regions.value[saved.adcode]?.parent

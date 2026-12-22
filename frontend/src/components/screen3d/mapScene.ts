@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js'
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js'
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js'
-import type { DemGrid, GeoCollection, GeoFeature } from '@/assets/geo'
+import type { Coordinate, DemGrid, GeoCollection, GeoFeature } from '@/assets/geo'
 import type { RegionStat } from '@/utils/screenRegions'
 import {
   buildRegionShapes,
@@ -43,19 +43,42 @@ const GRID_SEGMENTS = 360
 const PICK_STEP = 4
 const CAMERA_ELEVATION = 52
 const WALL_STREAKS = 9
-/** 层级切换：旧图淡出时长（ms） */
-const FADE_OUT_MS = 160
-/** 层级切换：新图淡入时长（ms），与相机推近同步 */
-const FADE_IN_MS = 240
-/**
- * 新图淡入时相机的推近比例：可见范围先放大 4%，再收回到 1.0，
- * 屏幕上就是约 4% 的轻微推近位移。
- */
-const INTRO_ZOOM = 1.04
+const FLIGHT_MS = 850
 
-/** easeOutCubic：与 CSS 的 cubic-bezier(0.33, 1, 0.68, 1) 等价 */
-function easeOutCubic(t: number) {
-  return 1 - (1 - t) ** 3
+interface CameraView {
+  center: Coordinate
+  halfHeight: number
+  elevation: number
+  targetHeight: number
+  longitudeScale: number
+}
+
+interface CameraFlight {
+  start: number
+  from: CameraView
+  to: (aspect: number) => CameraView
+  handoff: number
+  build: (() => void) | null
+  finish: () => void
+}
+
+function smoothStep(t: number) {
+  const x = THREE.MathUtils.clamp(t, 0, 1)
+  return x * x * (3 - 2 * x)
+}
+
+function fittedView(projection: MapProjection, relief: number, aspect: number): CameraView {
+  const angle = THREE.MathUtils.degToRad(CAMERA_ELEVATION)
+  const { width, height } = projection.bounds
+  const projectedHeight = height * Math.sin(angle) + (relief - BASE_Y) * Math.cos(angle)
+  const center = projection.unproject(0, 0)
+  return {
+    center,
+    halfHeight: Math.max(projectedHeight, width / aspect) * 0.58 * projection.degreesPerUnit,
+    elevation: CAMERA_ELEVATION,
+    targetHeight: (BASE_Y + relief) * 0.5 * projection.degreesPerUnit,
+    longitudeScale: 1 / Math.cos(THREE.MathUtils.degToRad(center[1])),
+  }
 }
 
 export interface MapLabelAnchor {
@@ -301,15 +324,9 @@ export class ScreenMapScene {
   private height = 1
   private frame = 0
   private disposed = false
-  /** 过渡令牌：每轮 setData 递增，上一轮的过渡链在 await 之后发现过期就自行退出 */
-  private transitionToken = 0
-  /** 过渡进行中（淡出 / 重建 / 淡入），期间禁用 hover 拾取，避免抬升与淡入抢同一帧 */
-  private transitioning = false
-  /** 淡入时的相机推近动画，由 animate 的 rAF 驱动 */
-  private intro: { start: number; duration: number } | null = null
-  private zoom = 1
-  /** 过渡等待用的定时器，卸载时统一清掉，避免动画队列堆积 */
-  private timers = new Set<number>()
+  private projection: MapProjection | null = null
+  private cameraView: CameraView | null = null
+  private flight: CameraFlight | null = null
 
   constructor(container: HTMLElement) {
     this.width = Math.max(1, container.clientWidth)
@@ -325,8 +342,6 @@ export class ScreenMapScene {
     // 透明清屏：背景交给底层 CSS 渐变，渲染器不画任何背景色
     this.renderer.setClearColor(0x000000, 0)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
-    // 首帧数据到达前保持全透明，随后由 setData 的淡入把新图推出来
-    this.renderer.domElement.style.opacity = '0'
     container.appendChild(this.renderer.domElement)
 
     this.scene.add(this.contentGroup, this.selectionGroup)
@@ -340,62 +355,65 @@ export class ScreenMapScene {
     this.frame = requestAnimationFrame(this.animate)
   }
 
-  /**
-   * 切换层级：旧图淡出 → 替换 GeoJSON 重建几何 → 新图淡入（同步相机轻微推近）。
-   * 画布本身用 CSS opacity 过渡，底层大屏背景不受影响，所以过渡期间不会闪白闪黑；
-   * 重建发生在 opacity 为 0 的瞬间，两套几何不会同时出现在屏幕上。
-   * 快速连点由 transitionToken 取消上一轮，旧过渡链在 await 之后直接返回。
-   */
-  async setData(
-    geo: GeoCollection,
-    level: MapLevel,
-    dem: DemGrid | null,
-  ): Promise<void> {
-    const token = ++this.transitionToken
-    this.intro = null
-    this.transitioning = true
-    // 过渡全程禁用 hover 抬升，避免抬升曲线和淡入曲线叠在一起抖动
-    this.hoverCode = null
-    this.hoverMix = 0
-    this.applyHover()
+  setData(geo: GeoCollection, level: MapLevel, dem: DemGrid | null): Promise<void> {
+    this.flight?.finish()
+    this.flight = null
+    this.setHover(null)
 
-    if (this.field) {
-      this.setCanvasOpacity(0, FADE_OUT_MS, 'cubic-bezier(0.4, 0, 1, 1)')
-      await this.wait(FADE_OUT_MS)
-      if (token !== this.transitionToken || this.disposed) return
-    }
-
-    this.buildContent(geo, level, dem)
-
-    this.zoom = INTRO_ZOOM
-    this.fitCamera()
-    this.renderer.render(this.scene, this.camera)
-    this.intro = { start: performance.now(), duration: FADE_IN_MS }
-    this.setCanvasOpacity(1, FADE_IN_MS, 'cubic-bezier(0.33, 1, 0.68, 1)')
-
-    await this.wait(FADE_IN_MS)
-    if (token !== this.transitionToken || this.disposed) return
-    this.intro = null
-    this.zoom = 1
-    this.fitCamera()
-    this.transitioning = false
-  }
-
-  /** dem 传 null 时该层级不套真实高程，按平板挤出 */
-  private buildContent(geo: GeoCollection, level: MapLevel, dem: DemGrid | null) {
-    this.clearContent()
-
-    // 投影前先剔除南海诸岛，图幅因此收紧到大陆 + 海南岛主岛 + 台湾岛
+    // 剔除南海诸岛后再计算主图视野，角标单独显示完整岛屿。
     const trimmed = level === 'country' ? withoutSouthSea(geo) : geo
     const projection = createProjection(trimmed)
+    // 起飞前准备编号图和边界，镜头飞行中只切换绘制所需的网格。
     const shapes = buildRegionShapes(trimmed.features, projection).filter(
       (shape) => shape.polygons.length > 0,
     )
     const terrain = loadTerrain(shapes, projection, dem)
+    const boundaries = collectBoundarySegments(shapes)
+    const build = () => this.buildContent(projection, shapes, terrain, boundaries, level, !!dem)
+    const to = (aspect: number) => fittedView(projection, RELIEF[level], aspect)
+    const target = to(this.width / this.height)
+    const from = this.cameraView
+    if (
+      !from ||
+      (from.center[0] === target.center[0] &&
+        from.center[1] === target.center[1] &&
+        from.halfHeight === target.halfHeight) ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      build()
+      this.applyCamera(target)
+      this.renderer.render(this.scene, this.camera)
+      return Promise.resolve()
+    }
+
+    // 在两张地形上用同一个经纬度和地理尺度取景，先靠近子区再切换细节。
+    return new Promise((finish) => {
+      this.flight = {
+        start: performance.now(),
+        from,
+        to,
+        handoff: from.halfHeight > target.halfHeight ? 0.8 : 0.2,
+        build,
+        finish,
+      }
+    })
+  }
+
+  private buildContent(
+    projection: MapProjection,
+    shapes: RegionShape[],
+    terrain: CachedTerrain,
+    { all, outer }: ReturnType<typeof collectBoundarySegments>,
+    level: MapLevel,
+    hasElevation: boolean,
+  ) {
+    this.clearContent()
+
+    this.projection = projection
     this.field = terrain.field
     this.relief = RELIEF[level]
     this.hoverLift = HOVER_LIFT[level]
-    this.flatShade = dem ? 0 : 1
+    this.flatShade = hasElevation ? 0 : 1
     this.gridCell = Math.max(projection.bounds.width, projection.bounds.height) / GRID_SEGMENTS
 
     shapes.forEach((shape, index) => {
@@ -413,32 +431,11 @@ export class ScreenMapScene {
       this.entryById.push(entry)
     })
 
-    const { all, outer } = collectBoundarySegments(shapes)
     this.buildTerrainMesh(terrain)
     this.buildWalls(outer)
     this.buildBoundaryLines(all, outer)
     this.buildShadow(projection.bounds)
     this.setSelected(this.selectedCode)
-    this.fitCamera()
-    this.renderer.render(this.scene, this.camera)
-  }
-
-  /** 画布透明度走 CSS 过渡：底层背景不被渲染器覆盖，因此不会闪底色 */
-  private setCanvasOpacity(value: number, duration: number, easing: string) {
-    const style = this.renderer.domElement.style
-    style.transition = `opacity ${duration}ms ${easing}`
-    style.opacity = String(value)
-  }
-
-  /** 可取消的等待：定时器登记在 timers 里，dispose 时统一清空 */
-  private wait(ms: number): Promise<void> {
-    return new Promise((resolve) => {
-      const id = window.setTimeout(() => {
-        this.timers.delete(id)
-        resolve()
-      }, ms)
-      this.timers.add(id)
-    })
   }
 
   setStats(stats: RegionStat[]) {
@@ -488,7 +485,10 @@ export class ScreenMapScene {
     this.height = height
     this.renderer.setSize(width, height, false)
     for (const material of this.lineMaterials) material.resolution.set(width, height)
-    this.fitCamera()
+    if (this.flight && this.cameraView) this.applyCamera(this.cameraView)
+    else if (this.projection) {
+      this.applyCamera(fittedView(this.projection, this.relief, width / height))
+    }
     this.renderer.render(this.scene, this.camera)
   }
 
@@ -516,8 +516,7 @@ export class ScreenMapScene {
   }
 
   pick(clientX: number, clientY: number): RegionStat | null {
-    // 过渡期间旧几何正在淡出 / 新几何刚建立，拾取会让 hover 抬升和淡入互相干扰，直接拒绝
-    if (this.transitioning) return null
+    if (this.flight) return null
     const rect = this.renderer.domElement.getBoundingClientRect()
     if (!this.pickMesh || !this.field || !rect.width || !rect.height) return null
 
@@ -535,11 +534,8 @@ export class ScreenMapScene {
 
   dispose() {
     this.disposed = true
-    // 递增令牌 + 清定时器：正在进行的淡出/淡入链会在 await 之后直接退出
-    this.transitionToken += 1
-    this.intro = null
-    for (const id of this.timers) window.clearTimeout(id)
-    this.timers.clear()
+    this.flight?.finish()
+    this.flight = null
     cancelAnimationFrame(this.frame)
     this.clearContent()
     this.wallMaterial.dispose()
@@ -555,13 +551,7 @@ export class ScreenMapScene {
     const elapsed = this.clock.elapsedTime
     const pulse = (Math.sin(elapsed * 2.4) + 1) / 2
 
-    // 淡入期间的相机推近：可见范围从 1.04 收到 1.0，easeOutCubic
-    if (this.intro) {
-      const t = Math.min(1, (performance.now() - this.intro.start) / this.intro.duration)
-      this.zoom = 1 + (INTRO_ZOOM - 1) * (1 - easeOutCubic(t))
-      this.fitCamera()
-      if (t >= 1) this.intro = null
-    }
+    if (this.flight) this.advanceFlight(this.flight)
 
     // 悬停抬升的缓动：指数逼近 1，抬升幅度 2.6 倍后仍有约 0.25s 的柔和过渡，不会瞬跳
     this.hoverMix += (1 - this.hoverMix) * Math.min(1, delta * 8)
@@ -573,6 +563,38 @@ export class ScreenMapScene {
 
     this.renderer.render(this.scene, this.camera)
     this.frame = requestAnimationFrame(this.animate)
+  }
+
+  private advanceFlight(flight: CameraFlight) {
+    const now = performance.now()
+    const progress = Math.min(1, (now - flight.start) / FLIGHT_MS)
+    if (flight.build && progress >= flight.handoff) {
+      flight.build()
+      flight.build = null
+      flight.start += performance.now() - now
+    }
+    const target = flight.to(this.width / this.height)
+    const zoom = smoothStep(progress)
+    const pan =
+      flight.handoff > 0.5
+        ? smoothStep(progress / 0.82)
+        : smoothStep((progress - 0.18) / 0.82)
+    this.applyCamera({
+      center: [
+        THREE.MathUtils.lerp(flight.from.center[0], target.center[0], pan),
+        THREE.MathUtils.lerp(flight.from.center[1], target.center[1], pan),
+      ],
+      halfHeight: flight.from.halfHeight * (target.halfHeight / flight.from.halfHeight) ** zoom,
+      elevation:
+        THREE.MathUtils.lerp(flight.from.elevation, target.elevation, zoom) +
+        16 * Math.sin(Math.PI * zoom) ** 2,
+      targetHeight: THREE.MathUtils.lerp(flight.from.targetHeight, target.targetHeight, zoom),
+      longitudeScale: THREE.MathUtils.lerp(flight.from.longitudeScale, target.longitudeScale, zoom),
+    })
+    if (progress >= 1) {
+      this.flight = null
+      flight.finish()
+    }
   }
 
   private heightAt(point: XY) {
@@ -598,35 +620,26 @@ export class ScreenMapScene {
     this.renderer.domElement.style.cursor = entry ? 'pointer' : 'default'
   }
 
-  private fitCamera() {
-    if (!this.field) return
+  private applyCamera(view: CameraView) {
+    if (!this.projection) return
+    this.cameraView = view
     const aspect = this.width / this.height
-    const { minX, maxX, minY, maxY } = this.field.bounds
-    const target = new THREE.Vector3((minX + maxX) / 2, (BASE_Y + this.relief) / 2, -(minY + maxY) / 2)
-    const elevation = THREE.MathUtils.degToRad(CAMERA_ELEVATION)
+    const [x, y] = this.projection.project(...view.center)
+    const unit = this.projection.degreesPerUnit
+    const target = new THREE.Vector3(x, view.targetHeight / unit, -y)
+    const elevation = THREE.MathUtils.degToRad(view.elevation)
     const direction = new THREE.Vector3(0, Math.sin(elevation), Math.cos(elevation))
     this.camera.position.copy(target).addScaledVector(direction, 12)
     this.camera.up.set(0, 1, 0)
     this.camera.lookAt(target)
     this.camera.updateMatrixWorld()
 
-    const inverse = this.camera.matrixWorldInverse
-    const corner = new THREE.Vector3()
-    let halfWidth = 0
-    let halfHeight = 0
-    for (const x of [minX, maxX]) {
-      for (const y of [BASE_Y, this.relief]) {
-        for (const z of [-maxY, -minY]) {
-          corner.set(x, y, z).applyMatrix4(inverse)
-          halfWidth = Math.max(halfWidth, Math.abs(corner.x))
-          halfHeight = Math.max(halfHeight, Math.abs(corner.y))
-        }
-      }
-    }
-
-    const visibleHalfHeight = Math.max(halfHeight, halfWidth / aspect) * 1.16 * this.zoom
-    this.camera.left = -visibleHalfHeight * aspect
-    this.camera.right = visibleHalfHeight * aspect
+    const [, latitude] = this.projection.unproject(0, 0)
+    const visibleHalfHeight = view.halfHeight / unit
+    const visibleHalfWidth =
+      visibleHalfHeight * aspect * view.longitudeScale * Math.cos(THREE.MathUtils.degToRad(latitude))
+    this.camera.left = -visibleHalfWidth
+    this.camera.right = visibleHalfWidth
     this.camera.top = visibleHalfHeight
     this.camera.bottom = -visibleHalfHeight
     this.camera.updateProjectionMatrix()

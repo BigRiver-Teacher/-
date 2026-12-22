@@ -34,17 +34,22 @@ export interface LocalRegion {
   prefix: string
 }
 
-export function validPosition(region: LocalRegion, adcode: unknown, point: Coordinate) {
+export function containsPosition(region: LocalRegion, point: Coordinate) {
   const { node, feature } = region
   const [west, south, east, north] = node.bounds
   const [x, y] = point
   if (!point.every(Number.isFinite) || x < west || x > east || y < south || y > north) return false
-  const length = node.level === 'district' ? 6 : node.level === 'city' ? 4 : 2
-  if (!/^\d{6}$/.test(String(adcode)) || !String(adcode).startsWith(node.adcode.slice(0, length)))
-    return false
   return polygons(feature).some(
     ([outer, ...holes]) => inRing(point, outer) && !holes.some((h) => inRing(point, h)),
   )
+}
+
+export function validPosition(region: LocalRegion, adcode: unknown, point: Coordinate) {
+  const { node } = region
+  const length = node.level === 'district' ? 6 : node.level === 'city' ? 4 : 2
+  if (!/^\d{6}$/.test(String(adcode)) || !String(adcode).startsWith(node.adcode.slice(0, length)))
+    return false
+  return containsPosition(region, point)
 }
 
 function sharedParent(paths: RegionNode[][]) {

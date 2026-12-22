@@ -1,8 +1,8 @@
-import { ref, type Ref } from 'vue'
+import { ref, shallowRef, type Ref } from 'vue'
 import AMapLoader from '@amap/amap-jsapi-loader'
 
-import { polygons, type LocalRegion } from '@/utils/regionIndex'
-import type { Coordinate } from '@/assets/geo'
+import { containsPosition, polygons, type LocalRegion } from '@/utils/regionIndex'
+import type { Bounds, Coordinate } from '@/assets/geo'
 
 export interface MapView {
   center: Coordinate
@@ -10,18 +10,105 @@ export interface MapView {
 }
 
 const PLUGINS = ['AMap.Geocoder', 'AMap.InfoWindow', 'AMap.Text']
+const VIEW_EVENTS = ['complete', 'mapmove', 'moveend', 'zoomchange', 'zoomend', 'resize']
 
-export function useAmapInstance(element: Ref<HTMLDivElement | null>, isSatellite: Ref<boolean>) {
+export function useAmapInstance(
+  element: Ref<HTMLDivElement | null>,
+  isSatellite: Ref<boolean>,
+  onSelectRegion?: (region: LocalRegion) => void,
+) {
   const error = ref('')
+  const viewport = shallowRef<Bounds | null>(null)
   let AMap: any = null
   let map: any = null
   let satelliteLayer: any = null
-  let geocoder: any = null
+  const geocoders = new Map<string, any>()
   let infoWindow: any = null
   let lifecycleGeneration = 0
+  let outlines: any[] = []
+  let selected: LocalRegion | null = null
+  let nearby: LocalRegion[] = []
+  let viewportFrame: number | null = null
 
-  async function ensure(region: LocalRegion, view?: MapView): Promise<boolean> {
-    if (map) return true
+  function updateViewport() {
+    viewportFrame = null
+    const bounds = map?.getBounds()
+    const sw = bounds?.getSouthWest()
+    const ne = bounds?.getNorthEast()
+    if (!sw || !ne) return
+    const next: Bounds = [sw.lng, sw.lat, ne.lng, ne.lat]
+    if (next.every(Number.isFinite) && next.some((value, i) => value !== viewport.value?.[i])) {
+      viewport.value = next
+    }
+  }
+
+  function scheduleViewportUpdate() {
+    if (viewportFrame === null) viewportFrame = requestAnimationFrame(updateViewport)
+  }
+
+  function selectAtContextMenu(event: MouseEvent) {
+    if (event.button !== 2 || !map || !element.value || !nearby.length || !onSelectRegion) return
+    const rect = element.value.getBoundingClientRect()
+    const position = map.containerToLngLat(
+      new AMap.Pixel(event.clientX - rect.left, event.clientY - rect.top),
+    )
+    if (!position) return
+    const point: Coordinate = [position.lng, position.lat]
+    if (selected && containsPosition(selected, point)) return
+    const target = nearby.find((region) => containsPosition(region, point))
+    if (target) {
+      event.preventDefault()
+      onSelectRegion(target)
+    }
+  }
+
+  function showRegion(region: LocalRegion, neighbors: LocalRegion[], fit: boolean, animate: boolean) {
+    selected = region
+    nearby = neighbors
+    if (outlines.length) map.remove(outlines)
+    const makeOutlines = (area: LocalRegion, active: boolean) =>
+      polygons(area.feature).map(
+        (path) =>
+          new AMap.Polygon({
+            path,
+            strokeColor: active ? '#00dcff' : '#8bc0d9',
+            strokeWeight: active ? 3 : 1,
+            strokeOpacity: active ? 0.96 : 0.5,
+            fillColor: '#009dce',
+            fillOpacity: active ? 0.09 : 0,
+            bubble: true,
+            zIndex: active ? 50 : 45,
+          }),
+      )
+    const activeOutlines = makeOutlines(region, true)
+    outlines = [...activeOutlines, ...neighbors.flatMap((neighbor) => makeOutlines(neighbor, false))]
+    map.add(outlines)
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (fit) {
+      const margin =
+        neighbors.length && element.value
+          ? Math.round(Math.min(element.value.clientWidth, element.value.clientHeight) * 0.1)
+          : 0
+      map.setFitView(
+        activeOutlines,
+        !animate || reducedMotion,
+        [54, 40, 64, 40].map((padding) => padding + margin),
+        18,
+      )
+    }
+    scheduleViewportUpdate()
+  }
+
+  async function ensure(
+    region: LocalRegion,
+    view?: MapView,
+    neighbors: LocalRegion[] = [],
+  ): Promise<boolean> {
+    if (map) {
+      closeInfo()
+      showRegion(region, neighbors, true, true)
+      return true
+    }
     if (!element.value) return false
     const generation = ++lifecycleGeneration
     error.value = ''
@@ -40,32 +127,19 @@ export function useAmapInstance(element: Ref<HTMLDivElement | null>, isSatellite
       return false
     }
     if (generation !== lifecycleGeneration || !element.value) return false
-    const { node, feature } = region
+    const { node } = region
     const [west, south, east, north] = node.bounds
     map = new AMap.Map(element.value, {
       zoom: view?.zoom ?? 12,
       center: view?.center ?? [(west + east) / 2, (south + north) / 2],
       viewMode: '2D',
+      resizeEnable: true,
       mapStyle: isSatellite.value ? 'amap://styles/darkblue' : 'amap://styles/normal',
     })
-    const outlines = polygons(feature).map(
-      (path) =>
-        new AMap.Polygon({
-          path,
-          strokeColor: '#00dcff',
-          strokeWeight: 3,
-          strokeOpacity: 0.96,
-          fillColor: '#009dce',
-          fillOpacity: 0.09,
-          bubble: true,
-          zIndex: 50,
-        }),
-    )
-    map.add(outlines)
-    if (!view) map.setFitView(outlines, true, [54, 40, 64, 40], 18)
+    for (const event of VIEW_EVENTS) map.on(event, scheduleViewportUpdate)
+    showRegion(region, neighbors, !view, false)
     satelliteLayer = new AMap.TileLayer.Satellite()
     satelliteLayer.setMap(isSatellite.value ? map : null)
-    geocoder = new AMap.Geocoder({ city: node.adcode, citylimit: true })
     infoWindow = new AMap.InfoWindow({ autoMove: false, offset: new AMap.Pixel(0, -16) })
     return true
   }
@@ -94,9 +168,20 @@ export function useAmapInstance(element: Ref<HTMLDivElement | null>, isSatellite
     infoWindow?.close?.()
   }
 
+  function geocoderFor(adcode: string) {
+    if (!geocoders.has(adcode)) {
+      geocoders.set(adcode, new AMap.Geocoder({ city: adcode, citylimit: true }))
+    }
+    return geocoders.get(adcode)
+  }
+
   function destroy() {
     lifecycleGeneration += 1
+    if (viewportFrame !== null) cancelAnimationFrame(viewportFrame)
+    viewportFrame = null
+    viewport.value = null
     try {
+      for (const event of VIEW_EVENTS) map?.off(event, scheduleViewportUpdate)
       infoWindow?.close?.()
       map?.clearMap?.()
       map?.destroy?.()
@@ -105,26 +190,29 @@ export function useAmapInstance(element: Ref<HTMLDivElement | null>, isSatellite
     }
     map = null
     satelliteLayer = null
-    geocoder = null
+    geocoders.clear()
+    outlines = []
+    selected = null
+    nearby = []
     infoWindow = null
   }
 
   return {
     error,
+    viewport,
     ensure,
     setSatellite,
     getView,
     openInfo,
     closeInfo,
+    geocoderFor,
+    selectAtContextMenu,
     destroy,
     get map() {
       return map
     },
     get AMap() {
       return AMap
-    },
-    get geocoder() {
-      return geocoder
     },
   }
 }

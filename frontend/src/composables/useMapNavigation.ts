@@ -21,10 +21,11 @@ export function useMapNavigation() {
   const nodes = shallowRef<RegionNode[]>([])
   const scene = shallowRef<Scene | null>(null)
   const local = shallowRef<LocalRegion | null>(null)
+  const nearby = shallowRef<LocalRegion[]>([])
   const current = computed(() => nodes.value.at(-1))
   const choices = computed(() => current.value?.children.map((code) => regions.value[code]) ?? [])
   const isAmapLevel = computed(() => !!local.value)
-  const isSatellite = ref(true)
+  const isSatellite = ref(false)
   const loading = ref(false)
   const failure = ref('')
   let request: AbortController | null = null
@@ -68,10 +69,23 @@ export function useMapNavigation() {
             .map((n) => n.name)
             .join(''),
         }
+        const parentPrefix = path
+          .slice(1, -1)
+          .map((n) => n.name)
+          .join('')
+        nearby.value = district
+          ? geo.features
+              .filter((item) => item !== feature)
+              .map((item) => {
+                const sibling = regions.value[String(item.properties.adcode)]
+                return { node: sibling, feature: item, prefix: parentPrefix + sibling.name }
+              })
+          : []
         scene.value = null
       } else if (node.level !== 'district') {
         scene.value = { geo, dem, level: node.level }
         local.value = null
+        nearby.value = []
       }
       nodes.value = path
       return true
@@ -94,6 +108,7 @@ export function useMapNavigation() {
     choices,
     scene,
     local,
+    nearby,
     isAmapLevel,
     isSatellite,
     loading,

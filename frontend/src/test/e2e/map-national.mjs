@@ -32,6 +32,7 @@ await page.addInitScript((t) => localStorage.setItem('token', t), token)
 const crumb = page.locator('.map-crumb__item').last()
 const stats = page.locator('.map-stat__item b')
 const ready = page.locator('#elderMap.is-ready')
+const dotsFor = (code) => page.locator(`.map-elder-dot[data-region="${code}"]`)
 const capture = (name) => page.screenshot({ path: resolve(folder, name + '.jpg'), quality: 87 })
 async function choose(code) {
   await page.locator('.map-choices').selectOption(code)
@@ -77,9 +78,7 @@ async function district(code) {
   expect(result.center[0]).toBeCloseTo((w + e) / 2, 1)
   expect(result.center[1]).toBeCloseTo((s + n) / 2, 1)
   if (code !== '360102') {
-    await expect(stats.first()).toHaveText('0')
-    await expect(page.locator('.map-tip')).toHaveText('该区域暂无老人数据')
-    await expect(page.locator('.map-elder-dot')).toHaveCount(0)
+    await expect(dotsFor(code)).toHaveCount(0)
   }
 }
 try {
@@ -102,7 +101,7 @@ try {
   await capture('nanchang')
   await choose('360102')
   await expect(ready).toBeVisible({ timeout: 20000 })
-  await expect(page.locator('.map-elder-dot').first()).toBeVisible({ timeout: 15000 })
+  await expect(dotsFor('360102').first()).toBeVisible({ timeout: 15000 })
   await page.evaluate(() => {
     const proto = window.AMap.Map.prototype
     const add = proto.add
@@ -120,20 +119,18 @@ try {
     }
     if (code !== '360102') await jump('南昌市')
   }
-  const before = await stats.allTextContents()
   await page.evaluate(() => {
-    window.__testMap.setZoomAndCenter(9, [116.39, 28.24], true)
+    window.__testMap.setZoomAndCenter(14, [116.39, 28.24], true)
   })
-  await page.waitForTimeout(500)
-  expect(await stats.allTextContents()).toEqual(before)
+  await expect(stats).toHaveText(['0', '0', '0'])
   await page.evaluate(() => {
     window.__testMap.setZoomAndCenter(13, [115.91, 28.69], true)
   })
   await page.getByRole('button', { name: '标准', exact: true }).click()
   await page.waitForTimeout(850)
-  await page.locator('.map-elder-dot').first().click({ timeout: 4500 })
+  await dotsFor('360102').first().click({ timeout: 4500 })
   await expect(page.locator('.map-iw__link')).toBeVisible()
-  expect(await stats.allTextContents()).toEqual(before)
+  await expect(stats.first()).not.toHaveText('0')
   await page.locator('.map-iw__link').click()
   await page.waitForURL('**/home/elder/base**')
   const saved = await page.evaluate(() =>
@@ -241,7 +238,7 @@ try {
     console.log('Full coverage:', maps, 'terrain scenes,', counties, 'Jiangxi districts')
     await scene('320000')
   }
-  // Override only the test page response. No fixture changes to the database.
+  // Fixture addresses and their map coordinates are isolated to this page.
   const expert = { id: 1, name: '专家甲', title: 'PROFESSOR' }
   const caregiver = { id: 2, name: '陪护甲', title: 'CAREGIVER' }
   const mock = [
@@ -265,6 +262,19 @@ try {
   await page.route('**/api/map/elders', (route) =>
     route.fulfill({ json: { code: 200, data: mock } }),
   )
+  await page.evaluate(({ east, west }) => {
+    window.AMap.Geocoder.prototype.getLocation = function (address, callback) {
+      const hit = address.includes('测试社区')
+        ? { center: east, adcode: '360102' }
+        : address.includes('乙小区')
+          ? { center: west, adcode: '360103' }
+          : null
+      if (!hit) return callback('no_data', {})
+      callback('complete', {
+        geocodes: [{ adcode: hit.adcode, level: '小区', location: { lng: hit.center[0], lat: hit.center[1] } }],
+      })
+    }
+  }, { east: regions['360102'].center, west: regions['360103'].center })
   await jump('中国')
   await expect(stats).toHaveText(['8', '1', '1'])
   await expect(page.locator('.map-data-hint')).toContainText('待确认 3 人')
@@ -274,14 +284,30 @@ try {
   await expect(page.locator('.map-data-hint')).toContainText('待确认 1 人')
   await choose('360102')
   await expect(ready).toBeVisible()
-  await expect(stats).toHaveText(['2', '1', '1'])
-  await expect(page.locator('.map-data-hint')).toHaveText('未定位 1 人')
-  await expect(page.locator('.map-elder-dot')).toHaveCount(1)
-  await page.evaluate(() => {
-    window.__testMap.setZoomAndCenter(11, [113.9, 22.53], true)
-  })
-  await page.waitForTimeout(500)
-  await expect(stats).toHaveText(['2', '1', '1'])
+  await expect(page.locator('.map-data-hint')).toHaveText('东湖区有 1 位老人未定位')
+  await expect(dotsFor('360102')).toHaveCount(1)
+  await expect(dotsFor('360103')).toHaveCount(1)
+  const focus = (center, zoom = 16) =>
+    page.evaluate(({ center, zoom }) => window.__testMap.setZoomAndCenter(zoom, center, true), { center, zoom })
+  await focus(regions['360102'].center)
+  await expect(stats).toHaveText(['1', '1', '1'])
+  await expect(page.locator('.map-ratio__name')).toContainText('测试社区')
+  await focus([113.9, 22.53])
+  await expect(stats).toHaveText(['0', '0', '0'])
+  await focus(regions['360103'].center)
+  await expect(stats).toHaveText(['1', '1', '1'])
+  await expect(page.locator('.map-ratio__name')).toContainText('乙小区')
+  const neighborCenter = regions['360103'].center
+  const pixel = await page.evaluate((center) => {
+    const map = window.__testMap
+    map.setZoomAndCenter(10, center, true)
+    const { x, y } = map.lngLatToContainer(center)
+    const bounds = map.getContainer().getBoundingClientRect()
+    return { x: bounds.left + x, y: bounds.top + y }
+  }, neighborCenter)
+  await page.mouse.click(pixel.x, pixel.y, { button: 'right' })
+  await expect(crumb).toHaveText('西湖区')
+  await expect(ready).toBeVisible()
   await jump('中国')
   await scene('110000')
   await district('110105')

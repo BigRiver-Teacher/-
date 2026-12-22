@@ -8,14 +8,14 @@
     table-title="告警列表"
   >
     <template #header-actions>
-      <el-button plain @click="loadList">
+      <el-button plain :loading="loading" @click="loadList">
         <el-icon><Refresh /></el-icon>
         刷新
       </el-button>
     </template>
 
     <template #filters>
-      <el-form inline>
+      <el-form inline @submit.prevent>
         <el-form-item label="级别">
           <el-select v-model="filterPriority" placeholder="全部" clearable style="width: 130px">
             <el-option label="高" value="high" />
@@ -24,18 +24,43 @@
           </el-select>
         </el-form-item>
         <el-form-item label="状态">
-          <el-select v-model="filterStatus" placeholder="全部" clearable style="width: 130px">
+          <el-select
+            v-model="filterStatus"
+            placeholder="全部"
+            clearable
+            style="width: 130px"
+            @change="pendingFirst = false"
+          >
             <el-option label="待处理" value="pending" />
             <el-option label="处理中" value="processing" />
             <el-option label="已处理" value="resolved" />
             <el-option label="已忽略" value="ignored" />
           </el-select>
         </el-form-item>
+        <el-form-item label="位置">
+          <el-select
+            v-model="filterLocation"
+            placeholder="全部"
+            clearable
+            filterable
+            style="width: 200px"
+          >
+            <el-option
+              v-for="location in locations"
+              :key="location"
+              :label="location"
+              :value="location"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item>
+          <el-button @click="resetFilters">重置</el-button>
+        </el-form-item>
       </el-form>
     </template>
 
     <template #table>
-      <el-table :data="filteredList" v-loading="loading" border :row-class-name="rowClass">
+      <el-table :data="filteredList" v-loading="loading" border row-key="id" :row-class-name="rowClass">
         <template #empty>
           <el-empty description="暂无告警" :image-size="80" />
         </template>
@@ -45,7 +70,7 @@
         <el-table-column prop="elderlyName" label="老人" width="100" />
         <el-table-column label="类型" width="100">
           <template #default="{ row }">
-            <el-tag v-if="row.warningType === 'EMERGENCY'" type="danger" size="small" class="sos-tag">紧急呼救</el-tag>
+            <span v-if="row.warningType === 'EMERGENCY'" class="sos-text">紧急呼救</span>
             <span v-else>{{ typeText(row.warningType) }}</span>
           </template>
         </el-table-column>
@@ -92,7 +117,7 @@ import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import ListManagePage from '@/components/ListManagePage.vue'
-import { getAlertList, processAlert, ignoreAlert, type AlertVO } from '@/api/alert'
+import { fetchAlertPages, processAlert, ignoreAlert, type AlertVO } from '@/api/alert'
 import { getCaregiverMe } from '@/api/caregiverPortal'
 import { statusText as dictText, statusTagType } from '@/utils/statusText'
 
@@ -100,6 +125,9 @@ const list = ref<AlertVO[]>([])
 const loading = ref(false)
 const filterPriority = ref('')
 const filterStatus = ref('')
+const filterLocation = ref('')
+const pendingFirst = ref(false)
+const locationsSelected = ref(false)
 const processVisible = ref(false)
 const processForm = ref({ handleNote: '' })
 const currentAlert = ref<AlertVO | null>(null)
@@ -111,28 +139,85 @@ const priorityType = (p: string) => statusTagType(p, 'alertLevel') as any
 const statusText = (s: string) => dictText(s, 'alertStatus')
 const statusType = (s: string) => ({ PENDING: 'warning', PROCESSING: 'primary', RESOLVED: 'success', IGNORED: 'info' }[(s || '').toUpperCase()] as any || 'info')
 const fmt = (t?: string) => (t ? String(t).replace('T', ' ').slice(0, 16) : '-')
+const isPending = (alert: AlertVO) => alert.status === 'pending'
 
-const stats = computed(() => {
-  const locations = new Set(list.value.map((a) => a.location).filter(Boolean))
-  return [
-    { iconComponent: 'Bell', value: list.value.filter((a) => a.status === 'pending').length, label: '待处理', iconBgColor: '#fdf6ec', iconColor: '#e6a23c' },
-    { iconComponent: 'Warning', value: list.value.filter((a) => a.priority === 'high').length, label: '高级别', iconBgColor: '#fef0f0', iconColor: '#f56c6c' },
-    { iconComponent: 'Phone', value: list.value.filter((a) => a.warningType === 'EMERGENCY').length, label: '紧急呼救', iconBgColor: '#fef0f0', iconColor: '#f56c6c' },
-    { iconComponent: 'Location', value: locations.size, label: '涉及位置', iconBgColor: '#e6f7ff', iconColor: '#409eff' },
-  ]
-})
+const locations = computed(() =>
+  [...new Set(list.value.map((alert) => alert.location?.trim()).filter(Boolean))],
+)
+
+const stats = computed(() => [
+  {
+    iconComponent: 'Bell',
+    value: list.value.filter(isPending).length,
+    label: '待处理',
+    iconBgColor: '#fdf6ec',
+    iconColor: '#e6a23c',
+    pressed: pendingFirst.value,
+    cardBgColor: pendingFirst.value ? '#fdf0d9' : undefined,
+    onClick: togglePending,
+  },
+  {
+    iconComponent: 'Warning',
+    value: list.value.filter((alert) => alert.priority === 'high').length,
+    label: '高级别',
+    iconBgColor: '#fef0f0',
+    iconColor: '#f56c6c',
+    pressed: filterPriority.value === 'high',
+    cardBgColor: filterPriority.value === 'high' ? '#fce8e8' : undefined,
+    onClick: toggleHighPriority,
+  },
+  {
+    iconComponent: 'Phone',
+    value: list.value.filter((alert) => alert.warningType === 'EMERGENCY').length,
+    label: '紧急呼救',
+    iconBgColor: '#fef0f0',
+    iconColor: '#f56c6c',
+  },
+  {
+    iconComponent: 'Location',
+    value: locations.value.length,
+    label: '涉及位置',
+    iconBgColor: '#e6f7ff',
+    iconColor: '#409eff',
+    pressed: locationsSelected.value,
+    cardBgColor: locationsSelected.value ? '#dceeff' : undefined,
+    onClick: toggleLocations,
+  },
+])
 
 const filteredList = computed(() => {
-  return list.value.filter((a) => {
+  const matches = list.value.filter((a) => {
     if (filterPriority.value && a.priority !== filterPriority.value) return false
     if (filterStatus.value && a.status !== filterStatus.value) return false
-    return true
+    return !filterLocation.value || a.location?.trim() === filterLocation.value
   })
+  if (!pendingFirst.value) return matches
+  return matches.sort((a, b) => Number(isPending(b)) - Number(isPending(a)))
 })
 
-// SOS 紧急呼救行红色高亮 + 闪烁
+function togglePending() {
+  pendingFirst.value = !pendingFirst.value
+  if (pendingFirst.value && filterStatus.value !== 'pending') filterStatus.value = ''
+}
+
+function toggleHighPriority() {
+  filterPriority.value = filterPriority.value === 'high' ? '' : 'high'
+}
+
+function toggleLocations() {
+  locationsSelected.value = !locationsSelected.value
+}
+
+function resetFilters() {
+  filterPriority.value = ''
+  filterStatus.value = ''
+  filterLocation.value = ''
+  pendingFirst.value = false
+  locationsSelected.value = false
+}
+
 function rowClass({ row }: { row: AlertVO }) {
-  return row.warningType === 'EMERGENCY' && row.status === 'pending' ? 'sos-row' : ''
+  return pendingFirst.value && isPending(row) ? 'pending-row' : ''
 }
 
 async function loadMe() {
@@ -147,8 +232,9 @@ async function loadMe() {
 async function loadList() {
   loading.value = true
   try {
-    const res = await getAlertList({ page: 1, size: 100 })
-    if (res.data.code === 200) list.value = res.data.data?.list || []
+    list.value = await fetchAlertPages()
+  } catch {
+    // 请求层已显示错误，保留上次成功加载的告警。
   } finally {
     loading.value = false
   }
@@ -189,22 +275,25 @@ onMounted(() => {
 </script>
 
 <style scoped>
-:deep(.el-table .sos-row) {
-  background-color: #fef0f0 !important;
+.sos-text {
+  color: var(--el-color-danger-dark-2);
 }
-:deep(.el-table .sos-row td) {
-  animation: sos-blink 1.2s ease-in-out infinite;
+:deep(.el-table .pending-row .el-table__cell) {
+  background-color: #fff9ef;
+  animation: pending-pulse 0.8s ease-in-out 3;
 }
-@keyframes sos-blink {
+@keyframes pending-pulse {
   0%,
   100% {
-    background-color: #fef0f0;
+    background-color: #fff9ef;
   }
   50% {
-    background-color: #fde2e2;
+    background-color: #ffe7bc;
   }
 }
-.sos-tag {
-  animation: sos-blink 1.2s ease-in-out infinite;
+@media (prefers-reduced-motion: reduce) {
+  :deep(.el-table .pending-row .el-table__cell) {
+    animation: none;
+  }
 }
 </style>

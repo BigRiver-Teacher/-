@@ -71,6 +71,9 @@ interface StatItem {
   label: string
   iconBgColor: string
   iconColor: string
+  cardBgColor?: string
+  pressed?: boolean
+  onClick?: () => void
 }
 
 withDefaults(

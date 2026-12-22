@@ -16,6 +16,7 @@ function createMapApi() {
   class MapMock {
     center: [number, number]
     zoom: number
+    bounds = [114, 27, 117, 30]
     added: any[] = []
     removed: any[] = []
     handlers = new Map<string, Set<() => void>>()
@@ -24,10 +25,15 @@ function createMapApi() {
     setLimitBounds = vi.fn()
     setMapStyle = vi.fn()
     setFitView = vi.fn()
+    doubleClickZoom: boolean
     constructor(_element: HTMLElement, options: any) {
       this.center = options.center
       this.zoom = options.zoom
+      this.doubleClickZoom = options.doubleClickZoom ?? true
       maps.push(this)
+    }
+    containerToLngLat({ x, y }: { x: number; y: number }) {
+      return { lng: 115 + x / 100, lat: 28 + y / 100 }
     }
     getCenter() {
       return { lng: this.center[0], lat: this.center[1] }
@@ -36,9 +42,10 @@ function createMapApi() {
       return this.zoom
     }
     getBounds() {
+      const [west, south, east, north] = this.bounds
       return {
-        getSouthWest: () => ({ lng: 114, lat: 27 }),
-        getNorthEast: () => ({ lng: 117, lat: 30 }),
+        getSouthWest: () => ({ lng: west, lat: south }),
+        getNorthEast: () => ({ lng: east, lat: north }),
       }
     }
     add(overlays: any[]) {
@@ -54,6 +61,9 @@ function createMapApi() {
     }
     off(name: string, handler: () => void) {
       this.handlers.get(name)?.delete(handler)
+    }
+    emit(name: string) {
+      for (const handler of this.handlers.get(name) ?? []) handler()
     }
   }
   class OverlayMock {
@@ -190,20 +200,24 @@ describe('高德地图 composables', () => {
     expect(instance.map).toBeNull()
   })
 
-  async function mount(api: ReturnType<typeof createMapApi>['api']) {
+  async function mount(
+    api: ReturnType<typeof createMapApi>['api'],
+    onSelectRegion?: Parameters<typeof useAmapInstance>[2],
+    neighbors: (typeof region)[] = [],
+  ) {
     mockAmapLoad.mockResolvedValue(api as any)
     let instance!: ReturnType<typeof useAmapInstance>
     let points!: ReturnType<typeof useAmapPoints>
     const app = createApp({
       setup() {
-        instance = useAmapInstance(ref(document.createElement('div')), ref(false))
+        instance = useAmapInstance(ref(document.createElement('div')), ref(false), onSelectRegion)
         points = useAmapPoints(instance, vi.fn())
         onBeforeUnmount(instance.destroy)
         return () => null
       },
     })
     app.mount(document.createElement('div'))
-    await instance.ensure(region)
+    await instance.ensure(region, undefined, neighbors)
     return { app, instance, points }
   }
 
@@ -214,16 +228,17 @@ describe('高德地图 composables', () => {
     const outline = map.added[0]
     await points.render(region, [], new Map())
     expect(map.setFitView).toHaveBeenCalledWith([outline], true, expect.any(Array), 18)
-    expect(instance.geocoder.options.city).toBe('360102')
-    expect(instance.geocoder.getLocation).not.toHaveBeenCalled()
+    const geocoder = instance.geocoderFor('360102')
+    expect(geocoder.options.city).toBe('360102')
+    expect(geocoder.getLocation).not.toHaveBeenCalled()
     await points.render(region, [elder(1)], new Map([[1, '甲小区']]))
-    expect(instance.geocoder.getLocation).toHaveBeenCalledWith(
+    expect(geocoder.getLocation).toHaveBeenCalledWith(
       '江西省南昌市东湖区甲小区',
       expect.any(Function),
     )
     expect(map.added).toHaveLength(3)
     expect(map.setFitView).toHaveBeenCalledOnce()
-    expect(map.handlers.size).toBe(0)
+    expect(map.handlers.get('mapmove')?.size).toBe(1)
     await points.render(region, [elder(2)], new Map([[2, '乙小区']]))
     expect(map.removed).toEqual(map.added.slice(1, 3))
     await points.render(region, [], new Map())
@@ -244,7 +259,7 @@ describe('高德地图 composables', () => {
       null,
       { adcode: 360102, location },
     ]
-    instance.geocoder.getLocation.mockImplementation((_a, cb) =>
+    instance.geocoderFor('360102').getLocation.mockImplementation((_a, cb) =>
       cb('complete', { geocodes: [responses.shift()] }),
     )
     const list = Array.from({ length: 8 }, (_, i) => elder(i))
@@ -263,7 +278,7 @@ describe('高德地图 composables', () => {
     const { api, maps } = createMapApi()
     const { app, instance, points } = await mount(api)
     let finish!: (status: string, result: any) => void
-    instance.geocoder.getLocation.mockImplementation((_a, cb) => {
+    instance.geocoderFor('360102').getLocation.mockImplementation((_a, cb) => {
       finish = cb
     })
     const rendering = points.render(region, [elder(1)], new Map([[1, '甲小区']]))
@@ -274,5 +289,66 @@ describe('高德地图 composables', () => {
     expect(maps[0].destroy).toHaveBeenCalledOnce()
     expect(maps[0].added).toHaveLength(1)
     app.unmount()
+  })
+
+  it('在当前区没有老人时仍显示邻区点位，右键邻区复用底图并保留双击缩放', async () => {
+    const { api, maps } = createMapApi()
+    const neighbor = {
+      ...region,
+      node: { ...region.node, adcode: '360103', bounds: [115.75, 28.6, 115.85, 28.8] },
+      feature: {
+        ...region.feature,
+        properties: { adcode: 360103, name: '西湖区' },
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[[115.75, 28.6], [115.85, 28.6], [115.85, 28.8], [115.75, 28.8]]],
+        },
+      },
+      prefix: '江西省南昌市西湖区',
+    } satisfies typeof region
+    const select = vi.fn()
+    const { app, instance, points } = await mount(api, select, [neighbor])
+    const map = maps[0]
+    const geocoder = instance.geocoderFor('360103')
+    geocoder.getLocation.mockImplementation((_address, callback) =>
+      callback('complete', {
+        geocodes: [{ adcode: '360103', location: { lng: 115.8, lat: 28.7 } }],
+      }),
+    )
+    await points.render(region, [], new Map([[1, '甲小区']]), [
+      { region: neighbor, elders: [elder(1)] },
+    ])
+    expect(geocoder.getLocation).toHaveBeenCalledWith('江西省南昌市西湖区甲小区', expect.any(Function))
+    expect(map.added[2].options.content.dataset.region).toBe('360103')
+    expect(points.unlocated.value).toBe(0)
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    expect(points.visibleElders.value.map(({ id }) => id)).toEqual([1])
+    map.bounds = [115.85, 28.6, 115.96, 28.8]
+    map.emit('mapmove')
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    expect(points.visibleElders.value).toEqual([])
+    map.bounds = [115.79, 28.68, 115.81, 28.72]
+    map.emit('zoomchange')
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    expect(points.visibleElders.value.map(({ id }) => id)).toEqual([1])
+    expect(geocoder.getLocation).toHaveBeenCalledOnce()
+    expect(map.doubleClickZoom).toBe(true)
+    const contextMenu = (button: number, clientX: number) =>
+      new MouseEvent('contextmenu', { button, clientX, clientY: 70, cancelable: true })
+    instance.selectAtContextMenu(contextMenu(0, 80))
+    instance.selectAtContextMenu(contextMenu(2, 90))
+    expect(select).not.toHaveBeenCalled()
+    const rightClick = contextMenu(2, 80)
+    instance.selectAtContextMenu(rightClick)
+    expect(select).toHaveBeenCalledWith(neighbor)
+    expect(rightClick.defaultPrevented).toBe(true)
+
+    await instance.ensure(neighbor, undefined, [region])
+    expect(maps).toHaveLength(1)
+    expect(map.setFitView).toHaveBeenLastCalledWith([map.added[4]], false, expect.any(Array), 18)
+    expect(map.added[4].options.path).toEqual(neighbor.feature.geometry.coordinates)
+    app.unmount()
+    expect(map.handlers.get('mapmove')?.size).toBe(0)
+    expect(instance.viewport.value).toBeNull()
   })
 })
