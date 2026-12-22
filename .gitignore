@@ -35,7 +35,8 @@ logs/
 *.log
 uploads/
 outputs/
-backup/
+/backup/
+backend/backup/
 algorithm/uploads/
 algorithm/outputs/
 *.tsbuildinfo
