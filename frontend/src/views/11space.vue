@@ -11,10 +11,7 @@
           <el-icon><Plus /></el-icon>
           添加空间
         </el-button>
-        <el-button type="success" plain @click="handleExport">
-          <el-icon><Download /></el-icon>
-          导出报表
-        </el-button>
+        <ReportButton kind="space" :rows="filteredList" :selected="selectedForExport">导出 Excel</ReportButton>
         <el-button type="primary" plain @click="refreshData">
           <el-icon><Refresh /></el-icon>
           刷新
@@ -165,6 +162,7 @@
       <div v-else class="card-list">
         <div v-for="item in paginatedList" :key="item.code" class="space-card" :class="item.status">
           <div class="card-left">
+            <label class="export-check" @click.stop><input type="checkbox" v-model="selectedForExport" :value="item.id"/> 选中导出</label>
             <div class="card-icon" :class="getSafetyRatingClass(item.safetyRating)">
               {{ item.safetyRating }}
             </div>
@@ -637,6 +635,10 @@
 </template>
 
 <script setup lang="ts">
+import { watch } from 'vue'
+import ReportButton from '@/components/ReportButton.vue'
+const selectedForExport=ref<(number|string)[]>([])
+
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -917,9 +919,6 @@ function handleInspection(item) {
   inspectionDialogVisible.value = true
 }
 
-function handleExport() {
-  ElMessage.success('导出报表成功')
-}
 
 function resetFilter() {
   filterForm.building = ''
@@ -1048,9 +1047,11 @@ onMounted(() => {
   void getElderList({page:1,size:1000}).then(res => { elderOptions.value = res.data.data.list })
   void loadData()
 })
+watch(filterForm,()=>{selectedForExport.value=[]},{deep:true})
 </script>
 
 <style scoped>
+.export-check{display:inline-flex;align-items:center;white-space:nowrap;gap:4px;font-size:13px;color:#486480;cursor:pointer;margin:4px 10px 6px 0}
 .space-page {
   padding: 20px;
   background-color: #f0f2f5;

@@ -13,9 +13,9 @@
       <div class="stat-card total"><div class="stat-icon"><el-icon><Document /></el-icon></div>
         <div class="stat-info"><div class="stat-number">{{ elderStore.total }}</div><div class="stat-label">档案数量</div></div></div>
       <div class="stat-card new"><div class="stat-icon"><el-icon><Plus /></el-icon></div>
-        <div class="stat-info"><div class="stat-number">{{ deviceStore.stats.bindRate }}%</div><div class="stat-label">设备覆盖率</div></div></div>
+        <div class="stat-info"><div class="stat-number">{{ coverage?.total ? Math.round(100 * coverage.covered / coverage.total) + '%' : '暂无数据' }}</div><div class="stat-label">设备覆盖率</div></div></div>
       <div class="stat-card coverage"><div class="stat-icon"><el-icon><CircleCheck /></el-icon></div>
-        <div class="stat-info"><div class="stat-number">{{ deviceStore.stats.online }}</div><div class="stat-label">在线设备</div></div></div>
+        <div class="stat-info"><div class="stat-number">{{ coverage?.online ?? '暂无数据' }}</div><div class="stat-label">在线设备</div></div></div>
     </div>
 
     <!-- 筛选 -->
@@ -44,11 +44,13 @@
     <div class="table-section">
       <div class="table-header"><div class="table-title"><el-icon><List /></el-icon><span>老人列表</span><el-tag size="small" type="info">共 {{ elderStore.total }} 条</el-tag></div></div>
       <el-table :data="elderStore.elderList" stripe style="width: 100%" row-key="id" border v-loading="elderStore.loading">
+        <el-table-column prop="id" label="档案编号" width="96" align="center" />
         <el-table-column prop="name" label="姓名" width="80" align="center" />
         <el-table-column prop="gender" label="性别" width="70" align="center">
           <template #default="{ row }"><el-tag :type="statusText(row.gender, 'gender') === '女' ? 'danger' : 'primary'" size="small">{{ statusText(row.gender, 'gender') }}</el-tag></template>
         </el-table-column>
         <el-table-column prop="age" label="年龄" width="70" align="center" />
+        <el-table-column prop="community" label="社区" min-width="108" />
         <el-table-column prop="idCard" label="身份证号" width="170" align="center">
           <template #default="{ row }"><span style="font-family: monospace; font-size: 13px">{{ row.idCard }}</span></template>
         </el-table-column>
@@ -62,16 +64,27 @@
         <el-table-column prop="remark" label="备注" width="140" align="center">
           <template #default="{ row }"><span class="remark-text">{{ row.remark || '-' }}</span></template>
         </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right" align="center">
+        <el-table-column label="操作" width="270" fixed="right" align="center">
           <template #default="{ row }">
             <div class="action-buttons">
               <el-button size="small" type="primary" link @click="handleView(row)"><el-icon><View /></el-icon>详情</el-button>
+              <el-dropdown trigger="click" @command="path => router.push({ path, query: { elderId: row.id } })">
+                <el-button link type="primary" size="small">记录 ▾</el-button>
+                <template #dropdown><el-dropdown-menu>
+                  <el-dropdown-item command="/home/elder/gait">步态历史</el-dropdown-item>
+                  <el-dropdown-item command="/home/elder/fall-record">既往跌倒记录</el-dropdown-item>
+                  <el-dropdown-item command="/home/elder/health-note">健康备注</el-dropdown-item>
+                </el-dropdown-menu></template>
+              </el-dropdown>
               <el-button size="small" type="warning" link @click="handleEdit(row)"><el-icon><Edit /></el-icon>编辑</el-button>
               <el-button size="small" type="danger" link @click="handleDelete(row)"><el-icon><Delete /></el-icon>删除</el-button>
             </div>
           </template>
         </el-table-column>
       </el-table>
+      <el-pagination v-model:current-page="page" :page-size="PAGE_SIZE" :total="elderStore.total"
+        layout="total, prev, pager, next" hide-on-single-page style="margin-top: 16px; justify-content: flex-end"
+        @current-change="loadWithFilter" />
     </div>
 
     <!-- 添加/编辑弹框 -->
@@ -121,40 +134,56 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, onActivated, watch } from 'vue'
+import { ref, reactive, onDeactivated, onActivated, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { User, Refresh, Plus, View, Edit, Delete, Filter, Document, CircleCheck, List } from '@element-plus/icons-vue'
 import { useElderStore, GENDER_CODE, RESIDENCE_CODE } from '@/stores/elderData'
-import { useDeviceStore } from '@/stores/deviceStore'
-import type { ElderVO, ElderDTO } from '@/api/elder'
+import { getElderStats, type ElderCoverage, type ElderVO, type ElderDTO } from '@/api/elder'
 import { statusText } from '@/utils/statusText'
 import AddressInput from '@/components/AddressInput.vue'
 
 const route = useRoute()
 const router = useRouter()
 const elderStore = useElderStore()
-const deviceStore = useDeviceStore()
+const coverage = ref<ElderCoverage | null>(null)
+let revision = 0
 
 // ===== 筛选 =====
 const filterForm = reactive({ name: '', gender: '', residenceType: '' })
 
-const PAGE_SIZE = 200
+const page = ref(1)
+const PAGE_SIZE = 20
 
 /**
  * 带筛选条件加载：姓名走模糊匹配，性别/居住类型要转成库内编码
  * （页面显示「男/常住」，库里存的是 MALE/PERMANENT）。
  */
-function loadWithFilter() {
-  return elderStore.fetchElderList({
-    page: 1,
-    size: PAGE_SIZE,
+async function loadWithFilter(): Promise<boolean> {
+  const request = ++revision
+  const filters = {
     name: filterForm.name || undefined,
-    gender: filterForm.gender ? GENDER_CODE[filterForm.gender] : undefined,
-    residenceType: filterForm.residenceType
-      ? RESIDENCE_CODE[filterForm.residenceType]
-      : undefined,
-  })
+    gender: GENDER_CODE[filterForm.gender],
+    residenceType: RESIDENCE_CODE[filterForm.residenceType],
+  }
+  coverage.value = null
+  try {
+    const [, stats] = await Promise.all([
+      elderStore.fetchElderList({ ...filters, page: page.value, size: PAGE_SIZE }),
+      getElderStats(filters),
+    ])
+    if (request !== revision) return false
+    const last = Math.max(1, Math.ceil(elderStore.total / PAGE_SIZE))
+    if (page.value > last) {
+      page.value = last
+      return loadWithFilter()
+    }
+    coverage.value = stats.data.data
+    return true
+  } catch {
+    // 请求拦截器会展示实际失败原因。
+    return false
+  }
 }
 
 // 筛选条件变化后 300ms 重新向后端要数据
@@ -162,6 +191,7 @@ let filterTimer: ReturnType<typeof setTimeout> | null = null
 watch(
   filterForm,
   () => {
+    page.value = 1
     if (filterTimer) clearTimeout(filterTimer)
     filterTimer = setTimeout(() => { loadWithFilter() }, 300)
   },
@@ -188,10 +218,7 @@ const detailData = ref<ElderVO | null>(null)
 
 // ===== 加载 =====
 async function refreshData() {
-  // 刷新时保留当前筛选条件，否则会把列表打回全量/默认 10 条
-  await loadWithFilter()
-  await deviceStore.fetchStats()
-  ElMessage.success('数据已刷新')
+  if (await loadWithFilter()) ElMessage.success('数据已刷新')
 }
 
 function handleView(row: any) { detailData.value = row; detailVisible.value = true }
@@ -199,7 +226,7 @@ function handleView(row: any) { detailData.value = row; detailVisible.value = tr
 function handleAdd() {
   isEdit.value = false; editId.value = null; dialogTitle.value = '添加档案'
   Object.assign(formData, { name: '', gender: '', idCard: '', phone: '', age: undefined, ethnicity: '', address: '', residenceType: '常住', remark: '' })
-  formRef.value?.resetFields(); dialogVisible.value = true
+  formRef.value?.clearValidate(); dialogVisible.value = true
 }
 
 function handleEdit(row: any) {
@@ -238,7 +265,7 @@ async function submitForm() {
   finally { submitting.value = false }
 }
 
-function resetFilter() { filterForm.name = ''; filterForm.gender = ''; filterForm.residenceType = ''; loadWithFilter() }
+function resetFilter() { page.value = 1; filterForm.name = ''; filterForm.gender = ''; filterForm.residenceType = ''; loadWithFilter() }
 
 /** 从地图页跳转时携带 elderId：列表加载完成后自动打开对应老人的详情 */
 async function openElderFromQuery() {
@@ -268,13 +295,13 @@ async function openElderFromQuery() {
   }
 }
 
-onMounted(async () => {
-  await Promise.all([loadWithFilter(), deviceStore.fetchStats()])
+onActivated(async () => {
+  await loadWithFilter()
+  await openElderFromQuery()
 })
-
-// 页面被 keep-alive 缓存：再次从地图跳转回来时 onMounted 不会触发，需在激活时处理
-onActivated(() => {
-  void openElderFromQuery()
+onDeactivated(() => {
+  ++revision
+  if (filterTimer) clearTimeout(filterTimer)
 })
 </script>
 

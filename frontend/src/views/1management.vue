@@ -9,11 +9,7 @@
 
     <!-- 统计卡片 -->
     <div class="stats-grid">
-      <div
-        v-for="card in visibleStats"
-        :key="card.id"
-        :style="{ gridColumn: `span ${card.colspan}` }"
-      >
+      <div v-for="card in visibleStats" :key="card.id" :style="{ '--card-width': card.colspan }">
         <StatsCard
           :icon-component="card.icon"
           :value="card.value"
@@ -67,8 +63,8 @@
         </div>
         <div class="chart-box">
           <div class="chart-header">
-            <span class="chart-title">设备在线率</span
-            ><span class="chart-subtitle">设备在线/离线/故障分布</span>
+            <span class="chart-title">设备状态</span
+            ><span class="chart-subtitle">在线、离线及故障维修分布</span>
           </div>
           <div ref="deviceChartRef" class="chart-container"></div>
         </div>
@@ -77,7 +73,7 @@
         <div class="chart-box">
           <div class="chart-header">
             <span class="chart-title">设备趋势</span
-            ><span class="chart-subtitle">设备在线/告警趋势</span>
+            ><span class="chart-subtitle">按设备最后在线日期与告警日期统计</span>
           </div>
           <div ref="elderChartRef" class="chart-container"></div>
         </div>
@@ -112,7 +108,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { Link, Bell } from '@element-plus/icons-vue'
+import { ref, computed, onActivated, onDeactivated, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import * as echarts from 'echarts'
 import type { EChartsOption } from 'echarts'
@@ -140,9 +137,11 @@ const statsStore = useStatsStore()
 const userStore = useUserStore()
 const notificationStore = useNotificationStore()
 
-const userPic = 'https://cube.elemecdn.com/6/94/4d3ea53c084bad6931a56d5158a48jpeg.jpeg'
+const userPic = computed(() => userStore.avatarUrl)
 
 const iconComponents: Record<string, any> = {
+  Link,
+  Bell,
   User,
   Monitor,
   Connection,
@@ -159,28 +158,18 @@ const userDisplayName = computed(
 )
 const userRole = computed(() => userStore.userInfo?.role || '系统管理员')
 
-// ===== 统计卡片 —— 优先来自 statsStore，fallback 到 dashboardStore =====
-const visibleStats = computed(() => {
-  const statsCards = statsStore.managementStats
-  if (statsCards.length > 0) {
-    return statsCards.map((card) => ({
+// 配置只决定展示，实时指标始终按 ID 从统计接口取值。
+const visibleStats = computed(() =>
+  dashboardStore.visibleCards.map((card) => {
+    const stat = statsStore.managementStats.find((metric) => metric.id === card.id)
+    return {
+      ...stat,
       ...card,
-      colspan: 1,
-      icon: iconComponents[card.icon || 'Document'] || Document,
-    }))
-  }
-  return dashboardStore.visibleCards.map((card) => ({
-    id: card.id,
-    name: card.name,
-    value: card.value,
-    colspan: card.colspan,
-    color: card.color,
-    changeValue: undefined,
-    changeType: undefined,
-    changeLabel: undefined,
-    icon: iconComponents[card.icon] || Document,
-  }))
-})
+      value: stat?.value ?? '--',
+      icon: iconComponents[card.icon] || Document,
+    }
+  }),
+)
 
 // ===== 最近活动（来自通知列表） =====
 const recentActivities = computed(() => {
@@ -217,9 +206,9 @@ function createChartInstance(
   option: EChartsOption,
 ): echarts.ECharts | null {
   if (!container) return null
-  existing?.dispose()
-  const instance = echarts.init(container)
-  instance.setOption(option)
+  const instance = existing ?? echarts.init(container)
+  instance.setOption(option, true)
+  instance.resize()
   return instance
 }
 
@@ -292,7 +281,19 @@ function getDeviceOption(): EChartsOption {
         data: [
           { name: '在线', value: stats?.onlineDevices || 0 },
           { name: '离线', value: stats?.offlineDevices || 0 },
-          { name: '故障', value: stats?.faultDevices || 0 },
+          { name: '故障及维修', value: stats?.faultDevices || 0 },
+          {
+            name: '待启用及其他',
+            value: stats
+              ? Math.max(
+                  0,
+                  stats.totalDevices -
+                    stats.onlineDevices -
+                    stats.offlineDevices -
+                    stats.faultDevices,
+                )
+              : 0,
+          },
         ],
       },
     ],
@@ -308,7 +309,7 @@ function getElderOption(): EChartsOption {
     ;(alertTrend?.categories || []).forEach((x: string) => {
       if (!cats.includes(x)) cats.push(x)
     })
-    cats.sort()
+    // 后端已按时间排序，跨年时不能对 MM-dd 做字符串排序。
     const pick = (
       list:
         | { categories?: string[]; series?: Array<{ data?: Array<number | string> }> }
@@ -323,13 +324,13 @@ function getElderOption(): EChartsOption {
     const alertData = cats.map((c2) => pick(alertTrend, c2))
     return {
       tooltip: { trigger: 'axis' },
-      legend: { data: ['在线设备', '告警数量'], bottom: 0 },
+      legend: { data: ['最后在线设备', '告警数量'], bottom: 0 },
       grid: { left: 50, right: 20, top: 20, bottom: 40 },
       xAxis: { type: 'category', data: cats, axisLabel: { fontSize: 12, color: '#999' } },
       yAxis: { type: 'value', splitLine: { lineStyle: { color: '#f0f0f0', type: 'dashed' } } },
       series: [
         {
-          name: '在线设备',
+          name: '最后在线设备',
           type: 'line',
           data: onlineData,
           smooth: true,
@@ -389,21 +390,32 @@ function resizeCharts() {
   elderChartInstance?.resize()
 }
 
-onMounted(async () => {
+let active = false
+let revision = 0
+async function refreshOverview() {
+  const current = ++revision
+  await Promise.all([statsStore.fetchManagementStats(), statsStore.fetchDeviceTrends()])
+  await nextTick()
+  if (active && current === revision) initCharts()
+}
+onMounted(() => {
   dashboardStore.loadConfig()
-  // 并行加载所有数据
-  await Promise.all([
-    userStore.fetchUserInfo(),
-    statsStore.fetchManagementStats(),
-    statsStore.fetchDeviceTrends(),
-    notificationStore.fetchNotifications({ page: 1, size: 10 }),
-  ])
-  await nextTick(() => initCharts())
-  window.addEventListener('resize', resizeCharts, { passive: true } as AddEventListenerOptions)
+  userStore.fetchUserInfo()
+})
+onActivated(() => {
+  active = true
+  window.addEventListener('care-changed', refreshOverview)
+  window.addEventListener('resize', resizeCharts, { passive: true })
+  notificationStore.fetchNotifications({ page: 1, size: 10 })
+  refreshOverview()
+})
+onDeactivated(() => {
+  active = false
+  window.removeEventListener('care-changed', refreshOverview)
+  window.removeEventListener('resize', resizeCharts)
 })
 
 onUnmounted(() => {
-  window.removeEventListener('resize', resizeCharts, { passive: true } as AddEventListenerOptions)
   trendChartInstance?.dispose()
   deviceChartInstance?.dispose()
   elderChartInstance?.dispose()
@@ -439,6 +451,10 @@ onUnmounted(() => {
   font-size: 14px;
   color: #999;
   padding-left: 34px;
+}
+.stats-grid > div {
+  min-width: 0;
+  grid-column: span min(var(--card-width), var(--columns, 4));
 }
 .stats-grid {
   display: grid;
@@ -649,7 +665,8 @@ onUnmounted(() => {
 }
 @media (max-width: 1200px) {
   .stats-grid {
-    grid-template-columns: repeat(2, 1fr);
+    --columns: 2;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .quick-section {
     flex-direction: column;
@@ -674,7 +691,8 @@ onUnmounted(() => {
 }
 @media (max-width: 768px) {
   .stats-grid {
-    grid-template-columns: 1fr;
+    --columns: 1;
+    grid-template-columns: minmax(0, 1fr);
   }
   .quick-grid {
     grid-template-columns: repeat(2, 1fr);

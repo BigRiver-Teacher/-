@@ -1,21 +1,28 @@
-import chinaSource from './china.json'
-import demMeta from './jiangxi-dem.json'
-import demUrl from './jiangxi-dem.png'
-import jiangxiSource from './jiangxi.json'
-
-export interface GeoProperties {
-  adcode: number
+export type Coordinate = [number, number]
+export type Bounds = [west: number, south: number, east: number, north: number]
+export interface RegionNode {
+  adcode: string
   name: string
-  level?: string
-  parent?: { adcode: number }
-  center?: [number, number]
-  centroid?: [number, number]
+  level: 'country' | 'province' | 'city' | 'district'
+  parent: string | null
+  center: Coordinate
+  bounds: Bounds
+  children: string[]
+  hasChildren: boolean
 }
+export type Regions = Record<string, RegionNode>
 
 export interface GeoFeature {
   type: 'Feature'
-  properties: GeoProperties
-  geometry: unknown
+  properties: {
+    adcode: number | string
+    name: string
+    center?: Coordinate
+    centroid?: Coordinate
+  }
+  geometry:
+    | { type: 'Polygon'; coordinates: Coordinate[][] }
+    | { type: 'MultiPolygon'; coordinates: Coordinate[][][] }
 }
 
 export interface GeoCollection {
@@ -23,75 +30,150 @@ export interface GeoCollection {
   features: GeoFeature[]
 }
 
-/** 江西省经纬度网格高程（米），第 0 行在最北端；由参考工程 scripts/build-jiangxi-dem.mjs 生成 */
 export interface DemGrid {
-  bounds: [lon0: number, lat0: number, lon1: number, lat1: number]
+  bounds: Bounds
   width: number
   height: number
   elevation: Float32Array
 }
 
-let demRequest: Promise<DemGrid> | null = null
+interface DemMetadata extends Omit<DemGrid, 'elevation'> {
+  adcode: string
+  minElevation: number
+  maxElevation: number
+  encoding: string
+  crs: string
+}
 
-async function decodeDem(): Promise<DemGrid> {
-  const response = await fetch(demUrl)
-  if (!response.ok) throw new Error(`地形高程数据加载失败：HTTP ${response.status}`)
-  const bitmap = await createImageBitmap(await response.blob(), {
+export class RegionCache<T> {
+  private entries = new Map<string, T>()
+  get(code: string) {
+    const value = this.entries.get(code)
+    if (value !== undefined) this.set(code, value)
+    return value
+  }
+  set(code: string, value: T) {
+    this.entries.delete(code)
+    this.entries.set(code, value)
+    if (this.entries.size > 4) this.entries.delete(this.entries.keys().next().value!)
+  }
+}
+
+const grids = new RegionCache<DemGrid>()
+const collections = new RegionCache<GeoCollection>()
+
+async function resource(path: string, signal: AbortSignal) {
+  const response = await fetch(import.meta.env.BASE_URL + 'geo/' + path, { signal })
+  if (!response.ok) throw new Error('地图资源加载失败 ' + response.status)
+  return response
+}
+
+export async function loadRegions(signal: AbortSignal): Promise<Regions> {
+  const { regions, crs } = await (await resource('manifest.json', signal)).json()
+  if (crs !== 'GCJ-02' || regions?.['100000']?.level !== 'country')
+    throw new Error('行政区索引无效')
+  for (const [code, node] of Object.entries(regions as Regions)) {
+    if (
+      !/^\d{6}$/.test(code) ||
+      node.adcode !== code ||
+      !node.name ||
+      !node.bounds?.every(Number.isFinite) ||
+      !node.center?.every(Number.isFinite) ||
+      node.hasChildren !== Boolean(node.children.length) ||
+      node.children.some((child) => regions[child]?.parent !== code)
+    )
+      throw new Error('行政区索引不完整')
+  }
+  return regions
+}
+
+export async function loadBoundaries(
+  node: RegionNode,
+  signal: AbortSignal,
+): Promise<GeoCollection> {
+  const cached = collections.get(node.adcode)
+  if (cached) return cached
+  const response = await resource('boundaries/' + node.adcode + '.json', signal)
+  const geo: GeoCollection = await response.json()
+  const codes = new Set(node.hasChildren ? node.children : [node.adcode])
+  for (const feature of geo.features) {
+    const code = String(feature.properties.adcode)
+    if (node.level === 'country' && code === '100000_JD') continue
+    const { type, coordinates } = feature.geometry
+    if (!codes.delete(code) || !['Polygon', 'MultiPolygon'].includes(type) || !coordinates.length) {
+      throw new Error('行政区边界与索引不一致')
+    }
+    const polygons = type === 'Polygon' ? [coordinates] : coordinates
+    for (const polygon of polygons) {
+      if (
+        !polygon.length ||
+        polygon.some(
+          (ring) =>
+            ring.length < 3 ||
+            ring.some(
+              ([lng, lat]) =>
+                !Number.isFinite(lng) ||
+                !Number.isFinite(lat) ||
+                lng < 70 ||
+                lng > 140 ||
+                lat < 0 ||
+                lat > 55,
+            ),
+        )
+      ) {
+        throw new Error('无效边界坐标')
+      }
+    }
+  }
+  if (codes.size || geo.type !== 'FeatureCollection') throw new Error('缺少行政区边界')
+  signal.throwIfAborted()
+  collections.set(node.adcode, geo)
+  return geo
+}
+
+export async function loadDem(node: RegionNode, signal: AbortSignal): Promise<DemGrid> {
+  const cached = grids.get(node.adcode)
+  if (cached) return cached
+  const base = 'terrain/' + node.adcode
+  const [meta, blob]: [DemMetadata, Blob] = await Promise.all([
+    resource(base + '.json', signal).then((r) => r.json()),
+    resource(base + '.png', signal).then((r) => r.blob()),
+  ])
+  const { width, height, bounds, minElevation, maxElevation } = meta
+  if (
+    node.adcode !== meta.adcode ||
+    meta.encoding !== 'sqrt8' ||
+    meta.crs !== 'GCJ-02' ||
+    !Number.isFinite(maxElevation - minElevation) ||
+    minElevation >= maxElevation ||
+    bounds.length !== 4 ||
+    bounds.some((v, i) => v !== node.bounds[i]) ||
+    Math.max(width, height) > 2048
+  ) {
+    throw new Error('区域高程参数无效')
+  }
+  const bitmap = await createImageBitmap(blob, {
     colorSpaceConversion: 'none',
     premultiplyAlpha: 'none',
   })
-
-  const canvas = document.createElement('canvas')
-  canvas.width = bitmap.width
-  canvas.height = bitmap.height
-  const context = canvas.getContext('2d', { willReadFrequently: true })
-  if (!context) throw new Error('当前浏览器不支持 Canvas 2D，无法解码地形高程')
-  context.drawImage(bitmap, 0, 0)
-  bitmap.close()
-
-  const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
-  const elevation = new Float32Array(canvas.width * canvas.height)
-  for (let index = 0; index < elevation.length; index += 1) {
-    elevation[index] = (pixels[index * 4] / 255) ** 2 * demMeta.maxElevation
+  try {
+    signal.throwIfAborted()
+    if (bitmap.width !== width || bitmap.height !== height) throw new Error('高程尺寸不匹配')
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    if (!context) throw new Error('无法解码地形高程')
+    context.drawImage(bitmap, 0, 0)
+    const pixels = context.getImageData(0, 0, width, height).data
+    const elevation = new Float32Array(width * height)
+    for (let i = 0; i < elevation.length; i++) {
+      elevation[i] = minElevation + (pixels[i * 4] / 255) ** 2 * (maxElevation - minElevation)
+    }
+    const dem = { bounds, width, height, elevation }
+    grids.set(node.adcode, dem)
+    return dem
+  } finally {
+    bitmap.close()
   }
-
-  return {
-    bounds: demMeta.bounds as DemGrid['bounds'],
-    width: canvas.width,
-    height: canvas.height,
-    elevation,
-  }
-}
-
-/** 高程图只解码一次；失败时清空缓存，下次进入大屏可重试 */
-export function loadJiangxiDem() {
-  demRequest ??= decodeDem().catch((error: unknown) => {
-    demRequest = null
-    throw error
-  })
-  return demRequest
-}
-
-/**
- * 全国省级轮廓（来源：https://geo.datav.aliyun.com/areas_v3/bound/100000_full.json）。
- * 原始文件 35 个 feature，其中最后一个是"南海九段线"（name 为空、adcode 为 100000_JD），
- * 只剩细长多边形、无名称，会拉长投影并把空标签塞进布局，这里直接过滤掉，仅保留 34 个省级行政区。
- */
-export const chinaGeo: GeoCollection = {
-  type: 'FeatureCollection',
-  features: (chinaSource as unknown as GeoCollection).features.filter(
-    (feature) => !!feature.properties.name,
-  ),
-}
-
-/** 江西省 11 个设区市 */
-export const jiangxiGeo = jiangxiSource as unknown as GeoCollection
-
-const cityLoaders = import.meta.glob<{ default: GeoCollection }>('./city-*.json')
-
-/** 市级（区县）轮廓；未收录的城市返回 null，由调用方给出提示 */
-export async function loadCityGeo(code: string): Promise<GeoCollection | null> {
-  const loader = cityLoaders[`./city-${code}.json`]
-  if (!loader) return null
-  return (await loader()).default as unknown as GeoCollection
 }

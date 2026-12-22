@@ -27,14 +27,31 @@ public class PrivateFiles {
     public record Stored(String key, String name, String type) {}
 
     public Stored store(String folder, MultipartFile file, boolean imagesOnly) {
+        return store(folder, file, imagesOnly, false);
+    }
+
+    public Stored storeCommunity(long record, MultipartFile file) {
+        return store("community/" + record, file, false, true);
+    }
+
+    public Stored storeIntervention(long record, MultipartFile file) {
+        return store("intervention/" + record, file, false, true);
+    }
+
+    private Stored store(String folder, MultipartFile file, boolean imagesOnly, boolean community) {
         if (file == null || file.isEmpty() || file.getSize() > 10485760)
             throw new BusinessException(400, "附件不能为空且不能超过10MB");
         String name = Objects.toString(file.getOriginalFilename(), "").replace('\\','/');
         name = name.substring(name.lastIndexOf('/') + 1);
-        if (name.isBlank() || name.length() > 255) throw new BusinessException(400, "文件名无效");
+        if (name.isBlank() || name.length() > 255 || name.chars().anyMatch(Character::isISOControl)) throw new BusinessException(400, "文件名无效");
         try {
             byte[] bytes = file.getBytes();
-            String type = contentType(bytes, imagesOnly);
+            String type = community && isMp4(bytes) ? "video/mp4" : contentType(bytes, imagesOnly);
+            if (community && (name.lastIndexOf('.') <= 0 || !type.equals(communityType(name))
+                    || (file.getContentType() != null && !"application/octet-stream".equals(file.getContentType())
+                    && !type.equalsIgnoreCase(file.getContentType()))))
+                throw new BusinessException(400, "文件内容与扩展名不匹配");
+            if (folder.startsWith("intervention/")) validateDocument(type, bytes);
             String key = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
             Path target = root.resolve(folder).resolve(key);
             Files.createDirectories(target.getParent());
@@ -50,6 +67,63 @@ public class PrivateFiles {
         } catch (IOException | NoSuchAlgorithmException ex) {
             throw new BusinessException(500, "保存附件失败", ex);
         }
+    }
+
+    public static String communityType(String name) {
+        return switch (name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT)) {
+            case "jpg", "jpeg" -> "image/jpeg";
+            case "png" -> "image/png";
+            case "pdf" -> "application/pdf";
+            case "mp4" -> "video/mp4";
+            default -> throw new BusinessException(400, "仅支持 JPEG、PNG、PDF 和 MP4");
+        };
+    }
+
+    private static void validateDocument(String type, byte[] bytes) {
+        if ("application/pdf".equals(type)) {
+            try (var doc = org.apache.pdfbox.Loader.loadPDF(bytes)) {
+                if (doc.getNumberOfPages() < 1 || doc.getPage(0) == null) throw new IOException();
+            } catch (IOException | RuntimeException invalid) {
+                throw new BusinessException(400, "PDF 无有效页面、已加密或无法读取");
+            }
+        }
+        if ("video/mp4".equals(type)) {
+            var data = java.nio.ByteBuffer.wrap(bytes);
+            if (!hasBox(data, 0, data.limit(), "mdat") || !hasBox(data, 0, data.limit(), "moov/trak/mdia/hdlr"))
+                throw new BusinessException(400, "MP4 缺少有效的视频轨道或媒体数据");
+        }
+    }
+
+    // Check ISO BMFF box boundaries, allowing extended sizes and a final box to EOF.
+    private static boolean hasBox(java.nio.ByteBuffer data, int offset, int end, String path) {
+        int type = java.nio.ByteBuffer.wrap(path.getBytes(java.nio.charset.StandardCharsets.US_ASCII)).getInt();
+        while (end - offset >= 8) {
+            long size = Integer.toUnsignedLong(data.getInt(offset));
+            int header = size == 1 ? 16 : 8;
+            if (end - offset < header) return false;
+            if (size == 1) size = data.getLong(offset + 8);
+            else if (size == 0) size = end - offset;
+            if (size < header || size > end - offset) return false;
+            if (data.getInt(offset + 4) == type) {
+                int body = offset + header;
+                if (path.length() > 4) {
+                    if (hasBox(data, body, offset + (int)size, path.substring(5))) return true;
+                } else if (path.equals("mdat")) {
+                    if (size > header) return true;
+                } else if (size >= header + 12 && data.getInt(body + 8) == 0x76696465) return true; // vide
+            }
+            offset += (int)size;
+        }
+        return false;
+    }
+
+    private static boolean isMp4(byte[] bytes) {
+        if (bytes.length < 24) return false;
+        var header = java.nio.ByteBuffer.wrap(bytes);
+        int size = header.getInt();
+        return size >= 16 && size <= bytes.length && header.getInt() == 0x66747970
+                && Set.of("isom", "iso2", "mp41", "mp42", "avc1", "M4V ").contains(
+                new String(bytes, 8, 4, java.nio.charset.StandardCharsets.US_ASCII));
     }
 
     private static String contentType(byte[] data, boolean imagesOnly) throws IOException {

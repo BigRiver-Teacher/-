@@ -24,6 +24,33 @@ public class DataScopeUtil {
 
     @Resource
     private UserMapper userMapper;
+    @Resource private com.example.elderly.mapper.ElderMapper elderMapper;
+
+    /** 仅对已按数据范围筛选的历史记录，在缺少快照姓名时按档案 ID 补充显示。 */
+    public <T> void fillMissingNames(List<T> rows, java.util.function.Function<T, Long> elderId,
+            java.util.function.Function<T, String> name, java.util.function.BiConsumer<T, String> assign) {
+        var missing = rows.stream().filter(row -> elderId.apply(row) != null &&
+                !org.springframework.util.StringUtils.hasText(name.apply(row))).toList();
+        if (missing.isEmpty()) return;
+        var ids = missing.stream().map(elderId).distinct().toList();
+        var names = new java.util.HashMap<Long, String>();
+        for (var elder : elderMapper.selectBatchIds(ids)) {
+            if (Integer.valueOf(0).equals(elder.getDeleted())) names.put(elder.getId(), elder.getName());
+        }
+        for (T row : missing) assign.accept(row, names.get(elderId.apply(row)));
+    }
+
+    /** 新增业务记录只能关联仍在服务范围内的有效档案，姓名以档案为准。 */
+    public String requireElderName(Long elderId) {
+        if (elderId == null || elderId <= 0) throw new BusinessException(400, "请选择老人档案");
+        assertElderAccessible(elderId);
+        var elder = elderMapper.selectById(elderId);
+        if (elder == null || Integer.valueOf(1).equals(elder.getDeleted())) {
+            throw new BusinessException(404, "老人档案不存在或已删除");
+        }
+        return elder.getName();
+    }
+
     @Resource private org.springframework.jdbc.core.JdbcTemplate db;
     @Resource
     private ElderCaregiverMapper elderCaregiverMapper;

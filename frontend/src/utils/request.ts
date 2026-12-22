@@ -81,9 +81,12 @@ request.interceptors.response.use(
     // 成功时返回整个 AxiosResponse（调用方通过 res.data.data 取业务数据）
     return response
   },
-  (error: AxiosError<Result>) => {
+  async (error: AxiosError<Result>) => {
     const status = error.response?.status
-    const msg = error.response?.data?.message
+    let msg = error.response?.data?.message
+    if (error.response?.data instanceof Blob && error.response.data.type.includes('json')) {
+      try { msg = JSON.parse(await error.response.data.text()).message } catch { /* 使用 HTTP 提示 */ }
+    }
 
     switch (status) {
       case 401:

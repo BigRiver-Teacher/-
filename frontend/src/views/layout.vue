@@ -9,26 +9,25 @@
       </div>
       <nav class="menu">
         <el-menu
+          ref="sidebarMenu"
           :default-active="route.path"
-          :default-openeds="defaultOpeneds"
           @select="handleSelect"
           unique-opened
           background-color="#001529"
           text-color="rgba(255,255,255,0.65)"
           active-text-color="#fff"
         >
-          <el-menu-item v-for="item in careMenu" :key="item.path" :index="item.path"><el-icon><component :is="item.icon"/></el-icon>{{ item.name }}</el-menu-item>
-          <!-- ★ 侧边栏由后端动态菜单驱动（按角色），本地配置仅作兜底 -->
-          <template v-for="item in sidebarMenuItems" :key="item.id">
+          <template v-for="item in sidebarMenuItems" :key="item.path">
             <el-sub-menu
-              v-if="item.children && item.children.length"
-              :index="item.path || String(item.id)"
+              v-if="item.children?.length"
+              :index="item.path"
+              :class="{ 'parent-active': activeGroup?.path === item.path }"
             >
               <template #title>
                 <el-icon><component :is="item.icon || 'Menu'" /></el-icon>
                 <span>{{ item.name }}</span>
               </template>
-              <el-menu-item v-for="child in item.children" :key="child.id" :index="child.path">
+              <el-menu-item v-for="child in item.children" :key="child.path" :index="child.path">
                 <el-icon><component :is="child.icon || 'Menu'" /></el-icon>
                 <span>{{ child.name }}</span>
               </el-menu-item>
@@ -90,7 +89,6 @@
                   v-model="searchKeyword"
                   placeholder="搜索菜单..."
                   size="small"
-                  @input="handleSearch"
                   clearable
                 />
                 <el-icon class="close-search" @click="searchVisible = false">
@@ -100,7 +98,7 @@
               <div v-if="searchResults.length > 0" class="search-results">
                 <div
                   v-for="item in searchResults"
-                  :key="item.index"
+                  :key="item.path"
                   class="search-result-item"
                   @click="selectSearchResult(item)"
                 >
@@ -161,7 +159,7 @@
           <!-- 用户下拉菜单 -->
           <el-dropdown trigger="click" @command="handleUserCommand" class="user-dropdown">
             <span class="user-info" :aria-label="displayName">
-              <el-avatar :size="32" :src="user_pic" />
+              <el-avatar :size="32" :src="userStore.avatarUrl" />
               <span class="admin-name">{{ displayName }}</span>
               <el-icon class="dropdown-arrow"><ArrowDown /></el-icon>
             </span>
@@ -171,6 +169,7 @@
                   <el-icon><Avatar /></el-icon>
                   <span>个人中心</span>
                 </el-dropdown-item>
+                <el-dropdown-item v-if="canEditSidebar" command="sidebar">侧边栏自定义</el-dropdown-item>
                 <el-dropdown-item v-if="isAdmin" command="settings">
                   <el-icon><Setting /></el-icon>
                   <span>账号设置</span>
@@ -218,15 +217,15 @@
 
       <!-- 内容区域 -->
       <section class="content">
-        <nav v-if="careMenu.length || isElder" class="care-mobile" aria-label="智慧照护">
+        <nav v-if="menuStore.mobileLinks.length || isElder" class="care-mobile" aria-label="智慧照护">
           <el-button
-            v-for="item in careMenu"
+            v-for="item in menuStore.mobileLinks"
             :key="item.path"
             :icon="item.icon"
             :type="route.path === item.path ? 'primary' : 'default'"
             :aria-current="route.path === item.path ? 'page' : undefined"
             @click="router.push(item.path)"
-          >{{ item.path === '/care/visits' && isElder ? '家人照护' : item.name }}</el-button>
+          >{{item.name}}</el-button>
           <el-button v-if="isElder" type="danger" icon="PhoneFilled" :loading="sosLoading" @click="handleSos">紧急呼叫</el-button>
         </nav>
         <WorkSummary
@@ -306,7 +305,8 @@ import WorkSummary from './care/WorkSummary.vue'
 import './care/care.css'
 import { RouterView, useRouter, useRoute } from 'vue-router'
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox, type MenuInstance } from 'element-plus'
+import { layoutPaths, type SidebarEntry } from '@/utils/adminSidebar'
 import request from '../utils/request'
 import { useMenuStore } from '@/stores/menuStore'
 import { useNotificationStore } from '@/stores/notificationStore'
@@ -338,10 +338,10 @@ const notificationStore = useNotificationStore()
 // ===== 用户 Store（顶栏用户名/角色） =====
 const userStore = useUserStore()
 
-// 顶栏显示名：优先真实姓名，其次账号，兜底「管理员」
+// 顶栏优先显示真实姓名，其次显示账号
 const displayName = computed(() => {
   const info: any = userStore.userInfo
-  return info?.realName || info?.username || '管理员'
+  return info?.realName || info?.username || '用户'
 })
 
 // ===== 各端个人主页路径（按角色分发） =====
@@ -355,11 +355,11 @@ const ROLE_PROFILE: Record<string, string> = {
 }
 
 function currentRole(): string {
-  return (userStore.userInfo as any)?.role || localStorage.getItem('role') || 'admin'
+  return (userStore.userInfo as any)?.role || localStorage.getItem('role') || ''
 }
 
 function getProfilePath(): string {
-  return ROLE_PROFILE[currentRole()] || '/home/profile'
+  return ROLE_PROFILE[currentRole()] || '/login'
 }
 
 const isAdmin = computed(() => {
@@ -404,52 +404,41 @@ async function confirmSos(){
   }
 }
 
-// ===== 侧边栏菜单（优先后端动态菜单，兜底本地配置） =====
-const careEnabled=ref(false)
-const careMenu = computed(()=>{
-  if(!careEnabled.value)return []
-  const role=currentRole()
-  const items=[{path:'/care/work',icon:'List',name:'工作中心'}]
-  if(['admin','staff','supervisor'].includes(role)) items.push({path:'/care/primary',icon:'User',name:'主责护工'})
-  if(role!=='elder') items.push({path:'/care/risk',icon:'Warning',name:'老人风险管理'})
-  if(role!=='expert') items.push({path:'/care/alerts',icon:'Bell',name:role==='elder'?'求助进度':'告警处置流程'})
-  if(role!=='expert')items.push({path:'/care/visits',icon:'Calendar',name:role==='elder'?'今日照护与历史服务':'陪护服务管理'})
-  if(['admin','staff','supervisor'].includes(role))items.push({path:'/care/consent',icon:'Camera',name:'服务照片授权'})
-  return items
-})
-const sidebarMenuItems = computed(() => {
-  if (menuStore.dynamicSidebarItems.length > 0) {
-    return menuStore.dynamicSidebarItems as any
-  }
-  return menuStore.sidebarItems.map((item: any) => ({
-    id: item.id,
-    name: item.name,
-    icon: item.icon,
-    path: item.route || item.path || '',
-    children: item.children?.map((c: any) => ({
-      id: c.id,
-      name: c.name,
-      icon: c.icon,
-      path: c.route || c.path || '',
-    })),
-  }))
-})
+// 菜单、快捷入口、面包屑与搜索共享当前角色的授权范围。
+const careEnabled=computed(()=>menuStore.careEnabled)
+
+const sidebarMenu = ref<MenuInstance>()
+const canEditSidebar=computed(()=>menuStore.defaults.some(item=>item.path==='/home/custom/sidebar'||item.children?.some(child=>child.path==='/home/custom/sidebar')))
+const sidebarMenuItems=computed(()=>menuStore.sidebar)
+
+const searchableMenus = computed(() => sidebarMenuItems.value.flatMap(
+  item => item.children?.length ? item.children : [item],
+))
+const activeGroup = computed(() => sidebarMenuItems.value.find(
+  item => item.children?.some(child => child.path === route.path),
+))
+// 搜索、标签切换及浏览器前进后退也要展开目标分组，等异步菜单渲染完成再调用。
+watch([() => route.path, () => activeGroup.value?.path], async ([, group]) => {
+  // 首次进入子页时，Element Plus 在 mounted 阶段才注册子菜单。
+  await nextTick()
+  if (group && group === activeGroup.value?.path) sidebarMenu.value?.open(group)
+}, { flush: 'post' })
 
 // 面包屑和标签共享当前菜单名称，刷新后按最新的菜单和路由配置重新计算。
 function pageName(path: string) {
-  return careMenu.value.find(item => item.path === path)?.name ||
-    menuStore.findMenuNameByPath(path) || String(router.resolve(path).meta.title || path)
+  return searchableMenus.value.find(item => item.path === path)?.name || String(router.resolve(path).meta.title || path)
 }
 const breadcrumbCurrent = computed(() => pageName(route.path))
-const breadcrumbParent = computed(() => sidebarMenuItems.value.find(
-  item => item.children?.some(child => child.path === route.path),
-)?.name || '')
+const breadcrumbParent = computed(() => activeGroup.value?.name || '')
 
 // ===== 用户下拉菜单 =====
 const handleUserCommand = (command: string) => {
   switch (command) {
     case 'profile':
       goToProfile()
+      break
+    case 'sidebar':
+      if (canEditSidebar.value) router.push('/home/custom/sidebar')
       break
     case 'settings':
       if (isAdmin.value) {
@@ -465,18 +454,12 @@ const handleUserCommand = (command: string) => {
 
 // 仅恢复当前角色可访问的布局子页面。详情参数由地址栏保留，不写入标签缓存。
 const owner = userStore.userInfo!
-const allowedPaths = new Set(router.getRoutes().filter(record => {
-  if (!record.meta.title || record.redirect || record.name === 'NotFound') return false
-  const target = router.resolve(record.path)
-  const roles = target.meta.roles as string[] | undefined
-  return target.matched.length > 1 && !!roles?.includes(owner.role)
-}).map(record => record.path))
+const allowedPaths = layoutPaths(router, owner.role)
 const paths = ref(restorePaths(owner, allowedPaths))
 const activeTab = computed(() => route.path)
 const tabs = computed(() => paths.value.map(path => ({ path, name: pageName(path) })))
 const tabsContainerRef = ref<HTMLElement | null>(null)
-const defaultOpeneds = ref(['/home/elder', '/home/alert', '/home/system', '/home/custom'])
-const user_pic = 'https://cube.elemecdn.com/6/94/4d3ea53c084bad6931a56d5158a48jpeg.jpeg'
+
 
 // 让成功导航后的实际路由统一驱动标签，覆盖菜单、搜索、通知和浏览器前进后退。
 watch(activeTab, async path => {
@@ -521,49 +504,25 @@ const handleSelect = (path: string) => {
 // ===== 搜索功能 =====
 const searchVisible = ref(false)
 const searchKeyword = ref('')
-const searchResults = ref([])
 const searchInput = ref(null)
-
-// 可搜索菜单：从当前端动态菜单拍平出叶子节点（name + path）
-const searchableMenus = computed(() => {
-  const result: { name: string; path: string }[] = []
-  const walk = (nodes: any[]) => {
-    for (const n of nodes) {
-      if (n.children?.length) {
-        walk(n.children)
-      } else if (n.path) {
-        result.push({ name: n.name, path: n.path })
-      }
-    }
-  }
-  walk(menuStore.dynamicSidebarItems as any[])
-  return result
+const searchResults = computed(() => {
+  const keyword = searchKeyword.value.trim().toLowerCase()
+  return keyword ? searchableMenus.value.filter(item => item.name.toLowerCase().includes(keyword)) : []
 })
 
 function toggleSearch() {
   searchVisible.value = !searchVisible.value
   if (searchVisible.value) {
     searchKeyword.value = ''
-    searchResults.value = []
     setTimeout(() => {
       searchInput.value?.focus()
     }, 100)
   }
 }
 
-function handleSearch() {
-  if (!searchKeyword.value.trim()) {
-    searchResults.value = []
-    return
-  }
-  const keyword = searchKeyword.value.trim().toLowerCase()
-  searchResults.value = searchableMenus.value.filter((item) => item.name.toLowerCase().includes(keyword))
-}
-
-function selectSearchResult(item) {
+function selectSearchResult(item: SidebarEntry) {
   searchVisible.value = false
   searchKeyword.value = ''
-  searchResults.value = []
   router.push(item.path)
 }
 
@@ -637,17 +596,12 @@ const handleClickOutside = (event) => {
 
 // ✅ 修复：组件挂载
 onMounted(() => {
-  // 加载后端动态菜单（按角色）；本地配置仅作兜底
-  menuStore.dynamicMenus = []
-  menuStore.fetchDynamicMenus()
-  menuStore.loadConfig()
-  void get<{enabled:boolean}>('/care/config').then(config=>{
-    careEnabled.value=config.enabled
-    if (!config.enabled) {
-      paths.value = paths.value.filter(path => !path.startsWith('/care/'))
-      if (route.path.startsWith('/care/')) router.replace(getProfilePath())
+  void menuStore.initialize(allowedPaths,()=>get<{enabled:boolean}>('/care/config')).then(()=>{
+    if(!careEnabled.value){
+      paths.value=paths.value.filter(path=>!path.startsWith('/care/'))
+      if(route.path.startsWith('/care/'))router.replace(getProfilePath())
     }
-  }).catch(()=>{careEnabled.value=false})
+  })
   refreshMail()
   window.addEventListener('care-changed',refreshMail)
   window.addEventListener('focus',updateCount)

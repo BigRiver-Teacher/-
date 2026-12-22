@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.*;
 
 @Tag(name = "自定义配置")
 @RestController
+@com.example.elderly.annotation.RequireRole({"admin","staff"})
 @RequiredArgsConstructor
 @RequestMapping("/api/custom")
 public class CustomConfigController {
@@ -43,18 +44,21 @@ public class CustomConfigController {
         customConfigService.resetDashboard();
         return Result.success(true);
     }
+    @com.example.elderly.annotation.RequireRole({"admin","staff","expert","supervisor","caregiver","elder"})
     @GetMapping("/mobile")
-    public Result<MobileConfigDTO> getMobile(){
-        return Result.success(customConfigService.getMobileConfig());
+    public Result<MobileConfigDTO> getMobile(@RequestParam(required=false) String role){
+        return Result.success(customConfigService.getMobileConfig(role));
     }
+    @com.example.elderly.annotation.RequireRole({"admin"})
     @PutMapping("/mobile")
-    public Result<Boolean> saveMobile(@RequestBody MobileConfigDTO dto){
-       customConfigService.saveMobileConfig(dto);
+    public Result<Boolean> saveMobile(@RequestParam(required=false) String role,@RequestBody MobileConfigDTO dto){
+       customConfigService.saveMobileConfig(role,dto);
        return Result.success(true);
     }
+    @com.example.elderly.annotation.RequireRole({"admin"})
     @PostMapping("/mobile/reset")
-    public Result<Boolean> resetMobile(){
-        customConfigService.resetMobile();
+    public Result<Boolean> resetMobile(@RequestParam(required=false) String role){
+        customConfigService.resetMobile(role);
         return Result.success(true);
     }
 }

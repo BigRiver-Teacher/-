@@ -10,6 +10,7 @@ export interface FallVO {
   date: string
   location: string
   cause: string
+  recoveryDate?:string | null
   severity: string
   status: string
   elderId?: number
@@ -19,7 +20,7 @@ export interface FallVO {
 }
 
 // ===== 跌倒记录列表（分页） =====
-export function getFallList(params?: { page?: number; size?: number; elderName?: string }) {
+export function getFallList(params?: { page?: number; size?: number; elderId?: number; elderName?: string }) {
   return request.get<Result<PageVO<FallVO>>>('/fall/list', { params })
 }
 

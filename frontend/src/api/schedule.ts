@@ -4,6 +4,7 @@ import type { Result, PageVO } from '@/utils/request'
 // ===== 类型定义 =====
 export interface ScheduleTaskVO {
   id: number
+  businessType?: string
   taskCode: string
   taskType: string
   elderName: string | null
@@ -22,7 +23,12 @@ export interface ScheduleTaskVO {
 }
 
 export interface ScheduleTaskQueryDTO {
-  date: string
+  date?: string
+  startDate?: string
+  endDate?: string
+  taskType?: string
+  taskStatus?: string
+  elderName?: string
   page?: number
   size?: number
 }
@@ -37,6 +43,12 @@ export interface ProcessTaskDTO {
 // ===== 按日期查询任务（分页） =====
 export function getScheduleTasks(params: ScheduleTaskQueryDTO) {
   return request.get<Result<PageVO<ScheduleTaskVO>>>('/schedule/tasks', { params })
+}
+
+export function getScheduleStats(params: ScheduleTaskQueryDTO) {
+  return request.get<Result<{ total: number; urgent: number; pending: number; completed: number }>>(
+    '/schedule/tasks/stats', { params },
+  )
 }
 
 // ===== 任务详情 =====

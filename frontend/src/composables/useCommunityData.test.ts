@@ -110,7 +110,10 @@ describe('useCommunityData', () => {
       reviewTime: '2026-12-19 10:00:00',
       rejectReason: '需要补充材料',
     })
-    expect(data.stats).toMatchObject({ pendingReview: 0, completed: 2 })
+    expect(data.stats).toMatchObject({ total: 1, pendingReview: 0, completed: 1 })
+    data.filterForm.elderName = ''
+    await Promise.resolve()
+    expect(data.stats).toMatchObject({ total: 2, pendingReview: 0, completed: 2 })
   })
 
   it('preserves the existing list and exposes load errors', async () => {

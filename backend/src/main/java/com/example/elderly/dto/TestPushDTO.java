@@ -7,8 +7,11 @@ import lombok.Data;
 @Data
 @Schema(description = "测试推送请求")
     public class TestPushDTO {
-    @Schema(description = "推送渠道")
+    @NotBlank(message="请选择渠道")
     private String channel;
-    @NotBlank(message="接收人不能为空")
-    private String recerver;
+    @com.fasterxml.jackson.annotation.JsonAlias({"recerver", "receiver"})
+    private String elderName;
+    @NotBlank(message="请输入测试内容")
+    @jakarta.validation.constraints.Size(max=500)
+    private String content;
 }

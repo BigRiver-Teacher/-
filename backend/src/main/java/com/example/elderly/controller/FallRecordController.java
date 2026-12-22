@@ -27,6 +27,10 @@ import org.springframework.web.bind.annotation.*;
 public class FallRecordController {
     private final IFallRecordService iFallRecordService;
     @jakarta.annotation.Resource private com.example.elderly.util.DataScopeUtil scope;
+    @GetMapping("/stats")
+    public Result<java.util.Map<String,Object>> stats(FallRecordQueryDTO dto) {
+        return Result.success(iFallRecordService.stats(dto));
+    }
     @GetMapping("/list")
     public Result<PageResult<FallVO>> list(@Validated FallRecordQueryDTO dto){
         IPage<FallRecord> page = iFallRecordService.pageList(dto);
@@ -54,12 +58,15 @@ public class FallRecordController {
         vo.setId(r.getId());
         vo.setElderName(r.getElderName());
         vo.setDate(r.getFallTime());
+        vo.setRecoveryDate(r.getRecoveryDate());
         vo.setLocation(r.getLocation());
         vo.setCause(r.getCause());
         vo.setSeverity(r.getSeverity());
         vo.setStatus(r.getRecoverStatus());
         vo.setElderId(r.getElderId());
         vo.setHandler(r.getHandler());
+        vo.setInjuryPart(r.getInjuryPart());
+        vo.setTreatment(r.getTreatment());
         vo.setRemark(r.getTreatment());
         return vo;
     }

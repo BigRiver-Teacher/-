@@ -30,6 +30,7 @@ public class AlarmFlow implements WorkItem.Source {
         db.update("INSERT INTO alert_action_log(alert_id,actor_id,actor_name,action,node,note) VALUES(?,?,?,?,?,?)",
             id,a==null?null:a.id(),a==null?"系统":a.name(),action,node,note);
     }
+    public void notifyAlert(long id) { notices.alertManagers(id); }
     public boolean enabled(){return settings.isEnabled();}
 
     @Transactional
@@ -45,7 +46,7 @@ public class AlarmFlow implements WorkItem.Source {
         logAction(id,a,"CREATE","WAIT",source);
         if(owner!=0){
             notices.send(owner,"alarm:"+id,"紧急告警待接单",link(id));
-            logAction(id,null,"NOTIFY","WAIT","已向主责护工发出通知");
+            logAction(id,null,"NOTIFY","WAIT","已按偏好处理主责护工通知");
         }
         if(owner==0 || notices.supervisors(elder).isEmpty()) escalate(id,elder,"WAIT",owner==0?"缺少有效主责护工":"未匹配社区主管",true);
         notices.family(elder,"alarm-family:"+id,"紧急求助已受理",link(id));

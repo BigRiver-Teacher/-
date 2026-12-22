@@ -5,43 +5,25 @@ import type { MapElder } from '@/utils/mapStatistics'
 interface UseMapEldersOptions {
   elders: Ref<MapElder[]>
   loading: Ref<boolean>
-  isAmapLevel: Ref<boolean>
-  isMapReady: () => boolean
-  renderVisiblePoints: () => Promise<void>
 }
 
 export function useMapElders(options: UseMapEldersOptions) {
   const loaded = ref(false)
   let syncTimer: ReturnType<typeof setTimeout> | null = null
-  let syncing = false
+  const loadFailed = ref(false)
+  let revision = 0
 
   async function load() {
+    const current = ++revision
     try {
       const response = await request.get('/map/elders')
-      options.elders.value = response.data?.data || []
-    } catch {
-      // Keep existing data when the backend is unavailable.
-    } finally {
-      loaded.value = true
-    }
-  }
-
-  async function sync() {
-    if (syncing || options.loading.value) return
-    syncing = true
-    try {
-      const response = await request.get('/map/elders')
+      if (current !== revision) return
       const next: MapElder[] = response.data?.data || []
-      if (JSON.stringify(next) === JSON.stringify(options.elders.value)) return
-      options.elders.value = next
+      if (JSON.stringify(next) !== JSON.stringify(options.elders.value)) options.elders.value = next
+      loadFailed.value = false
       loaded.value = true
-      if (options.isAmapLevel.value && options.isMapReady()) {
-        await options.renderVisiblePoints()
-      }
     } catch {
-      // Keep the current map visible if a refresh fails.
-    } finally {
-      syncing = false
+      if (current === revision) loadFailed.value = true
     }
   }
 
@@ -49,7 +31,7 @@ export function useMapElders(options: UseMapEldersOptions) {
     if (syncTimer) clearTimeout(syncTimer)
     syncTimer = setTimeout(() => {
       syncTimer = null
-      void sync()
+      if (!options.loading.value) void load()
     }, 300)
   }
 
@@ -63,10 +45,11 @@ export function useMapElders(options: UseMapEldersOptions) {
   })
 
   onBeforeUnmount(() => {
+    revision++
     window.removeEventListener('focus', scheduleSync)
     document.removeEventListener('visibilitychange', onVisibilityChange)
     if (syncTimer) clearTimeout(syncTimer)
   })
 
-  return { loaded, load }
+  return { loaded, loadFailed, load }
 }

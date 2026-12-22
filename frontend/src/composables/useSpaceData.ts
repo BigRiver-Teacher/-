@@ -1,3 +1,4 @@
+import {collectPages} from '@/utils/reportRows'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { getSpaceList } from '@/api/space'
 import { formatDateTime, parseJsonArray } from '@/utils/serializedFields'
@@ -73,14 +74,12 @@ export function useSpaceData() {
   })
 
   function updateStats() {
-    Object.assign(stats, calculateSpaceStats(spaceList.value))
+    Object.assign(stats, calculateSpaceStats(filteredList.value))
   }
 
   async function loadData() {
     try {
-      const response = await getSpaceList(buildSpaceQuery(filterForm))
-      const data = response.data.data
-      spaceList.value = (data.list || []).map(mapSpace)
+      spaceList.value=(await collectPages(getSpaceList,buildSpaceQuery(filterForm))).map(mapSpace)
       updateStats()
     } catch {
       // 错误已由响应拦截器统一提示，保留当前页面数据。
@@ -114,6 +113,7 @@ export function useSpaceData() {
       list = list.filter((item) => item.elderName && item.elderName.includes(filterForm.elderName))
     return list
   })
+  watch(filteredList,updateStats)
   const total = computed(() => filteredList.value.length)
   const paginatedList = computed(() => {
     const start = (currentPage.value - 1) * pageSize.value

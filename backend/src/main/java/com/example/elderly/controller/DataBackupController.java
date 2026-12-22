@@ -24,6 +24,17 @@ public class DataBackupController {
 
     private final IDataBackupService dataBackupService;
 
+    private final com.example.elderly.service.BackupPlanner planner;
+
+    @GetMapping("/plan")
+    public Result<java.util.Map<String,Object>> plan(){return Result.success(planner.details());}
+
+    @PutMapping("/plan")
+    public Result<Void> plan(@RequestBody com.example.elderly.service.BackupPlanner.Plan plan){
+        planner.save(plan);
+        return Result.success();
+    }
+
     @GetMapping("/list")
     public Result<PageResult<DataBackup>> list(PageQueryDTO dto) {
         IPage<DataBackup> page = dataBackupService.pageList(dto);
@@ -37,9 +48,8 @@ public class DataBackupController {
     }
 
     @GetMapping("/download/{id}")
-    public Result<Void> download(@PathVariable Long id, HttpServletResponse response) {
+    public void download(@PathVariable Long id, HttpServletResponse response) {
         dataBackupService.downloadBackup(id, response);
-        return Result.success();
     }
 
     @PostMapping("/restore/{id}")

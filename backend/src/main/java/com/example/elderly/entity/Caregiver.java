@@ -10,10 +10,13 @@ import java.time.LocalDateTime;
 @Data
 public class Caregiver {
     @Schema(description = "主键ID")
+    @com.baomidou.mybatisplus.annotation.TableId(type=com.baomidou.mybatisplus.annotation.IdType.AUTO)
     private Long id;
     @NotBlank(message = "姓名不能为空")
     @Schema(description = "姓名")
     private String name;
+    @jakarta.validation.constraints.Pattern(regexp="MALE|FEMALE|UNKNOWN",message="性别无效")
+    private String gender;
     @NotBlank(message = "年龄不能为空")
     @Schema(description = "年龄")
     private Integer age;

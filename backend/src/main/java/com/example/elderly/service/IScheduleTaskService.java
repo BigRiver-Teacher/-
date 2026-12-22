@@ -9,6 +9,8 @@ import com.example.elderly.entity.ScheduleTask;
 public interface IScheduleTaskService extends IService<ScheduleTask> {
     IPage<ScheduleTask> taskPage(ScheduleTaskQueryDTO dto);
 
+    java.util.Map<String, Long> taskStats(ScheduleTaskQueryDTO dto);
+
     /** 创建任务（任务下发 / 用药与日程设置） */
     Long createTask(ScheduleTaskCreateDTO dto);
 

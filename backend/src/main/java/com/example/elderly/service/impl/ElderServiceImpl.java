@@ -1,6 +1,7 @@
 package com.example.elderly.service.impl;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import java.util.Map;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.example.elderly.dto.ElderDTO;
@@ -29,11 +30,9 @@ public class ElderServiceImpl extends ServiceImpl<ElderMapper, Elder> implements
     @Resource
     private DataScopeUtil dataScopeUtil;
 
-    @Override
-    public PageVO<Elder> listPage(Integer page, Integer size, String name, String phone,
-                                 String gender, String residenceType) {
-        Page<Elder> pageObj = new Page<>(page, size);
-        LambdaQueryWrapper<Elder> wrapper = new LambdaQueryWrapper<>();
+    private QueryWrapper<Elder> filters(String name, String phone, String gender, String residenceType) {
+        var conditions = new QueryWrapper<Elder>();
+        var wrapper = conditions.lambda();
         wrapper.like(StringUtils.hasText(name),
                 Elder::getName,name);
         wrapper.like(StringUtils.hasText(phone),
@@ -54,7 +53,28 @@ public class ElderServiceImpl extends ServiceImpl<ElderMapper, Elder> implements
                 wrapper.in(Elder::getId, elderIds);
             }
         }
+        wrapper.eq(Elder::getDeleted, 0);
+        return conditions;
+    }
+
+    @Override
+    public Map<String, Object> stats(String name, String phone, String gender, String residenceType) {
+        return baseMapper.deviceCoverage(filters(name, phone, gender, residenceType));
+    }
+
+    @Override
+    public PageVO<Elder> listPage(Integer page, Integer size, String name, String phone,
+                                 String gender, String residenceType) {
+        Page<Elder> pageObj = new Page<>(page, size);
+        var wrapper = filters(name, phone, gender, residenceType).lambda().orderByAsc(Elder::getId);
         Page<Elder> elderPage = baseMapper.selectPage(pageObj, wrapper);
+        if (!elderPage.getRecords().isEmpty()) {
+            var records = elderPage.getRecords();
+            var communities = new java.util.HashMap<Long, String>();
+            baseMapper.communities(records.stream().map(Elder::getId).toList())
+                    .forEach(row -> communities.put(row.getId(), row.getCommunity()));
+            records.forEach(row -> row.setCommunity(communities.get(row.getId())));
+        }
         PageVO<Elder> vo = new PageVO<>();
         vo.setTotal(elderPage.getTotal());
         vo.setList(elderPage.getRecords());
@@ -147,6 +167,8 @@ public class ElderServiceImpl extends ServiceImpl<ElderMapper, Elder> implements
         if (elderIds != null && !elderIds.contains(id)) {
             return null;
         }
+        if (Integer.valueOf(1).equals(elder.getDeleted())) return null;
+        baseMapper.communities(List.of(id)).forEach(row -> elder.setCommunity(row.getCommunity()));
         return elder;
     }
 }

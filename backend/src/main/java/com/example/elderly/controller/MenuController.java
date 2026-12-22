@@ -19,6 +19,12 @@ import java.util.List;
 public class MenuController {
     private final MenuService menuService;
 
+    @GetMapping("/role/{role}")
+    @com.example.elderly.annotation.RequireRole({"admin"})
+    public Result<List<Menu>> forRole(@org.springframework.web.bind.annotation.PathVariable String role) {
+        return Result.success(menuService.menusForRole(role));
+    }
+
     @GetMapping
     public Result<List<Menu>> getDynamicMenu(){
         Long loginUserId = SecurityUtil.getLoginUserId();

@@ -1,44 +1,104 @@
-import { computed, ref } from 'vue'
-import type { MapLevel } from '@/components/screen3d/mapScene'
+import { computed, ref, shallowRef } from 'vue'
+import {
+  loadBoundaries,
+  loadDem,
+  loadRegions,
+  type DemGrid,
+  type GeoCollection,
+  type RegionNode,
+  type Regions,
+} from '@/assets/geo'
+import { COUNTRY, regionPath, type LocalRegion } from '@/utils/regionIndex'
 
-export interface RegionNode {
-  name: string
-  keyword: string
+interface Scene {
+  geo: GeoCollection
+  dem: DemGrid | null
+  level: Exclude<RegionNode['level'], 'district'>
 }
 
 export function useMapNavigation() {
-  const nodes = ref<RegionNode[]>([{ name: '中国', keyword: '' }])
-  const activeCommunity = ref('')
+  const regions = shallowRef<Regions>({})
+  const nodes = shallowRef<RegionNode[]>([])
+  const scene = shallowRef<Scene | null>(null)
+  const local = shallowRef<LocalRegion | null>(null)
+  const current = computed(() => nodes.value.at(-1))
+  const choices = computed(() => current.value?.children.map((code) => regions.value[code]) ?? [])
+  const isAmapLevel = computed(() => !!local.value)
   const isSatellite = ref(true)
+  const loading = ref(false)
+  const failure = ref('')
+  let request: AbortController | null = null
 
-  const viewLevel = computed(() => nodes.value.length - 1)
-  const currentRegionName = computed(() => activeCommunity.value || nodes.value[viewLevel.value].name)
-  const isAmapLevel = computed(() => viewLevel.value >= 3)
-  const sceneLevel = computed<MapLevel>(() =>
-    viewLevel.value === 0 ? 'country' : viewLevel.value === 1 ? 'province' : 'city',
-  )
-
-  function jumpTo(index: number): boolean {
-    if (index >= nodes.value.length - 1) return false
-    nodes.value = nodes.value.slice(0, index + 1)
-    return true
+  function cancel() {
+    request?.abort()
+    loading.value = false
   }
 
-  function goUp(): boolean {
-    if (nodes.value.length <= 1) return false
-    nodes.value = nodes.value.slice(0, -1)
-    return true
+  // Commit path, data and map mode together, only after boundaries have passed validation.
+  async function navigate(adcode: string, openLocal = false) {
+    cancel()
+    request = new AbortController()
+    const { signal } = request
+    loading.value = true
+    failure.value = ''
+    try {
+      if (!regions.value[COUNTRY]) {
+        const index = await loadRegions(signal)
+        signal.throwIfAborted()
+        regions.value = index
+      }
+      const path = regionPath(regions.value, adcode)
+      const node = path.at(-1)!
+      const district = node.level === 'district'
+      const owner = district ? path.at(-2)! : node
+      const showLocal = district || (openLocal && !node.hasChildren)
+      const [geo, dem] = await Promise.all([
+        loadBoundaries(owner, signal),
+        showLocal ? null : loadDem(node, signal).catch(() => null),
+      ])
+      signal.throwIfAborted()
+      if (showLocal) {
+        const feature = geo.features.find((f) => String(f.properties.adcode) === adcode)
+        if (!feature) throw new Error('缺少所选区域轮廓')
+        local.value = {
+          node,
+          feature,
+          prefix: path
+            .slice(1)
+            .map((n) => n.name)
+            .join(''),
+        }
+        scene.value = null
+      } else if (node.level !== 'district') {
+        scene.value = { geo, dem, level: node.level }
+        local.value = null
+      }
+      nodes.value = path
+      return true
+    } catch {
+      if (!signal.aborted) {
+        failure.value = regions.value[COUNTRY] ? '区域边界加载失败' : '行政区索引加载失败'
+        request?.abort()
+        loading.value = false
+      }
+      return false
+    } finally {
+      if (!signal.aborted) loading.value = false
+    }
   }
 
   return {
+    regions,
     nodes,
-    activeCommunity,
-    isSatellite,
-    viewLevel,
-    currentRegionName,
+    current,
+    choices,
+    scene,
+    local,
     isAmapLevel,
-    sceneLevel,
-    jumpTo,
-    goUp,
+    isSatellite,
+    loading,
+    failure,
+    navigate,
+    cancel,
   }
 }

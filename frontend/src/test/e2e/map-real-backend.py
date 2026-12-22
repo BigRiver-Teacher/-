@@ -13,7 +13,7 @@ import websocket
 FRONTEND = os.environ.get("E2E_FRONTEND_ORIGIN", "http://127.0.0.1:4174")
 BACKEND = os.environ.get("E2E_BACKEND_ORIGIN", "http://127.0.0.1:8081")
 PORT = int(os.environ.get("E2E_BROWSER_DEBUG_PORT", "9224"))
-EDGE = os.environ.get("EDGE_EXECUTABLE", "C:/Program Files (x86)/Microsoft/Edge/Application/159.0.4402.55/msedge.exe")
+EDGE = os.environ.get("EDGE_EXECUTABLE", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe")
 PROFILE = os.environ.get("E2E_BROWSER_PROFILE", os.path.join(os.environ["TEMP"], "elderly-care-e2e-map"))
 PASSWORD = os.environ.get("E2E_PASSWORD", "123456")
 
@@ -161,7 +161,7 @@ try:
                 response = event["params"].get("response", {})
                 url = response.get("url", "")
                 if "/api/map/elders" in url or "amap.com" in url or "autonavi.com" in url:
-                    map_api_responses.append({"url": url, "status": response.get("status")})
+                    map_api_responses.append({"url": url.split("?", 1)[0], "status": response.get("status")})
             elif method == "Runtime.exceptionThrown":
                 detail = event["params"].get("exceptionDetails", {})
                 if detail.get("url", "").startswith("chrome-extension://"):
@@ -188,15 +188,15 @@ try:
     page.wait_for("performance.getEntriesByType('resource').some(x=>x.name.includes('webapi.amap.com/loader.js') || x.name.includes('webapi.amap.com/maps'))", "AMap script request", 25)
     page.wait_for("performance.getEntriesByType('resource').some(x=>x.name.includes('restapi.amap.com/v3/geocode/geo'))", "AMap geocoder request", 25)
     page.wait_for("performance.getEntriesByType('resource').some(x=>/webrd0|wprd0|is.autonavi.com/.test(x.name))", "AMap tile request", 25)
-    page.wait_for("document.querySelectorAll('#elderMap .amap-marker').length>0", "elder map overlays", 25)
+    page.wait_for("document.querySelectorAll('#elderMap .map-elder-dot').length>0", "elder map overlays", 25)
     time.sleep(3)
     capture_events(0.3)
 
-    district = json.loads(page.evaluate("JSON.stringify({crumbs:[...document.querySelectorAll('.map-crumb__item')].map(x=>x.innerText.trim()),elders:document.querySelector('.map-stat__item b')?.innerText,markers:document.querySelectorAll('#elderMap .amap-marker').length})"))
+    district = json.loads(page.evaluate("JSON.stringify({crumbs:[...document.querySelectorAll('.map-crumb__item')].map(x=>x.innerText.trim()),elders:document.querySelector('.map-stat__item b')?.innerText,markers:document.querySelectorAll('#elderMap .map-elder-dot').length})"))
     assert any("江西省" in value for value in district["crumbs"])
     assert any("南昌市" in value for value in district["crumbs"])
     assert any("东湖区" in value for value in district["crumbs"])
-    assert int(district["elders"]) >= 1, "District viewport statistics should include the fixture elder"
+    assert int(district["elders"]) >= 1, "Selected district statistics should include the fixture elder"
 
     def click_button(label):
         expression = "(()=>{const e=[...document.querySelectorAll('button')].find(x=>x.innerText.trim()===" + json.dumps(label) + ");if(!e||e.disabled)return false;e.click();return true})()"
@@ -205,9 +205,9 @@ try:
         capture_events(0.2)
 
     click_button("标准")
-    page.wait_for("document.querySelectorAll('#elderMap .amap-marker').length>0", "standard map remains rendered")
+    page.wait_for("document.querySelectorAll('#elderMap .map-elder-dot').length>0", "standard map remains rendered")
     click_button("卫星")
-    page.wait_for("document.querySelectorAll('#elderMap .amap-marker').length>0", "satellite map remains rendered")
+    page.wait_for("document.querySelectorAll('#elderMap .map-elder-dot').length>0", "satellite map remains rendered")
     click_button("返回上级")
     page.wait_for("document.querySelectorAll('.map-crumb__item').length===3", "return to Nanchang")
 

@@ -10,6 +10,7 @@ import com.example.elderly.entity.Device;
 import com.example.elderly.vo.DeviceVO;
 
 public interface IDeviceService extends IService<Device> {
+    java.util.Map<String,Object> stats(DeviceQueryDTO dto);
     PageResult<DeviceVO> listDevice(DeviceQueryDTO dto);
     void addDevice(DeviceSaveDTO dto);
     void updateDevice(Long id,DeviceUpdateDTO dto);

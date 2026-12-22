@@ -19,7 +19,7 @@ const routeEntries = (await Promise.all(Object.entries(manifest)
   .sort((a, b) => b.bytes - a.bytes)
 
 const important = Object.entries(manifest)
-  .filter(([key, value]) => /echarts|geo-|ScreenMap|city-360100|index-.*\.js|router-.*\.js/.test(value.file))
+  .filter(([key, value]) => /echarts|Echart-map|ScreenMap|index-.*\.js|router-.*\.js/.test(value.file))
   .map(async ([key, value]) => ({
     key,
     file: value.file,

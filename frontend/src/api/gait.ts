@@ -29,6 +29,7 @@ export interface GaitDTO {
 export function getGaitList(params?: {
   page?: number
   size?: number
+  elderId?: number
   name?: string
   result?: string
 }) {

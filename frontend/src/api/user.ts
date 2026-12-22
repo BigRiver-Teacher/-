@@ -33,6 +33,16 @@ export interface UserQueryDTO {
 }
 
 // ===== 获取当前用户信息 =====
+export function updateProfile(data: { realName: string; email: string }) {
+  return request.put<Result<UserInfoVO>>('/user/profile', data)
+}
+export function changePassword(data: {
+  oldPassword: string
+  newPassword: string
+  confirmPassword: string
+}) {
+  return request.put<Result<void>>('/user/password', data)
+}
 export function getUserProfile() {
   return request.get<Result<UserInfoVO>>('/user/profile')
 }

@@ -9,6 +9,7 @@ import com.example.elderly.entity.FallRecord;
 
 
 public interface IFallRecordService extends IService<FallRecord> {
+    java.util.Map<String,Object> stats(FallRecordQueryDTO dto);
     IPage<FallRecord> pageList(FallRecordQueryDTO dto);
 
     Long add(FallRecordAddDTO dto);

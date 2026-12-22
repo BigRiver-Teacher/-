@@ -19,7 +19,13 @@ async function logout(page: Page) {
   expect(await stored(page)).toBeNull()
 }
 async function openTab(page: Page, label: string) {
-  await page.locator('.sidebar .el-menu-item').filter({ hasText: label }).first().click()
+  const item = page.locator('.sidebar .el-menu-item').filter({ hasText: label }).first()
+  await expect(item).toBeAttached()
+  const group = page.locator('.sidebar .el-sub-menu:not(.is-opened)').filter({
+    has: page.locator('.el-menu-item').filter({ hasText: label }),
+  })
+  if (await group.count()) await group.locator('.el-sub-menu__title').click()
+  await item.click()
   await expect(page.locator('.tabs-container .active')).toHaveText(label)
 }
 
@@ -33,9 +39,11 @@ test('首次打开懒加载页面不刷新，F5 保持顺序，关闭操作同�
   expect(expected).toHaveLength(5)
   await names.nth(1).click()
   await expect(page.locator('.tabs-container .active')).toHaveText('主责护工')
+  await expect(page.locator('.sidebar .el-sub-menu.is-opened .el-sub-menu__title')).toHaveText('陪护服务')
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(start)
   await page.reload()
   await expect(names).toHaveText(expected)
+  await expect(page.locator('.sidebar .el-menu-item.is-active')).toBeVisible()
   await expect(page.locator('.tabs-container .active')).toHaveText('主责护工')
   await page.locator('.tabs-container .active .tab-close').click()
   await expect(page.locator('.tabs-container .active')).toHaveText('陪护服务管理')

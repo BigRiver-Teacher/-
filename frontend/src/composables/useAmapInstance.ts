@@ -1,6 +1,14 @@
 import { ref, type Ref } from 'vue'
 import AMapLoader from '@amap/amap-jsapi-loader'
 
+import { polygons, type LocalRegion } from '@/utils/regionIndex'
+import type { Coordinate } from '@/assets/geo'
+
+export interface MapView {
+  center: Coordinate
+  zoom: number
+}
+
 const PLUGINS = ['AMap.Geocoder', 'AMap.InfoWindow', 'AMap.Text']
 
 export function useAmapInstance(element: Ref<HTMLDivElement | null>, isSatellite: Ref<boolean>) {
@@ -12,10 +20,11 @@ export function useAmapInstance(element: Ref<HTMLDivElement | null>, isSatellite
   let infoWindow: any = null
   let lifecycleGeneration = 0
 
-  async function ensure(view?: { center: [number, number]; zoom: number }): Promise<boolean> {
+  async function ensure(region: LocalRegion, view?: MapView): Promise<boolean> {
     if (map) return true
     if (!element.value) return false
-    const generation = lifecycleGeneration
+    const generation = ++lifecycleGeneration
+    error.value = ''
     const env = import.meta.env as unknown as Record<string, string | undefined>
     const key = env.VITE_AMAP_KEY || ''
     if (!key) {
@@ -26,21 +35,38 @@ export function useAmapInstance(element: Ref<HTMLDivElement | null>, isSatellite
     try {
       AMap ??= await AMapLoader.load({ key, version: '2.0', plugins: PLUGINS })
     } catch {
+      if (generation !== lifecycleGeneration) return false
       error.value = '高德地图脚本加载失败，请检查网络或 Key 配置'
       return false
     }
     if (generation !== lifecycleGeneration || !element.value) return false
+    const { node, feature } = region
+    const [west, south, east, north] = node.bounds
     map = new AMap.Map(element.value, {
       zoom: view?.zoom ?? 12,
-      center: view?.center ?? [115.9, 28.68],
+      center: view?.center ?? [(west + east) / 2, (south + north) / 2],
       viewMode: '2D',
       mapStyle: isSatellite.value ? 'amap://styles/darkblue' : 'amap://styles/normal',
     })
-    map.setLimitBounds(new AMap.Bounds(new AMap.LngLat(73, 3), new AMap.LngLat(136, 54)))
+    const outlines = polygons(feature).map(
+      (path) =>
+        new AMap.Polygon({
+          path,
+          strokeColor: '#00dcff',
+          strokeWeight: 3,
+          strokeOpacity: 0.96,
+          fillColor: '#009dce',
+          fillOpacity: 0.09,
+          bubble: true,
+          zIndex: 50,
+        }),
+    )
+    map.add(outlines)
+    if (!view) map.setFitView(outlines, true, [54, 40, 64, 40], 18)
     satelliteLayer = new AMap.TileLayer.Satellite()
     satelliteLayer.setMap(isSatellite.value ? map : null)
-    geocoder = new AMap.Geocoder({ city: '南昌市' })
-    infoWindow = new AMap.InfoWindow({ offset: new AMap.Pixel(0, -16) })
+    geocoder = new AMap.Geocoder({ city: node.adcode, citylimit: true })
+    infoWindow = new AMap.InfoWindow({ autoMove: false, offset: new AMap.Pixel(0, -16) })
     return true
   }
 
@@ -54,7 +80,9 @@ export function useAmapInstance(element: Ref<HTMLDivElement | null>, isSatellite
     if (!map) return undefined
     const center = map.getCenter?.()
     const zoom = map.getZoom?.()
-    return center && typeof zoom === 'number' ? { center: [center.lng, center.lat], zoom } : undefined
+    return center && typeof zoom === 'number'
+      ? { center: [center.lng, center.lat], zoom }
+      : undefined
   }
 
   function openInfo(content: HTMLElement, position: [number, number]) {
@@ -81,5 +109,22 @@ export function useAmapInstance(element: Ref<HTMLDivElement | null>, isSatellite
     infoWindow = null
   }
 
-  return { error, ensure, setSatellite, getView, openInfo, closeInfo, destroy, get map() { return map }, get AMap() { return AMap }, get geocoder() { return geocoder } }
+  return {
+    error,
+    ensure,
+    setSatellite,
+    getView,
+    openInfo,
+    closeInfo,
+    destroy,
+    get map() {
+      return map
+    },
+    get AMap() {
+      return AMap
+    },
+    get geocoder() {
+      return geocoder
+    },
+  }
 }

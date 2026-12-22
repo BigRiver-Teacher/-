@@ -31,9 +31,11 @@ public class GaitServiceImpl extends ServiceImpl<GaitMapper,GaitRecord> implemen
     private DataScopeUtil dataScopeUtil;
 
     @Override
-    public PageVO<GaitRecord> listPage(Integer page, Integer size, String name, String result) {
+    public PageVO<GaitRecord> listPage(Integer page, Integer size, String name, String result, Long elderId) {
         Page<GaitRecord> pageObj = new Page<>(page, size);
         LambdaQueryWrapper<GaitRecord> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(elderId != null, GaitRecord::getElderId, elderId)
+                .orderByDesc(GaitRecord::getDate).orderByDesc(GaitRecord::getId);
         wrapper.like(StringUtils.hasText(name),
                 GaitRecord::getName,name);
         wrapper.eq(StringUtils.hasText(result),
@@ -49,6 +51,7 @@ public class GaitServiceImpl extends ServiceImpl<GaitMapper,GaitRecord> implemen
         }
         Page<GaitRecord> gaitPage = baseMapper.selectPage(pageObj, wrapper);
         PageVO<GaitRecord> vo = new PageVO<>();
+        dataScopeUtil.fillMissingNames(gaitPage.getRecords(), GaitRecord::getElderId, GaitRecord::getName, GaitRecord::setName);
         vo.setList(gaitPage.getRecords());
         vo.setTotal(gaitPage.getTotal());
         return vo;
@@ -57,9 +60,9 @@ public class GaitServiceImpl extends ServiceImpl<GaitMapper,GaitRecord> implemen
     @Override
     public Long addGait(GaitDTO dto) {
         // 归属校验：只能为本人服务对象新增步态记录
-        dataScopeUtil.assertElderAccessible(dto.getElderId());
+        String elderName = dataScopeUtil.requireElderName(dto.getElderId());
         GaitRecord record = new GaitRecord();
-        record.setName(dto.getName());
+        record.setName(elderName);
         record.setElderId(dto.getElderId());
         record.setDate(dto.getDate());
         record.setSpeed(dto.getSpeed());

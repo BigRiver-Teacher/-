@@ -22,6 +22,10 @@ import org.springframework.web.bind.annotation.*;
 @RequireRole({"admin", "staff"})
 public class DeviceController {
     private final IDeviceService deviceService;
+    @GetMapping("/stats")
+    public Result<java.util.Map<String,Object>> stats(DeviceQueryDTO dto) {
+        return Result.success(deviceService.stats(dto));
+    }
     @GetMapping("/list")
     public Result<PageResult<DeviceVO>> list(@Validated DeviceQueryDTO dto){
         PageResult<DeviceVO> page = deviceService.listDevice(dto);

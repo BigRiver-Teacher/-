@@ -37,6 +37,8 @@ public class HealthNoteServiceImpl extends ServiceImpl<HealthNoteMapper, HealthN
     public IPage<HealthNote> pageList(HealthNoteQueryDTO dto) {
         Page<HealthNote> page = new Page<>(dto.getPage(), dto.getSize());
         LambdaQueryWrapper<HealthNote> wrapper = Wrappers.lambdaQuery();
+        wrapper.eq(dto.getElderId() != null, HealthNote::getElderId, dto.getElderId())
+                .orderByDesc(HealthNote::getRecordTime).orderByDesc(HealthNote::getId);
         wrapper.like(StringUtils.hasText(dto.getElderName()),
                      HealthNote::getElderName,dto.getElderName())
                 .eq(StringUtils.hasText(dto.getNoteType()),
@@ -51,8 +53,7 @@ public class HealthNoteServiceImpl extends ServiceImpl<HealthNoteMapper, HealthN
                 .lt(dto.getEndRecordTime()!=null,
                         HealthNote::getRecordTime,
                         dto.getEndRecordTime() == null ? null
-                                : dto.getEndRecordTime().toLocalDate().plusDays(1).atStartOfDay())
-                .orderByDesc(HealthNote::getRecordTime);
+                                : dto.getEndRecordTime().toLocalDate().plusDays(1).atStartOfDay());
         // 数据范围过滤：非管理员仅能访问其服务关系内老人的记录
         List<Long> elderIds = dataScopeUtil.getAccessibleElderIds(LoginUserUtil.getUserId());
         if (elderIds != null) {
@@ -63,15 +64,16 @@ public class HealthNoteServiceImpl extends ServiceImpl<HealthNoteMapper, HealthN
             }
         }
         baseMapper.selectPage(page,wrapper);
+        dataScopeUtil.fillMissingNames(page.getRecords(), HealthNote::getElderId, HealthNote::getElderName, HealthNote::setElderName);
         return page;
     }
 
     @Override
     public Long add(HealthNoteAddDTO dto) {
-        dataScopeUtil.assertElderAccessible(dto.getElderId());
+        String elderName = dataScopeUtil.requireElderName(dto.getElderId());
         HealthNote note = new HealthNote();
         note.setElderId(dto.getElderId());
-        note.setElderName(dto.getElderName());
+        note.setElderName(elderName);
         note.setRecordTime(dto.getRecordTime());
         note.setNoteType(dto.getNoteType());
         note.setContent(dto.getContent());

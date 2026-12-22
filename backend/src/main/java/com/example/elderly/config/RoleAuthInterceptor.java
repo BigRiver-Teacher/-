@@ -48,7 +48,10 @@ public class RoleAuthInterceptor implements HandlerInterceptor {
 
         Long userId = LoginUserUtil.getUserId();
         User user = userMapper.selectById(userId);
-        String role = user == null ? "" : user.getRole();
+        if (user == null || !"active".equalsIgnoreCase(user.getStatus())) {
+            throw new BusinessException(403, "账号不可用，请联系管理员");
+        }
+        String role = user.getRole();
         boolean allowed = Arrays.stream(ann.value()).anyMatch(r -> r.equals(role));
         if (!allowed) {
             throw new BusinessException(403, "权限不足，请联系管理员");

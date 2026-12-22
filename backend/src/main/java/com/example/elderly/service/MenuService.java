@@ -6,5 +6,6 @@ import java.util.List;
 
 public interface  MenuService {
 
+    List<Menu> menusForRole(String role);
     List<Menu> getDynamicMenuByUserId(Long userId);
 }

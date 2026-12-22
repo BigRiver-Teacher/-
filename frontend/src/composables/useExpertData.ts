@@ -1,4 +1,5 @@
-import { computed, reactive, ref } from 'vue'
+import {collectPages} from '@/utils/reportRows'
+import { computed, reactive, ref, watch } from 'vue'
 import { getExpertList } from '@/api/expert'
 import { getConsultList } from '@/api/consult'
 
@@ -105,8 +106,7 @@ export function useExpertData() {
 
   async function loadConsultList() {
     try {
-      const consultRes = await getConsultList({ page: 1, size: 10000 })
-      consultList.value = (consultRes.data.data?.list || []).map(mapConsult)
+      consultList.value=(await collectPages(getConsultList,{size:500})).map(mapConsult)
     } catch {
       consultList.value = []
     }
@@ -114,9 +114,7 @@ export function useExpertData() {
 
   async function loadData() {
     try {
-      const res = await getExpertList({ page: 1, size: 10000 })
-      const data = res.data.data
-      expertList.value = (data?.list || []).map(mapExpert)
+      expertList.value=(await collectPages(getExpertList,{size:500})).map(mapExpert)
       await loadConsultList()
       updateStats()
     } catch {
@@ -125,10 +123,10 @@ export function useExpertData() {
   }
 
   function updateStats() {
-    const experts = expertList.value
-    const consults = consultList.value
+    const experts = filteredExperts.value
+    const consults = filteredConsults.value
     stats.totalExperts = experts.length
-    const today = new Date().toISOString().split('T')[0]
+    const today = new Date().toLocaleDateString('sv-SE')
     stats.todayConsultations = consults.filter((item) => item.time.startsWith(today)).length
     stats.pendingAssign = consults.filter((item) => item.status === 'pending').length
     stats.ongoingConsultations = consults.filter((item) => item.status === 'ongoing').length
@@ -177,6 +175,9 @@ export function useExpertData() {
     }
     return list
   })
+  watch([filteredExperts,filteredConsults],updateStats)
+  watch(expertFilter,()=>{expertPage.value=1})
+  watch(consultFilter,()=>{consultPage.value=1})
   const consultTotal = computed(() => filteredConsults.value.length)
   const paginatedConsults = computed(() => {
     const start = (consultPage.value - 1) * consultPageSize.value

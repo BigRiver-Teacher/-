@@ -17,7 +17,7 @@ const HILLSHADE_Z = 3
 const WATER_MAX_ELEVATION = 17
 const WATER_MAX_SLOPE = 0.004
 /**
- * 无 DEM 时的统一"高程"（米）。全国层没有高程数据，用常量把地形压成一块
+ * 无 DEM 时的统一"高程"（米）。高程加载失败时，用常量把地形压成一块
  * 厚度均匀的平面板：既不会穿模，取色也固定落在色带中段；
  * 顶面的体积感由片元着色器的径向明暗补偿负责，不伪造任何地形起伏。
  */
@@ -34,7 +34,7 @@ export interface TerrainField {
   elevation: Float32Array
   peak: number
   metersPerUnit: number
-  /** false 表示该层没有高程数据（全国层），设色只取中间调，明暗由着色器补偿 */
+  /** false 表示该层没有高程数据，设色只取中间调，明暗由着色器补偿 */
   hasDem: boolean
 }
 
@@ -45,7 +45,7 @@ interface ColorStop {
 
 /**
  * 低饱和的青绿 → 浅青灰分层设色（替代早先的高饱和翠绿）。
- * 只改观感不改高程：省级/市级仍由真实高程决定取色位置，全国层固定取中间调。
+ * 只改观感不改高程：各级由真实高程决定取色位置，高程加载失败时固定取中间调。
  * 地图舞台改回透明、融入大屏深色底后，色带整体提亮（约 ×1.4），
  * 让地形在大屏深色背景上足够突出；仍保持低饱和，不回到刺眼的霓虹感。
  */
@@ -66,7 +66,7 @@ const RIM_RGB: [number, number, number] = [95, 159, 191]
 const RIM_MIX = 0.3
 /**
  * 无 DEM 时取色固定落在色带中段。
- * 全国层无高程数据，仅做视觉明暗补偿：顶面明暗交给片元着色器的径向渐变，
+ * 高程加载失败时，仅做视觉明暗补偿：顶面明暗交给片元着色器的径向渐变，
  * 这里只保证不是被压到色带最亮端的一整块"塑料绿"。
  */
 const FLAT_RAMP_POSITION = 0.5
@@ -103,7 +103,7 @@ export function buildTerrainField(
   const rows = aspect >= 1 ? Math.round(MAX_TEXTURE_SIZE / aspect) : MAX_TEXTURE_SIZE
   const regions = rasterizeRegions(shapes, bounds, cols, rows)
   const elevation = new Float32Array(cols * rows)
-  const histogram = new Uint32Array(300)
+  const histogram = new Uint32Array(1000)
   let inside = 0
 
   for (let row = 0; row < rows; row += 1) {
@@ -116,7 +116,7 @@ export function buildTerrainField(
       const value = dem ? sampleDem(dem, lon, lat) : FLAT_ELEVATION
       elevation[index] = value
       if (!regions[index]) continue
-      histogram[Math.min(histogram.length - 1, Math.floor(value / 10))] += 1
+      histogram[Math.min(histogram.length - 1, Math.max(0, Math.floor(value / 10)))] += 1
       inside += 1
     }
   }
@@ -272,7 +272,7 @@ export function paintTerrain(field: TerrainField): Uint8Array {
         const lit = (nx * light[0] + ny * light[1] + light[2]) / (normalLength * lightLength)
         const shade = Math.max(0.42, Math.min(1.5, Math.max(0, lit) / flatShade))
 
-        ;[r, g, b] = rampColor(field.hasDem ? (value / peak) ** 0.6 : FLAT_RAMP_POSITION)
+        ;[r, g, b] = rampColor(field.hasDem ? (Math.max(0, value) / peak) ** 0.6 : FLAT_RAMP_POSITION)
         const relief = Math.max(-1, Math.min(1, (value - blurred[index]) / (peak * 0.09)))
         if (relief > 0) {
           r = lerp(r, RIDGE_RGB[0], relief * 0.28)

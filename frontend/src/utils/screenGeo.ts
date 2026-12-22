@@ -33,8 +33,6 @@ export interface MapProjection {
 
 export type Segment = [XY, XY]
 
-const CENTER_LAT = 27.6
-const LON_SCALE = Math.cos((CENTER_LAT * Math.PI) / 180)
 const MAP_SIZE = 2
 
 interface RawGeometry {
@@ -66,7 +64,7 @@ export function createProjection(geo: GeoCollection): MapProjection {
   for (const feature of geo.features) {
     forEachRing(feature.geometry, (ring) => {
       for (const [lon, lat] of ring) {
-        const x = lon * LON_SCALE
+        const x = lon
         if (x < minLon) minLon = x
         if (x > maxLon) maxLon = x
         if (lat < minLat) minLat = lat
@@ -75,16 +73,19 @@ export function createProjection(geo: GeoCollection): MapProjection {
     })
   }
 
-  const centerLon = (minLon + maxLon) / 2
   const centerLat = (minLat + maxLat) / 2
+  const lonScale = Math.cos((centerLat * Math.PI) / 180)
+  minLon *= lonScale
+  maxLon *= lonScale
+  const centerLon = (minLon + maxLon) / 2
   const scale = MAP_SIZE / Math.max(maxLon - minLon, maxLat - minLat)
 
   const project = (lon: number, lat: number): XY => [
-    (lon * LON_SCALE - centerLon) * scale,
+    (lon * lonScale - centerLon) * scale,
     (lat - centerLat) * scale,
   ]
   const unproject = (x: number, y: number): XY => [
-    (x / scale + centerLon) / LON_SCALE,
+    (x / scale + centerLon) / lonScale,
     y / scale + centerLat,
   ]
 
@@ -214,31 +215,39 @@ export function rasterizeRegions(
   const ids = new Uint8Array(cols * rows)
   const cellWidth = bounds.width / cols
   const cellHeight = bounds.height / rows
-  const crossings: number[] = []
-
-  for (let row = 0; row < rows; row += 1) {
-    const y = bounds.minY + (row + 0.5) * cellHeight
-    shapes.forEach((shape, index) => {
-      crossings.length = 0
-      for (const polygon of shape.polygons) {
-        for (const ring of [polygon.outer, ...polygon.holes]) {
-          for (let point = 0; point < ring.length; point += 1) {
-            const [ax, ay] = ring[point]
-            const [bx, by] = ring[(point + 1) % ring.length]
-            if (ay > y === by > y) continue
-            crossings.push(ax + ((y - ay) / (by - ay)) * (bx - ax))
+  // 每条边只访问它穿过的像素行，避免全国图逐行扫描全部边界点。
+  const rowsOfCrossings = Array.from({ length: rows }, () => [] as number[])
+  shapes.forEach((shape, index) => {
+    let firstRow = rows
+    let lastRow = -1
+    for (const polygon of shape.polygons) {
+      for (const ring of [polygon.outer, ...polygon.holes]) {
+        for (let point = 0; point < ring.length; point += 1) {
+          const [ax, ay] = ring[point]
+          const [bx, by] = ring[(point + 1) % ring.length]
+          const start = Math.max(0, Math.ceil((Math.min(ay, by) - bounds.minY) / cellHeight - .5))
+          const end = Math.min(rows, Math.ceil((Math.max(ay, by) - bounds.minY) / cellHeight - .5))
+          if (start >= end) continue
+          firstRow = Math.min(firstRow, start)
+          lastRow = Math.max(lastRow, end - 1)
+          for (let row = start; row < end; row++) {
+            const y = bounds.minY + (row + .5) * cellHeight
+            rowsOfCrossings[row].push(ax + ((y - ay) / (by - ay)) * (bx - ax))
           }
         }
       }
-      crossings.sort((a, b) => a - b)
+    }
+    for (let row = firstRow; row <= lastRow; row++) {
+      const crossings = rowsOfCrossings[row]
+      crossings.sort((a,b) => a - b)
       for (let pair = 0; pair + 1 < crossings.length; pair += 2) {
         const start = Math.max(0, Math.ceil((crossings[pair] - bounds.minX) / cellWidth - 0.5))
         const end = Math.min(cols - 1, Math.floor((crossings[pair + 1] - bounds.minX) / cellWidth - 0.5))
         if (end >= start) ids.fill(index + 1, row * cols + start, row * cols + end + 1)
       }
-    })
-  }
-
+      crossings.length = 0
+    }
+  })
   return ids
 }
 

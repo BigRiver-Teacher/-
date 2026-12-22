@@ -21,4 +21,5 @@ import lombok.Data;
     private String password;
     @Schema(description = "执行状态")
     private String status;
+
 }

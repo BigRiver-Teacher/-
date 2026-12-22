@@ -1,8 +1,9 @@
-import { computed, reactive, ref } from 'vue'
+import {collectPages} from '@/utils/reportRows'
+import { computed, reactive, ref, watch } from 'vue'
 import { getCommunityList, reviewCommunity } from '@/api/community'
 
 export interface CommunityItem {
-  id: number
+  id: string | number
   code: string
   elderName: string
   alertType: string
@@ -92,9 +93,9 @@ export function useCommunityData() {
   const error = ref<unknown>(null)
 
   function updateStats() {
-    const list = communityList.value
+    const list = filteredList.value
     stats.total = list.length
-    const today = new Date().toISOString().split('T')[0]
+    const today = new Date().toLocaleDateString('sv-SE')
     stats.today = list.filter((item) => item.fullTime.startsWith(today)).length
     stats.pendingReview = list.filter((item) => item.reviewStatus === 'pending_review').length
     stats.completed = list.filter(
@@ -110,14 +111,12 @@ export function useCommunityData() {
     if (filters.handler) params.handler = filters.handler
     if (filters.result) params.result = filters.result
     if (filters.reviewStatus) params.reviewStatus = filters.reviewStatus
-    if (filters.dateRange.length === 2) {
+    if (filters.dateRange?.length === 2) {
       params.startDate = filters.dateRange[0]
       params.endDate = filters.dateRange[1]
     }
     try {
-      const response = await getCommunityList(params)
-      const list = response.data.data?.list ?? []
-      communityList.value = list.map(mapCommunityRecord)
+      communityList.value=(await collectPages(getCommunityList,params)).map(mapCommunityRecord)
       updateStats()
     } catch (loadError) {
       error.value = loadError
@@ -140,7 +139,7 @@ export function useCommunityData() {
     if (filterForm.reviewStatus) {
       list = list.filter((item) => item.reviewStatus === filterForm.reviewStatus)
     }
-    if (filterForm.dateRange.length === 2) {
+    if (filterForm.dateRange?.length === 2) {
       list = list.filter((item) => {
         const date = item.fullTime.split(' ')[0]
         return date >= filterForm.dateRange[0] && date <= filterForm.dateRange[1]
@@ -149,6 +148,7 @@ export function useCommunityData() {
     return list
   })
 
+  watch(filteredList,updateStats)
   const total = computed(() => filteredList.value.length)
 
   const groupedList = computed(() => {

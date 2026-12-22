@@ -8,7 +8,7 @@
 
 | 模块 | 技术栈 | 端口 | 说明 |
 | --- | --- | --- | --- |
-| 前端 | Vue 3 + TypeScript + Vite + Element Plus + ECharts + Pinia | 5173（预览 4173） | 四端界面（管理员/专家/陪护/老人端，含陪护主管），同一登录页按手机号识别 5 类角色分端 |
+| 前端 | Vue 3 + TypeScript + Vite + Element Plus + ECharts + Pinia | 5173（预览 4173） | 四端界面（管理员/专家/陪护/老人端，含陪护主管），同一登录页按手机号识别 6 类角色分端 |
 | 后端 | Spring Boot 3.3.4 + MyBatis-Plus + MySQL 8（Java 17） | 8080 | REST 接口、JWT 默认拒绝鉴权 + 服务端 RBAC、业务逻辑 |
 | 算法 | FastAPI + YOLO11n-pose + BoT-SORT + LSTM v2（八特征、二分类） | 8001 | 视频跌倒检测，输出 12 字段事件 JSON 与标注视频（含可解释 HUD、动作异常快提示）；可选 API Key 鉴权 |
 
@@ -39,7 +39,7 @@ zhaoxi-huxing/
 │   │   └── util/                 工具类（JWT、响应封装等）
 │   ├── src/main/resources/
 │   │   ├── application.properties          主配置（支持环境变量覆盖）
-│   │   ├── migrations/                    001 修复、002 照护、003 授权与索引
+│   │   ├── migrations/                    001～003 基础修复与照护，004～010 管理端增量迁移
 │   │   ├── init.sql                        建库建表（37 张表）
 │   │   └── seed_data.sql                   演示数据（含四端账号、服务关系、聊天、健康指标）
 │   └── pom.xml
@@ -112,10 +112,12 @@ scripts\start-all.ps1 -BackendPort 8081 -FrontendPort 5174 -AlgorithmPort 8002
 
 ### 第 0 步　准备数据库
 
+管理员端升级请参阅[第二至第六阶段验收记录](docs/管理员端修复第二至第六阶段验收记录.md)和[第七阶段验收记录](docs/管理员端修复第七阶段验收记录.md)。本版依赖 004～010 增量迁移。升级前请同时备份数据库和私有附件目录。APP 为站内信，未安装服务商适配器时外部通知仅模拟。中文 PDF 需要可用的中文 TTF 字体，自动备份需要 MySQL 客户端及隔离验证库权限。
+
 在项目根目录运行 PowerShell 命令。默认连接本机 MySQL 8 的 3306 端口，库名应与后端 DB_URL 一致。未提供环境变量时脚本会提示输入密码。
 
 - 已有库先运行第一条只读预检。核对目标、停止写入并完成备份之后，再运行带 -Apply 的第二条命令。
-- 全新本地演示库只需运行 `scripts\01-init-db.bat`，会新建 elderly_care、导入虚构数据并执行三份增量迁移。已有同名库时退出。
+- 全新本地演示库只需运行 `scripts\01-init-db.bat`，会新建 elderly_care、导入虚构数据并执行 001～010 增量迁移。已有同名库时退出。
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/upgrade-care.ps1 -Database elderly_care
@@ -249,7 +251,7 @@ scripts\99-verify.bat
 
 > 登录后进入：管理员→管理主页、专家→专家工作台、陪护/主管→陪护工作台、老人(家属)→健康概览。
 
-> 另有 4 个内置员工演示账号（staff 角色）：`zhangsan`(13800001111 张三)、`lisi`(13800002222 李四)、`wangwu`(13800003333 王五)、`zhaoliu`(13800004444 赵六)，密码同为 `123456`，仅用于管理员端「账号权限」列表与操作日志署名，具备管理员端同等权限；非四端业务演示账号，请勿用于日常演示登录。原未文档化的隐藏管理员账号 `sunqi` 已移除。
+> 另有 4 个内置员工演示账号（staff 角色）：`zhangsan`(13800001111 张三)、`lisi`(13800002222 李四)、`wangwu`(13800003333 王五)、`zhaoliu`(13800004444 赵六)，密码同为 `123456`，仅用于管理员端「账号权限」列表与操作日志署名，可进入管理端，不能发布通知、归档告警或修改角色公共导航，只能管理专家、陪护主管、陪护人员及老人家属账号；非四端业务演示账号，请勿用于日常演示登录。原未文档化的隐藏管理员账号 `sunqi` 已移除。
 
 > 说明：老人端由家属账号代办（无老人独立账号）；一键呼叫、健康指标等硬件数据均为模拟数据（无真实设备，`HealthMetricGenerator` 定时生成）。四端共享同一 MySQL `elderly_care`，按角色 + 服务关系（`elder_caregiver` / `elder_expert` / `elder_family`）做数据行级隔离——一个账号只能访问本端与本人服务对象的数据（如护工 A 只能看到其负责的老人 B）。
 

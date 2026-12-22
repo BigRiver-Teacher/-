@@ -35,18 +35,37 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
 
     private void legacy(Alert alert) {
         if (alert.getWorkflowNode() != null) throw new BusinessException(409,"请进入告警处置流程");
+        if (!"pending".equalsIgnoreCase(alert.getStatus()) && !"processing".equalsIgnoreCase(alert.getStatus()))
+            throw new BusinessException(409, "告警状态已发生变化，请刷新后重试");
     }
 
     @Resource
     private DataScopeUtil dataScopeUtil;
 
-    @Resource
-    private com.example.elderly.mapper.ElderMapper elderMapper;
+    @Override
+    @Transactional
+    public void archive(Long id, String reason) {
+        if (!StringUtils.hasText(reason) || reason.trim().length() > 300)
+            throw new BusinessException(400, "请填写归档原因（最多300字）");
+        Alert row = baseMapper.lockForHandling(id);
+        if (row == null) throw new BusinessException(404, "告警不存在");
+        dataScopeUtil.assertElderAccessible(row.getElderId());
+        if (row.getArchivedAt() != null || (row.getWorkflowNode() != null && !"CLOSED".equals(row.getWorkflowNode()))
+                || !("resolved".equalsIgnoreCase(row.getStatus()) || "ignored".equalsIgnoreCase(row.getStatus())))
+            throw new BusinessException(409, "仅允许归档已处理或已忽略且流程结束的历史告警");
+        row.setArchivedBy(LoginUserUtil.getUserId());
+        row.setArchivedAt(LocalDateTime.now());
+        row.setArchiveReason(reason.trim());
+        row.setRead(1);
+        if (!updateById(row)) throw new BusinessException(409, "归档失败，请刷新后重试");
+    }
 
     @Override
     public IPage<Alert> pageList(AlertQueryDTO dto) {
         Page<Alert> page = new Page<>(dto.getPage(), dto.getSize());
         LambdaQueryWrapper<Alert> wrapper = new LambdaQueryWrapper<>();
+        if (dto.isArchived()) wrapper.isNotNull(Alert::getArchivedAt);
+        else wrapper.isNull(Alert::getArchivedAt);
         if(StringUtils.hasLength(dto.getAlertType())){
             wrapper.eq(Alert::getAlertType,dto.getAlertType().trim().toUpperCase());
         }
@@ -81,14 +100,25 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
                 wrapper.in(Alert::getElderId, elderIds);
             }
         }
-        wrapper.orderByDesc(Alert::getAlertTime);
-        return baseMapper.selectPage(page,wrapper);
+        wrapper.orderByDesc(Alert::getAlertTime).orderByDesc(Alert::getId);
+        var records = baseMapper.selectPage(page,wrapper);
+        dataScopeUtil.fillMissingNames(records.getRecords(), Alert::getElderId, Alert::getElderName, Alert::setElderName);
+        return records;
+    }
+
+    private void recordHandler(Alert alert) {
+        Long actor = LoginUserUtil.getUserId();
+        String name = baseMapper.operatorName(actor);
+        alert.setHandlerId(actor);
+        alert.setHandler(StringUtils.hasText(name) ? name : "账号 #" + actor);
+        alert.setHandleTime(LocalDateTime.now());
+        alert.setRead(1);
     }
 
     @Override
     @Transactional
     public boolean processAlert(Long id, AlertProcessDTO dto) {
-        Alert alert = getById(id);
+        Alert alert = baseMapper.lockForHandling(id);
         if(alert==null){
             return false;
         }
@@ -96,10 +126,10 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
         dataScopeUtil.assertElderAccessible(alert.getElderId());
         legacy(alert);
         alert.setStatus(AlertHandleStatusEnum.RESOLVED.getCode());
-        alert.setHandler(dto.getHandler());
+        recordHandler(alert);
+        if (dto.getHandleNote() != null && dto.getHandleNote().length() > 1000)
+            throw new BusinessException(400, "处理备注不能超过1000字");
         alert.setHandleNote(dto.getHandleNote());
-        alert.setHandleTime(LocalDateTime.now());
-        alert.setRead(1);
 
         return updateById(alert);
     }
@@ -107,7 +137,7 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
     @Override
     @Transactional
     public boolean ignoreAlert(Long id) {
-        Alert alert = getById(id);
+        Alert alert = baseMapper.lockForHandling(id);
         if(alert==null){
             return false;
         }
@@ -115,8 +145,8 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
         dataScopeUtil.assertElderAccessible(alert.getElderId());
         legacy(alert);
         alert.setStatus(AlertHandleStatusEnum.IGNORED.getCode());
-        alert.setRead(1);
-        return updateById( alert);
+        recordHandler(alert);
+        return updateById(alert);
     }
 
     @Override
@@ -129,52 +159,48 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
         return update(new LambdaUpdateWrapper<Alert>().eq(Alert::getId,id).set(Alert::getRead,1));
     }
 
+    private void batch(AlertBatchDTO dto, java.util.function.Predicate<Long> action) {
+        if (dto.getIds() == null || dto.getIds().isEmpty() || dto.getIds().stream().anyMatch(java.util.Objects::isNull))
+            throw new BusinessException(400, "请选择有效的告警");
+        for (Long id : dto.getIds().stream().distinct().sorted().toList()) {
+            if (!action.test(id)) throw new BusinessException(409, "告警不存在或更新失败，整批操作已撤销");
+        }
+    }
+
     @Override
     @Transactional
     public boolean batchProcess(AlertBatchDTO dto) {
-        for (Long aid : dto.getIds()) {
-            Alert alert = getById(aid);
-            if(alert==null){
-                 continue;
-            }
-            // 归属校验：任一记录越权都会抛 403 并整批回滚（前端只会选中本人范围数据）
-            dataScopeUtil.assertElderAccessible(alert.getElderId());
-            legacy(alert);
-            alert.setStatus(AlertHandleStatusEnum.RESOLVED.getCode());
-            alert.setHandler(dto.getHandle());
-            alert.setHandleNote(dto.getHandleNote());
-            alert.setHandleTime(LocalDateTime.now());
-            alert.setRead(1);
-            updateById(alert);
-        }
+        var request = new AlertProcessDTO();
+        request.setHandler(dto.getHandle());
+        request.setHandleNote(dto.getHandleNote());
+        batch(dto, id -> processAlert(id, request));
         return true;
     }
 
     @Override
     @Transactional
     public boolean batchIgnore(AlertBatchDTO dto) {
-        for (Long aid : dto.getIds()) {
-            Alert alert = getById(aid);
-            if(alert==null){
-                continue;
-            }
-            // 归属校验：任一记录越权都会抛 403 并整批回滚
-            dataScopeUtil.assertElderAccessible(alert.getElderId());
-            legacy(alert);
-            alert.setStatus(AlertHandleStatusEnum.IGNORED.getCode());
-            alert.setRead(1);
-            updateById(alert);
-        }
+        batch(dto, this::ignoreAlert);
         return true;
+    }
+
+    @Override
+    @Transactional
+    public void batchRead(AlertBatchDTO dto) {
+        batch(dto, this::readAlert);
     }
 
     @Override
     @Transactional
     public Long createAlert(AlertCreateDTO dto) {
         Alert alert = new Alert();
-        alert.setElderName(dto.getElderName());
+        alert.setElderName(dataScopeUtil.requireElderName(dto.getElderId()));
         alert.setElderId(dto.getElderId());
-        alert.setAlertType(StringUtils.hasText(dto.getAlertType()) ? dto.getAlertType() : "FALL");
+        String type = StringUtils.hasText(dto.getAlertType()) ? dto.getAlertType().trim().toUpperCase(java.util.Locale.ROOT) : "FALL";
+        if (!List.of("FALL", "EMERGENCY", "DEVICE_OFFLINE", "ABNORMAL_GAIT", "HEART_RATE_ABNORMAL", "BP_ABNORMAL", "POOR_SLEEP").contains(type))
+            throw new BusinessException(400, "未知告警类型");
+        alert.setAlertType(type);
+        alert.setBusinessSource("MANUAL");
         alert.setLevel(StringUtils.hasText(dto.getLevel()) ? AlertLevelEnum.require(dto.getLevel()).getCode() : "high");
         alert.setDescription(dto.getDescription());
         alert.setAlertTime(dto.getAlertTime() != null ? dto.getAlertTime() : LocalDateTime.now());
@@ -194,9 +220,7 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
                     || (dto.getVideoId() != null && !dto.getVideoId().matches("[a-zA-Z0-9_.-]{1,255}"))) {
                 throw new BusinessException(400, "请检查检测任务、事件、老人及帧范围");
             }
-            var elder = elderMapper.selectById(dto.getElderId());
-            if (elder == null) throw new BusinessException(404, "老人不存在");
-            alert.setElderName(elder.getName());
+            alert.setBusinessSource("AI");
             alert.setAlertType("FALL");
             alert.setLevel("high");
             alert.setDetectionTaskId(dto.getDetectionTaskId());
@@ -216,7 +240,9 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
                 throw new BusinessException(409, "该事件已关联其他记录，请核对");
             return prior.getId();
         }
-        if (detection && flow.enabled()) flow.start(alert.getId(),alert.getElderId(),"AI",null);
+        if ("high".equals(alert.getLevel()) && flow.enabled())
+            flow.start(alert.getId(), alert.getElderId(), alert.getBusinessSource(), null);
+        else flow.notifyAlert(alert.getId());
         return alert.getId();
     }
 }

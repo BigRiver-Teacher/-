@@ -86,13 +86,11 @@ public class SosServiceImpl implements SosService {
             if (relation.getCaregiverId() == null) continue;
             Caregiver caregiver = caregiverMapper.selectById(relation.getCaregiverId());
             if (caregiver != null && caregiver.getUserId() != null) {
-                notificationHelper.notify(caregiver.getUserId(), "一键呼救告警",
-                        elder.getName() + " 发起紧急呼救，请尽快响应", "ALERT", "/caregiver/alert");
+                notificationHelper.sos(caregiver.getUserId(), alert.getId());
             }
         }
         }
-        notificationHelper.sms(elder.getName(), elder.getPhone(), "EMERGENCY",
-                "【朝夕护行】" + elder.getName() + " 已发起一键呼救，请及时确认老人安全");
+        // 仅向业务已授权的账号投递，不能把老人本人的号码用作家属号码。
 
         Map<String, Object> result = new HashMap<>();
         result.put("sosId", sos.getId());

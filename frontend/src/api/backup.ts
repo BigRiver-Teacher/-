@@ -9,7 +9,7 @@ export interface DataBackupVO {
   type: string
   fileSize: number
   status: string
-  filePath: string
+  verification?: 'RUNNING' | 'SUCCESS' | 'FAILED' | null
 }
 
 // ===== 备份列表（分页） =====
@@ -17,9 +17,9 @@ export function getBackupList(params?: { page?: number; size?: number }) {
   return request.get<Result<PageVO<DataBackupVO>>>('/backup/list', { params })
 }
 
-// ===== 立即创建备份（AUTO=自动备份 / MANUAL=手动备份） =====
-export function createBackup(type: 'AUTO' | 'MANUAL') {
-  return request.post<Result<DataBackupVO>>('/backup', { type })
+// 当前后端仅支持全量 SQL 备份。
+export function createBackup() {
+  return request.post<Result<DataBackupVO>>('/backup', { type: 'FULL' }, { timeout: 180000 })
 }
 
 // ===== 下载备份文件（blob 流） =====

@@ -22,6 +22,9 @@ export interface NotificationPageQuery {
 }
 
 // ===== 通知列表（分页） =====
+export function publishNotification(data:{title:string;type:string;target:string;content:string}) {
+  return request.post<Result<number>>('/notification/publish',data)
+}
 export function getNotificationList(params: NotificationPageQuery = {}) {
   const pageNum = params.pageNum ?? params.page ?? 1
   const pageSize = params.pageSize ?? params.size ?? 10

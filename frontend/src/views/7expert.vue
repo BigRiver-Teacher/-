@@ -15,10 +15,7 @@
           <el-icon><Refresh /></el-icon>
           刷新
         </el-button>
-        <el-button type="success" plain>
-          <el-icon><Download /></el-icon>
-          导出报告
-        </el-button>
+        <ReportButton kind="expert" :rows="filteredExperts" :selected="selectedForExport" :consults="filteredConsults" :selected-consults="pickedConsults">导出报告</ReportButton>
       </div>
     </div>
 
@@ -166,7 +163,8 @@
             </div>
           </div>
 
-          <el-table :data="paginatedExperts" stripe style="width: 100%" row-key="id" border>
+          <el-table :data="paginatedExperts" :key="JSON.stringify(expertFilter)" stripe style="width: 100%" row-key="id" border @selection-change="rows=>selectedForExport=rows.map(r=>r.id)">
+        <el-table-column type="selection" reserve-selection width="44"/>
             <el-table-column prop="name" label="专家姓名" width="90" align="center" />
             <el-table-column prop="title" label="职称" width="120" align="center">
               <template #default="{ row }">
@@ -331,7 +329,8 @@
             </div>
           </div>
 
-          <el-table :data="paginatedConsults" stripe style="width: 100%" row-key="id" border>
+          <el-table :data="paginatedConsults" :key="JSON.stringify(consultFilter)" stripe style="width: 100%" row-key="id" border @selection-change="rows=>pickedConsults=rows.map(r=>r.id)">
+        <el-table-column type="selection" reserve-selection width="44"/>
             <el-table-column prop="elderName" label="老人姓名" width="90" align="center" />
             <el-table-column prop="type" label="咨询类型" width="110" align="center">
               <template #default="{ row }">
@@ -843,6 +842,11 @@
 </template>
 
 <script setup lang="ts">
+import { watch } from 'vue'
+import ReportButton from '@/components/ReportButton.vue'
+const selectedForExport=ref<(number|string)[]>([])
+const pickedConsults=ref<(number|string)[]>([])
+
 import { ref, onMounted, onBeforeUnmount, markRaw, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import * as echarts from 'echarts'
@@ -1152,6 +1156,8 @@ onBeforeUnmount(() => {
   pieChartInstance = null
   statPieChartInstance = null
 })
+watch(expertFilter,()=>{selectedForExport.value=[]},{deep:true})
+watch(consultFilter,()=>{pickedConsults.value=[]},{deep:true})
 </script>
 
 <style scoped>

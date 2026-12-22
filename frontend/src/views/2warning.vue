@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
+import ReportButton from '@/components/ReportButton.vue'
+const selectedForExport=ref<(number|string)[]>([])
+
+import { ref, reactive, computed, onActivated, onDeactivated, watch } from 'vue'
 import { useRouter as useAlarmRouter } from 'vue-router'
 const alarmRouter=useAlarmRouter()
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -28,6 +31,7 @@ import {
 } from '@element-plus/icons-vue'
 import { useAlertStore } from '@/stores/alertStore'
 import { statusText } from '@/utils/statusText'
+import ReportAlert from '@/components/ReportAlert.vue'
 import FallDetectDialog from '@/views/ai/FallDetectDialog.vue'
 
 const alertStore = useAlertStore()
@@ -35,13 +39,17 @@ const alertStore = useAlertStore()
 // ===== AI 视频检测弹窗 =====
 const detectVisible = ref(false)
 
-// ===== 统计数据（直接从 store 获取） =====
-const stats = computed(() => ({
-  total: alertStore.total,
-  pending: alertStore.pendingCount,
-  processing: alertStore.processingCount,
-  resolved: alertStore.resolvedCount,
+const falls = computed(()=>alertStore.alertList.filter(row=>row.warningType==='FALL'))
+const trend = computed(()=>Array.from({length:7},(_,i)=>{
+  const date=new Date(); date.setDate(date.getDate()-6+i)
+  const day=date.toLocaleDateString('sv-SE')
+  const rows=falls.value.filter(a=>a.time?.startsWith(day))
+  return {day:day.slice(5),count:rows.length,high:rows.filter(a=>a.priority==='high').length}
 }))
+function reload(event?: Event) {
+  if (event instanceof CustomEvent && event.detail === 'alert-store') return
+  return alertStore.fetchAlerts()
+}
 
 // ===== 排序函数 =====
 function sortWarnings(list: any[]) {
@@ -58,7 +66,7 @@ function sortWarnings(list: any[]) {
 
 // ===== 待处理预警 =====
 const pendingWarnings = computed(() => {
-  return sortWarnings(alertStore.alertList.filter((item) => item.status === 'pending'))
+  return sortWarnings(falls.value.filter((item) => item.status === 'pending'))
 })
 
 // ===== 轮播图相关 =====
@@ -110,6 +118,7 @@ function stopAutoPlay() {
 
 // 当待处理预警变化时重启轮播
 watch(totalSlides, () => {
+  currentSlide.value = 0
   if (totalSlides.value > 1) startAutoPlay()
   else stopAutoPlay()
 })
@@ -124,7 +133,7 @@ const filterForm = reactive({
   keyword: '',
 })
 
-const warningTypes = ['异常数据预警', '生长状态异常', '天气预警']
+const warningTypes = computed(() => [...new Set(falls.value.map(item => item.warningType).filter(Boolean))])
 const priorityOptions = [
   { label: '高优先级', value: 'high' },
   { label: '中优先级', value: 'medium' },
@@ -133,7 +142,7 @@ const priorityOptions = [
 const statusOptions = [
   { label: '待处理', value: 'pending' },
   { label: '处理中', value: 'processing' },
-  { label: '已处理', value: 'resolved' },
+  { label: '已解决', value: 'resolved' },{label:'已忽略',value:'ignored'},
 ]
 
 // ===== 分页 =====
@@ -145,9 +154,7 @@ const dialogVisible = ref(false)
 const dialogTitle = ref('处理预警')
 const currentWarning = ref<any>(null)
 const handleForm = reactive({
-  // 字段名与后端 AlertProcessDTO(handler/handleNote) 保持一致，
-  // 原来写成 process/result 与模板、提交逻辑用的 handler/handleNote 不一致，容易踩坑
-  handler: '',
+  action: '',
   handleNote: '',
 })
 
@@ -157,7 +164,7 @@ const detailData = ref<any>(null)
 
 // ===== 筛选后的数据 =====
 const filteredList = computed(() => {
-  let list = [...alertStore.alertList]
+  let list = [...falls.value]
 
   if (filterForm.warningType) {
     list = list.filter((item) => item.warningType === filterForm.warningType)
@@ -172,15 +179,15 @@ const filteredList = computed(() => {
     const keyword = filterForm.keyword.toLowerCase()
     list = list.filter(
       (item) =>
-        item.elderlyName?.includes(keyword) ||
-        item.location?.includes(keyword) ||
-        item.description?.includes(keyword),
+        item.elderlyName?.toLowerCase().includes(keyword) ||
+        item.location?.toLowerCase().includes(keyword) ||
+        item.description?.toLowerCase().includes(keyword),
     )
   }
-  if (filterForm.startDate && filterForm.endDate) {
+  if (filterForm.startDate || filterForm.endDate) {
     list = list.filter((item) => {
-      const date = item.time?.split(' ')[0] || ''
-      return date >= filterForm.startDate && date <= filterForm.endDate
+      const date = item.time?.slice(0, 10) || ''
+      return (!filterForm.startDate || date >= filterForm.startDate) && (!filterForm.endDate || date <= filterForm.endDate)
     })
   }
 
@@ -220,7 +227,7 @@ function handleProcess(row: any) {
   if(row.workflowNode)return alarmRouter.push({path:'/care/alerts',query:{id:row.id}})
   currentWarning.value = row
   dialogTitle.value = '处理预警'
-  handleForm.handler = ''
+  handleForm.action = ''
   handleForm.handleNote = ''
   dialogVisible.value = true
 }
@@ -239,17 +246,14 @@ function handleDelete(row: any) {
     .catch(() => {})
 }
 
-function handleExport(_row: any) {
-  ElMessage.success('导出成功')
-}
 
 // ===== 提交处理 =====
 async function submitHandle() {
-  if (!handleForm.handler) {
+  if (!handleForm.action.trim()) {
     ElMessage.warning('请输入处理过程')
     return
   }
-  if (!handleForm.handleNote) {
+  if (!handleForm.handleNote.trim()) {
     ElMessage.warning('请输入处理结果')
     return
   }
@@ -257,8 +261,7 @@ async function submitHandle() {
   const row = currentWarning.value
   try {
     await alertStore.handleAlert(row.id, {
-      handler: handleForm.handler,
-      handleNote: handleForm.handleNote,
+      handleNote: '处理过程：' + handleForm.action.trim() + '，处理结果：' + handleForm.handleNote.trim(),
     })
     ElMessage.success('处理成功')
     dialogVisible.value = false
@@ -266,7 +269,7 @@ async function submitHandle() {
       currentPage.value = 1
     }
   } catch {
-    ElMessage.error('处理失败，请稍后重试')
+    // 由请求拦截器显示后端返回的原因
   }
 }
 
@@ -292,20 +295,19 @@ function handleProcessAndClose(row: any) {
   }, 300)
 }
 
-// ===== 添加新预警（本地操作，后端目前无此接口） =====
-function addWarning() {
-  ElMessage.info('请通过设备监控自动生成预警，或联系开发人员')
-}
-
+watch(filterForm,()=>currentPage.value=1)
 // ===== 生命周期 =====
-onMounted(async () => {
-  await alertStore.fetchAlerts()
+onActivated(async () => {
+  window.addEventListener('care-changed', reload)
+  await reload()
   if (totalSlides.value > 1) startAutoPlay()
 })
 
-onUnmounted(() => {
+onDeactivated(() => {
+  window.removeEventListener('care-changed', reload)
   stopAutoPlay()
 })
+watch(filterForm,()=>{selectedForExport.value=[]},{deep:true})
 </script>
 
 <template>
@@ -321,10 +323,8 @@ onUnmounted(() => {
           <el-icon><VideoCamera /></el-icon>
           上传视频检测
         </el-button>
-        <el-button type="success" size="default" @click="addWarning">
-          <el-icon><Plus /></el-icon>
-          添加预警
-        </el-button>
+        <ReportAlert fall-only />
+        <ReportButton kind="warning" :rows="filteredList" :selected="selectedForExport">导出 Excel</ReportButton>
         <el-button type="primary" size="default" @click="refreshData">
           <el-icon><Refresh /></el-icon>
           刷新
@@ -332,6 +332,9 @@ onUnmounted(() => {
       </div>
     </div>
 
+    <div class="fall-trend"><strong>近七日跌倒预警<br/>总数 / 紧急</strong>
+      <div v-for="d in trend" :key="d.day">{{d.day}}<br/><b>{{d.count}} / {{d.high}}</b></div>
+    </div>
     <!-- ===== 未处理预警轮播图 ===== -->
     <div v-if="pendingWarnings.length > 0" class="carousel-wrapper">
       <div class="carousel-header">
@@ -339,7 +342,7 @@ onUnmounted(() => {
           <span class="title-icon">⚠️</span>
           <span class="title-text">未处理预警</span>
           <el-tag type="danger" size="large" class="pending-count">
-            待处理 {{ stats.pending }}
+            待处理 {{ pendingWarnings.length }}
           </el-tag>
         </div>
         <div v-if="totalSlides > 1" class="carousel-controls">
@@ -439,7 +442,7 @@ onUnmounted(() => {
         <el-form :model="filterForm" label-width="80px" inline>
           <el-form-item label="预警类型">
             <el-select v-model="filterForm.warningType" placeholder="全部类型" clearable>
-              <el-option v-for="item in warningTypes" :key="item" :label="item" :value="item" />
+              <el-option v-for="item in warningTypes" :key="item" :label="statusText(item, 'alertType')" :value="item" />
             </el-select>
           </el-form-item>
           <el-form-item label="优先级">
@@ -501,7 +504,8 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <el-table :data="paginatedList" stripe style="width: 100%" row-key="id">
+      <el-table :data="paginatedList" :key="JSON.stringify(filterForm)" stripe style="width: 100%" row-key="id" @selection-change="rows=>selectedForExport=rows.map(r=>r.id)">
+        <el-table-column type="selection" reserve-selection width="44"/>
         <el-table-column prop="id" label="预警ID" width="80" align="center">
           <template #default="{ row }">
             <span style="font-size: 12px; color: #999">#{{ String(row.id).slice(-6) }}</span>
@@ -553,7 +557,7 @@ onUnmounted(() => {
                 查看
               </el-button>
               <el-button
-                v-if="row.workflowNode || row.status === 'pending'"
+                v-if="row.workflowNode || ['pending', 'processing'].includes(row.status)"
                 size="small"
                 type="success"
                 link
@@ -562,10 +566,7 @@ onUnmounted(() => {
                 <el-icon><Edit /></el-icon>
                 {{ row.workflowNode ? '处置流程' : '处理' }}
               </el-button>
-              <el-button size="small" type="info" link @click="handleExport(row)">
-                <el-icon><Document /></el-icon>
-                导出
-              </el-button>
+              <ReportButton link kind="warning" :rows="[row]">导出</ReportButton>
               <el-button v-if="!row.workflowNode && row.status === 'pending'" size="small" type="danger" link @click="handleDelete(row)">
                 <el-icon><Delete /></el-icon>
                 忽略
@@ -624,7 +625,8 @@ onUnmounted(() => {
         </el-form-item>
         <el-form-item label="处理过程" required>
           <el-input
-            v-model="handleForm.handler"
+            maxlength="480"
+            v-model="handleForm.action"
             type="textarea"
             :rows="3"
             placeholder="请输入处理过程..."
@@ -632,6 +634,7 @@ onUnmounted(() => {
         </el-form-item>
         <el-form-item label="处理结果" required>
           <el-input
+            maxlength="480"
             v-model="handleForm.handleNote"
             type="textarea"
             :rows="3"
@@ -651,7 +654,7 @@ onUnmounted(() => {
         <div class="detail-grid">
           <div class="detail-item">
             <span class="detail-label">预警ID</span>
-            <span class="detail-value">#{{ String(detailData.id).slice(-6) }}</span>
+            <span class="detail-value">#{{ detailData.id }}</span>
           </div>
           <div class="detail-item">
             <span class="detail-label">老人姓名</span>
@@ -707,6 +710,10 @@ onUnmounted(() => {
             <span class="detail-label">处理人</span>
             <span class="detail-value">{{ detailData.handler }}</span>
           </div>
+          <div v-if="detailData.handleNote" class="detail-item full-width">
+            <span class="detail-label">处理备注</span>
+            <span class="detail-value">{{ detailData.handleNote }}</span>
+          </div>
           <div v-if="detailData.handleTime" class="detail-item">
             <span class="detail-label">处理时间</span>
             <span class="detail-value">{{ detailData.handleTime }}</span>
@@ -716,7 +723,7 @@ onUnmounted(() => {
       <template #footer>
         <el-button @click="detailVisible = false">关闭</el-button>
         <el-button
-          v-if="detailData?.workflowNode || detailData?.status === 'pending'"
+          v-if="detailData?.workflowNode || ['pending','processing'].includes(detailData?.status)"
           type="primary"
           @click="handleProcessAndClose(detailData)"
         >
@@ -731,6 +738,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.fall-trend{display:flex;justify-content:space-between;gap:14px;overflow:auto;background:white;border-radius:12px;padding:18px 24px;margin-bottom:18px;color:#526681;line-height:1.7;text-align:center;white-space:nowrap}.fall-trend b{color:#b74131}
 /* ===== 页面容器 ===== */
 .warning-page {
   padding: 20px;

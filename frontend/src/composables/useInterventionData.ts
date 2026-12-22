@@ -1,11 +1,13 @@
-import { computed, reactive, ref } from 'vue'
+import { collectPages } from '@/utils/reportRows'
+import { computed, reactive, ref, watch } from 'vue'
 import { getElderList } from '@/api/elder'
 import { getInterventionList } from '@/api/intervention'
 import { formatDateTime, parseJsonArray } from '@/utils/serializedFields'
 
-function mapIntervention(item: any) {
+export function mapIntervention(item: any) {
   return {
     ...item,
+    status: normalize(item.status).toLowerCase(),
     associatedElders: parseJsonArray(item.associatedElders),
     goals: parseJsonArray(item.goals),
     measures: parseJsonArray(item.measures),
@@ -21,7 +23,14 @@ function normalize(value: unknown): string {
 }
 
 export function useInterventionData() {
-  const stats = reactive({ total: 0, ongoing: 0, completed: 0, pendingReview: 0, avgRating: 0 })
+  const stats = reactive({
+    total: 0,
+    ongoing: 0,
+    completed: 0,
+    paused: 0,
+    pendingReview: 0,
+    avgRating: 0,
+  })
   const interventionList = ref<any[]>([])
   const elderOptions = ref<{ label: string; value: number }[]>([])
   const filterForm = reactive({ name: '', type: '', status: '', priority: '', elderName: '' })
@@ -30,8 +39,7 @@ export function useInterventionData() {
 
   async function loadElderOptions() {
     try {
-      const response = await getElderList({ page: 1, size: 1000 })
-      elderOptions.value = (response.data.data?.list ?? []).map((elder: any) => ({
+      elderOptions.value = (await collectPages(getElderList, { size: 500 })).map((elder) => ({
         label: elder.name,
         value: elder.id,
       }))
@@ -41,14 +49,15 @@ export function useInterventionData() {
   }
 
   function elderNameOf(id: unknown): string {
-    const matched = elderOptions.value.find((option) => option.value === Number(id))
+    const matched = elderOptions.value.find((option) => String(option.value) === String(id))
     return matched ? matched.label : String(id ?? '')
   }
 
   function updateStats() {
-    const list = interventionList.value
+    const list = filteredList.value
     stats.total = list.length
     stats.ongoing = list.filter((item) => normalize(item.status).toLowerCase() === 'ongoing').length
+    stats.paused = list.filter((item) => item.status === 'paused').length
     stats.completed = list.filter(
       (item) => normalize(item.status).toLowerCase() === 'completed',
     ).length
@@ -63,8 +72,9 @@ export function useInterventionData() {
 
   async function loadData() {
     try {
-      const response = await getInterventionList({ page: 1, size: 1000 })
-      interventionList.value = (response.data.data?.list ?? []).map(mapIntervention)
+      interventionList.value = (await collectPages(getInterventionList, { size: 1000 })).map(
+        mapIntervention,
+      )
       updateStats()
     } catch {
       // 错误由响应拦截器统一提示，保留当前列表。
@@ -100,7 +110,14 @@ export function useInterventionData() {
     return list
   })
 
+  watch(filteredList, updateStats)
+  watch(filterForm, () => {
+    currentPage.value = 1
+  })
   const total = computed(() => filteredList.value.length)
+  watch(total, (count) => {
+    currentPage.value = Math.min(currentPage.value, Math.ceil(count / pageSize.value) || 1)
+  })
   const paginatedList = computed(() => {
     const start = (currentPage.value - 1) * pageSize.value
     return filteredList.value.slice(start, start + pageSize.value)

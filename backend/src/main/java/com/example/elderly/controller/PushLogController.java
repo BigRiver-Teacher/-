@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/push-log")
+@com.example.elderly.annotation.RequireRole({"admin", "staff"})
 public class PushLogController {
     private final PushLogService pushLogService;
     @GetMapping("/list")
@@ -24,13 +25,10 @@ public class PushLogController {
     }
     @PostMapping("/retry/{id}")
     public Result<String>retry(@PathVariable Long id){
-        boolean ok = pushLogService.retryPush(id);
-        return ok?Result.success("重推已发起"):Result.fail(400, "日志不存在");
+        return Result.success(pushLogService.retryPush(id));
     }
     @PostMapping("/batch-retry")
     public Result<String> batchRetry(@Validated @RequestBody PushBatchRetryDTO dto){
-        pushLogService.batchRetry(dto);
-        return Result.success("批量重推完成");
-
+        return Result.success(pushLogService.batchRetry(dto));
     }
 }

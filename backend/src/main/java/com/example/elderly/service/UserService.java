@@ -10,6 +10,9 @@ import com.example.elderly.vo.UserVO;
 
 
 public interface UserService {
+    java.util.Map<String,Object> options();
+    void updateProfile(com.example.elderly.dto.user.ProfileUpdateDTO dto);
+    void changePassword(com.example.elderly.dto.user.ChangePasswordDTO dto);
     Result<UserInfoVO> getProfile();
     Result<String[]>getPermission();
     Result<PageVO<UserVO>> list(UserQueryDTO dto);

@@ -25,6 +25,7 @@ class PreferenceServiceImplTest {
     @BeforeEach
     void setUp() {
         service = new PreferenceServiceImpl();
+        ReflectionTestUtils.setField(service, "audit", org.mockito.Mockito.mock(com.example.elderly.service.AdminAudit.class));
         ReflectionTestUtils.setField(service, "configMapper", configMapper);
     }
 
@@ -72,7 +73,7 @@ class PreferenceServiceImplTest {
     }
 
     @Test
-    void saveConfigUpdatesExistingRecordAndResetDeletesAllRecords() {
+    void saveConfigUpdatesExistingRecordAndResetRetainsReceivers() {
         PreferenceConfig existing = new PreferenceConfig();
         existing.setId(42L);
         when(configMapper.selectOne(any())).thenReturn(existing);
@@ -82,7 +83,11 @@ class PreferenceServiceImplTest {
         verify(configMapper).updateById(existing);
 
         assertThat(service.resetDefault()).isTrue();
-        verify(configMapper).delete(any());
+        verify(configMapper,org.mockito.Mockito.times(2)).updateById(existing);
+        verify(configMapper,org.mockito.Mockito.never()).delete(any());
+        assertThat(existing.getChannels()).isEqualTo("[]");
+        assertThat(existing.getLevelFiters()).isEqualTo("[]");
+        assertThat(existing.getReceivers()).contains("老人甲", "13800000000");
     }
 
     private static PreferenceConfigDTO config() {

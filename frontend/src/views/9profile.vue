@@ -7,6 +7,8 @@
         个人主页
       </h2>
       <div class="header-actions">
+        <el-button v-if="userInfo.role==='admin'" type="primary" @click="handlePublish">发布通知</el-button>
+        <el-button v-if="userInfo.role==='admin'" plain @click="showHistory=true">发布记录</el-button>
         <el-button type="primary" plain @click="handleNotification">
           <el-icon><Bell /></el-icon>
           通知中心
@@ -63,8 +65,8 @@
       <div class="stats-grid">
         <StatsCard
           icon-component="Notification"
-          :value="stats.noticeCount"
-          label="发布通知"
+          :value="userInfo.role==='admin' ? stats.noticeCount : notificationStore.unreadCount"
+          :label="userInfo.role==='admin' ? '发布通知' : '未读通知'"
           icon-bg-color="#e6f7ff"
           icon-color="#409eff"
           card-bg-color="#f8f9fa"
@@ -88,7 +90,7 @@
         <StatsCard
           icon-component="Warning"
           :value="stats.warningCount"
-          label="处理预警"
+          label="待处理预警"
           icon-bg-color="#fef0f0"
           icon-color="#f56c6c"
           card-bg-color="#f8f9fa"
@@ -196,8 +198,7 @@
           <el-input :model-value="statusText(userInfo.role, 'role')" disabled />
         </el-form-item>
         <el-form-item label="邮箱">
-          <el-input v-model="editFormData.email" disabled />
-          <span class="field-hint">邮箱不可更改</span>
+          <el-input v-model.trim="editFormData.email" maxlength="100" />
         </el-form-item>
         <el-form-item label="手机号">
           <el-input v-model="editFormData.phone" disabled />
@@ -278,31 +279,25 @@
 
     <!-- ===== 待办事项弹框 ===== -->
     <el-dialog v-model="todoDialogVisible" title="待办事项" width="500px">
-      <div class="todo-list">
-        <div v-for="(item, index) in todoList" :key="index" class="todo-item">
-          <el-checkbox v-model="item.done" @change="handleTodoToggle(item)">
-            <span :class="{ 'todo-done': item.done }">{{ item.content }}</span>
-          </el-checkbox>
-          <el-tag
-            :type="
-              item.priority === 'urgent'
-                ? 'danger'
-                : item.priority === 'important'
-                  ? 'warning'
-                  : 'info'
-            "
-            size="small"
-          >
-            {{ item.priorityLabel }}
-          </el-tag>
-        </div>
+      <el-empty v-if="!todoCount" description="暂无待处理告警或异常设备" />
+      <div v-for="item in todoList" :key="item.path" class="todo-item">
+        <span>{{ item.content }}</span>
+        <el-button type="primary" link @click="router.push(item.path)">去处理</el-button>
       </div>
       <template #footer>
-        <el-button type="primary" plain @click="clearCompleted">清除已完成</el-button>
         <el-button @click="todoDialogVisible = false">关闭</el-button>
       </template>
     </el-dialog>
 
+    <el-dialog v-model="showHistory" title="最近 50 次发布记录" width="min(94vw,820px)">
+      <el-table :data="publications">
+        <el-table-column prop="title" label="通知标题"/>
+        <el-table-column label="接收范围"><template #default="{row}">{{targetLabels[row.target]}}</template></el-table-column>
+        <el-table-column prop="publisher_id" label="发布人编号"/>
+        <el-table-column prop="published_at" label="发布时间" width="170"/>
+        <el-table-column label="投递结果"><template #default="{row}">{{row.result==='SENT'?'已投递 '+row.recipients+' 人':'无接收人'}}</template></el-table-column>
+      </el-table>
+    </el-dialog>
     <!-- ===== 发布通知弹框 ===== -->
     <el-dialog
       v-model="publishDialogVisible"
@@ -323,10 +318,7 @@
         </el-form-item>
         <el-form-item label="通知对象" prop="target">
           <el-select v-model="publishForm.target" placeholder="请选择通知对象" style="width: 100%">
-            <el-option label="全部用户" value="all" />
-            <el-option label="老人" value="elder" />
-            <el-option label="家属" value="family" />
-            <el-option label="工作人员" value="staff" />
+            <el-option v-for="(label,value) in targetLabels" :key="value" :value="value" :label="label"/>
           </el-select>
         </el-form-item>
         <el-form-item label="通知内容" prop="content">
@@ -340,7 +332,7 @@
       </el-form>
       <template #footer>
         <el-button @click="publishDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitPublish">发布通知</el-button>
+        <el-button type="primary" :loading="publishing" @click="submitPublish">发布通知</el-button>
       </template>
     </el-dialog>
 
@@ -390,43 +382,38 @@ import StatsCard from '@/components/StatsCard.vue'
 import NotificationCenter from '@/components/NotificationCenter.vue'
 import { useNotificationStore } from '@/stores/notificationStore'
 import { useUserStore } from '@/stores/user'
-import { useDeviceStore } from '@/stores/deviceStore'
-import { useElderStore } from '@/stores/elderData'
-import { useAlertStore } from '@/stores/alertStore'
-import { useStatsStore } from '@/stores/statsStore'
 import { getSystemOverview } from '@/api/stats'
+import request from '@/utils/request'
+import { publishNotification } from '@/api/notification'
+import { updateProfile,changePassword } from '@/api/user'
 import { statusText } from '@/utils/statusText'
 
 const router = useRouter()
 const notificationStore = useNotificationStore()
 const userStore = useUserStore()
-const deviceStore = useDeviceStore()
-const elderStore = useElderStore()
-const alertStore = useAlertStore()
-const statsStore = useStatsStore()
-
 // ===== 用户信息（从 store 获取） =====
 const userInfo = computed(() => ({
   name: userStore.userInfo?.realName || userStore.userInfo?.username || '管理员',
   role: userStore.userInfo?.role || '系统管理员',
-  email: 'admin@example.com',
-  phone: '***********',
-  avatar: 'https://cube.elemecdn.com/6/94/4d3ea53c084bad6931a56d5158a48jpeg.jpeg',
+  email:userStore.userInfo?.email || '',
+  phone:userStore.userInfo?.phone || userStore.userInfo?.username || '',
+  avatar:userStore.avatarUrl,
 }))
 
 // ===== 统计数据（从 store 获取） =====
 const stats = reactive({
-  noticeCount: 0,
-  deviceCount: 0,
-  elderCount: 0,
-  warningCount: 0,
+  noticeCount: '--' as number | string,
+  deviceCount: '--' as number | string,
+  elderCount: '--' as number | string,
+  warningCount: '--' as number | string,
 })
 
 // ===== 系统概览 =====
 const overview = reactive({
   registeredUsers: '--' as number | string,
-  onlineDevices: 0,
-  pendingWarnings: 0,
+  onlineDevices: '--' as number | string,
+  pendingWarnings: '--' as number | string,
+  offlineOrFault: 0,
   generatedReports: '--' as number | string,
 })
 
@@ -448,54 +435,14 @@ function handleNotification() {
 
 // ===== 待办事项 =====
 const todoDialogVisible = ref(false)
-const todoCount = ref(0)
-
-interface TodoItem {
-  id: number
-  content: string
-  done: boolean
-  priority: string
-  priorityLabel: string
-}
-
-const todoList = ref<TodoItem[]>([])
-
-/** 从后端数据动态生成待办列表 */
-function updateTodoList() {
-  const items: TodoItem[] = []
-  let id = 0
-
-  const pendingAlerts = alertStore.alertList.filter((a) => a.status === 'pending').length
-  if (pendingAlerts > 0) {
-    items.push({ id: ++id, content: `处理${pendingAlerts}条未处理的预警`, done: false, priority: 'urgent', priorityLabel: '紧急' })
-  }
-
-  const offlineDevices = deviceStore.deviceList.filter((d) => d.status === 'offline' || d.status === 'fault').length
-  if (offlineDevices > 0) {
-    items.push({ id: ++id, content: `检查${offlineDevices}台离线/故障设备`, done: false, priority: 'important', priorityLabel: '重要' })
-  }
-
-  items.push({ id: ++id, content: '更新老人健康档案', done: false, priority: 'normal', priorityLabel: '普通' })
-  items.push({ id: ++id, content: '生成月度康养报告', done: false, priority: 'normal', priorityLabel: '普通' })
-
-  todoList.value = items
-  todoCount.value = items.filter((t) => !t.done).length
-}
+const todoList = computed(() => [
+  { count: Number(overview.pendingWarnings), content: '待处理告警 '+overview.pendingWarnings+' 条', path: '/home/alert/list' },
+  { count: overview.offlineOrFault, content: '离线或故障设备 '+overview.offlineOrFault+' 台', path: '/home/device' },
+].filter(item => item.count > 0))
+const todoCount = computed(() => todoList.value.reduce((n,item)=>n+item.count,0))
 
 function handleTodo() {
   todoDialogVisible.value = true
-}
-
-function handleTodoToggle(item: TodoItem) {
-  if (item.done) {
-    ElMessage.success(`已完成：${item.content}`)
-    todoCount.value = todoList.value.filter((t) => !t.done).length
-  }
-}
-
-function clearCompleted() {
-  todoList.value = todoList.value.filter((item) => !item.done)
-  ElMessage.success('已清除所有已完成事项')
 }
 
 // ===== 发布通知 =====
@@ -520,14 +467,24 @@ function handlePublish() {
   publishDialogVisible.value = true
 }
 
-function submitPublish() {
-  publishFormRef.value?.validate((valid: boolean) => {
-    if (!valid) return
-
-    ElMessage.success('通知发布成功')
-    publishDialogVisible.value = false
-    Object.assign(publishForm, { title: '', type: '', target: '', content: '' })
-  })
+const targetLabels={all:'全部用户',admin:'管理员',staff:'工作人员',caregiver:'陪护人员',supervisor:'陪护主管',expert:'专家',elder:'老人及家属',family:'已关联家属'}
+const publications=ref([]), showHistory=ref(false),publishing=ref(false)
+async function loadHistory(){
+  if(userInfo.value.role!=='admin') return
+  const {data}=await request.get('/notification/publications')
+  stats.noticeCount=data.data.total
+  publications.value=data.data.list
+}
+async function submitPublish() {
+  if(publishing.value || !await publishFormRef.value?.validate().catch(()=>false))return
+  publishing.value=true
+  try{
+    const {data}=await publishNotification(publishForm)
+    ElMessage.success('已投递到 '+data.data+' 位用户的站内信')
+    publishDialogVisible.value=false
+    Object.assign(publishForm,{title:'',type:'',target:'',content:''})
+    window.dispatchEvent(new Event('care-changed'))
+  }catch{/* 后端返回失败原因 */}finally{publishing.value=false;await loadHistory()}
 }
 
 // ===== 编辑资料 =====
@@ -553,11 +510,13 @@ function handleEditProfile() {
   editDialogVisible.value = true
 }
 
-function submitEditProfile() {
+async function submitEditProfile() {
   if (!editFormData.name) {
     ElMessage.warning('请输入姓名')
     return
   }
+  await updateProfile({realName:editFormData.name,email:editFormData.email})
+  await userStore.fetchUserInfo()
   ElMessage.success('资料更新成功')
   editDialogVisible.value = false
 }
@@ -569,29 +528,18 @@ function handleUploadAvatar() {
   avatarInput.value?.click()
 }
 
-function handleFileChange(event: Event) {
-  const target = event.target as HTMLInputElement
-  const file = target.files?.[0]
-  if (!file) return
-
-  if (!file.type.startsWith('image/')) {
-    ElMessage.warning('请上传图片文件')
-    return
-  }
-
-  if (file.size > 2 * 1024 * 1024) {
-    ElMessage.warning('图片大小不能超过2MB')
-    return
-  }
-
-  const reader = new FileReader()
-  reader.onload = (e) => {
-    const avatarUrl = e.target?.result as string
-    editFormData.avatar = avatarUrl
-    ElMessage.success('头像更换成功')
-  }
-  reader.readAsDataURL(file)
-  target.value = ''
+async function handleFileChange(event: Event) {
+  const input=event.target as HTMLInputElement
+  const file=input.files?.[0]
+  input.value=''
+  if(!file)return
+  if(!['image/png','image/jpeg'].includes(file.type)||file.size>2097152)return ElMessage.warning('请选择2MB以内的JPEG或PNG图片')
+  const body=new FormData()
+  body.append('file',file)
+  await request.post('/user/avatar',body)
+  await userStore.fetchUserInfo()
+  editFormData.avatar=userStore.avatarUrl
+  ElMessage.success('头像更换成功')
 }
 
 // ===== 修改密码 =====
@@ -606,7 +554,7 @@ const passwordRules = {
   oldPassword: [{ required: true, message: '请输入当前密码', trigger: 'blur' }],
   newPassword: [
     { required: true, message: '请输入新密码', trigger: 'blur' },
-    { min: 6, message: '密码长度不能少于6位', trigger: 'blur' },
+    { min: 8, message: '密码长度不能少于8位', trigger: 'blur' },
   ],
   confirmPassword: [
     { required: true, message: '请确认新密码', trigger: 'blur' },
@@ -631,12 +579,13 @@ function handleChangePassword() {
   passwordDialogVisible.value = true
 }
 
-function submitPassword() {
-  passwordFormRef.value?.validate((valid: boolean) => {
-    if (!valid) return
-    ElMessage.info('密码修改功能请通过忘记密码流程操作')
-    passwordDialogVisible.value = false
-  })
+async function submitPassword(){
+  if(!await passwordFormRef.value?.validate().catch(()=>false))return
+  await changePassword(passwordForm)
+  passwordDialogVisible.value=false
+  ElMessage.success('密码已修改，请重新登录')
+  userStore.clearToken()
+  await router.replace('/login')
 }
 
 // ===== 退出登录 =====
@@ -677,39 +626,18 @@ function goToCaregiver() {
 // ===== 刷新数据（从后端获取真实数据） =====
 async function refreshData() {
   try {
-    await Promise.all([
+    const [response] = await Promise.all([
+      getSystemOverview(),
       userStore.fetchUserInfo(),
-      deviceStore.fetchStats(),
-      deviceStore.fetchDevices({ page: 1, size: 200 }),
-      elderStore.fetchElderList({ page: 1, size: 200 }),
-      alertStore.fetchAlerts({ page: 1, size: 200 }),
       notificationStore.fetchNotifications({ pageNum: 1, pageSize: 10 }),
       notificationStore.fetchUnreadCount(),
+      loadHistory(),
     ])
-
-    // 更新统计数据
-    stats.noticeCount = notificationStore.total
-    stats.deviceCount = deviceStore.total
-    stats.elderCount = elderStore.total
-    stats.warningCount = alertStore.pendingCount
-
-    overview.onlineDevices = deviceStore.stats.online
-    overview.pendingWarnings = deviceStore.stats.todayAlert
-
-    // 从后端拉取注册用户数 / 生成报告数
-    try {
-      const ov = await getSystemOverview()
-      const od = ov.data.data
-      if (od) {
-        overview.registeredUsers = od.registeredUsers ?? overview.registeredUsers
-        overview.generatedReports = od.generatedReports ?? overview.generatedReports
-      }
-    } catch {
-      // 概览接口失败时保持占位
-    }
-
-    updateTodoList()
-    ElMessage.success('数据已刷新')
+    const data=response.data.data
+    Object.assign(overview,data)
+    stats.deviceCount=data.totalDevices
+    stats.elderCount=data.totalElders
+    stats.warningCount=data.pendingWarnings
   } catch {
     ElMessage.error('刷新数据失败')
   }

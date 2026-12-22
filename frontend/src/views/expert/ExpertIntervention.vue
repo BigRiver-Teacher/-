@@ -202,8 +202,8 @@ const statusOptions = computed(() => {
 
 const stats = computed(() => [
   { iconComponent: 'Document', value: list.value.length, label: '方案总数', iconBgColor: '#e6f7ff', iconColor: '#409eff' },
-  { iconComponent: 'Loading', value: list.value.filter((i) => (i.progress || 0) < 100).length, label: '进行中', iconBgColor: '#fdf6ec', iconColor: '#e6a23c' },
-  { iconComponent: 'CircleCheck', value: list.value.filter((i) => (i.progress || 0) >= 100).length, label: '已完成', iconBgColor: '#f0f9eb', iconColor: '#67c23a' },
+  { iconComponent: 'Loading', value: list.value.filter((i) => i.status?.toLowerCase() === 'ongoing').length, label: '进行中', iconBgColor: '#fdf6ec', iconColor: '#e6a23c' },
+  { iconComponent: 'CircleCheck', value: list.value.filter((i) => i.status?.toLowerCase() === 'completed').length, label: '已完成', iconBgColor: '#f0f9eb', iconColor: '#67c23a' },
   { iconComponent: 'Warning', value: list.value.reduce((s, i) => s + (i.abnormalCount || 0), 0), label: '异常记录', iconBgColor: '#fef0f0', iconColor: '#f56c6c' },
 ])
 
@@ -283,9 +283,10 @@ async function submitCreate() {
     // 后端 LocalDateTime 需要 ISO 格式（yyyy-MM-ddTHH:mm:ss），带空格会反序列化失败
     const start = new Date()
     const end = new Date(start)
-    end.setDate(end.getDate() + Math.max(1, f.totalWeeks) * 7)
-    const iso = (d: Date) => `${d.toISOString().slice(0, 10)}T00:00:00`
+    end.setDate(end.getDate() + Math.max(1, f.totalWeeks) * 7 - 1)
+    const iso = (d: Date) => `${new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0, 10)}T00:00:00`
     await createIntervention({
+      submitForReview: true,
       name: f.name.trim(),
       type: f.type,
       priority: f.priority,

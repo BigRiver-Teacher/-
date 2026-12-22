@@ -4,7 +4,7 @@
       <!-- ===== 顶部：面包屑 + 返回上级 + 底图切换 ===== -->
       <div class="map-toolbar">
         <div class="map-crumb">
-          <template v-for="(node, i) in nodes" :key="node.keyword + '-' + i">
+          <template v-for="(node, i) in nodes" :key="node.adcode">
             <button
               type="button"
               class="map-crumb__item"
@@ -13,13 +13,23 @@
             >
               {{ node.name }}
             </button>
-            <span class="map-crumb__sep">/</span>
+            <span v-if="i < viewLevel" class="map-crumb__sep">/</span>
           </template>
-          <span v-if="activeCommunity" class="map-crumb__item is-current">{{ activeCommunity }}</span>
         </div>
 
         <div class="map-toolbar__right">
-          <button type="button" class="bs-btn" :disabled="viewLevel === 0" @click="goUp">
+          <select
+            v-if="choices.length && scene"
+            class="map-choices"
+            aria-label="选择下级行政区"
+            @change="selectChoice"
+          >
+            <option value="">区域列表（{{ choices.length }}）</option>
+            <option v-for="node in choices" :key="node.adcode" :value="node.adcode">
+              {{ node.name }}
+            </option>
+          </select>
+          <button type="button" class="bs-btn" :disabled="viewLevel <= 0" @click="goUp">
             <el-icon><Back /></el-icon>返回上级
           </button>
           <div v-if="isAmapLevel" class="map-switch">
@@ -42,11 +52,12 @@
         <div class="map-box">
           <!-- 全国 / 省 / 市：Three.js 自绘三维地图，不加载任何瓦片 -->
           <ScreenMap
-            v-if="sceneGeo"
+            v-if="scene"
             class="map-layer"
-            :geo="sceneGeo"
-            :map-name="sceneMapName"
-            :level="sceneLevel"
+            :geo="scene.geo"
+            :dem="scene.dem"
+            :regions="regions"
+            :level="scene.level"
             :stats="regionStats"
             @select="onRegionSelect"
           />
@@ -60,25 +71,30 @@
           ></div>
         </div>
 
-        <div v-if="mapError" class="map-mask">{{ mapError }}</div>
+        <div v-if="mapError" class="map-mask" role="alert">
+          {{ mapError }} <button class="bs-btn" @click="retry()">重试</button>
+        </div>
         <div v-else-if="loading" class="map-tip">地图数据加载中…</div>
-        <div v-else-if="geoHint" class="map-tip">{{ geoHint }}</div>
-        <div v-else-if="emptyHint" class="map-empty">该区域暂未接入演示数据</div>
-
-        <div v-if="syntheticRegions.length && !isAmapLevel" class="map-synthetic">
-          <span class="map-synthetic__title">非标准行政区</span>
-          <button
-            v-for="item in syntheticRegions"
-            :key="item.name"
-            type="button"
-            class="map-synthetic__btn"
-            @click="drillTo(item.name)"
-          >
-            {{ item.name }}
-          </button>
+        <div v-else-if="scene && !scene.dem" class="map-tip" role="alert">
+          高程加载失败，已显示立体轮廓
+          <button class="bs-btn" @click="openRegion(current.adcode)">重试</button>
+        </div>
+        <div v-else-if="scene && localOnly" class="map-tip">
+          {{ current.name }}暂无下级边界，当前显示{{
+            current.level === 'province' ? '省级' : '市级'
+          }}地形
+          <button class="bs-btn" @click="openRegion(current.adcode, true)">进入高德地图</button>
+        </div>
+        <div v-else-if="isAmapLevel && !amapReady" class="map-tip">正在打开高德地图…</div>
+        <div v-else-if="isAmapLevel && loaded && !loadFailed && !elderCount" class="map-tip">
+          该区域暂无老人数据
+        </div>
+        <div v-else-if="isAmapLevel && locating" class="map-tip">正在定位老人地址…</div>
+        <div v-else-if="isAmapLevel && unlocated" class="map-tip">
+          有 {{ unlocated }} 位老人地址未能定位，已计入区域统计
         </div>
 
-        <div class="map-legend">
+        <div class="map-legend" :class="{ 'map-legend--local': isAmapLevel }">
           <template v-if="isAmapLevel">
             <span><i style="--c: #4f8cff"></i>男</span>
             <span><i style="--c: #ff5c7c"></i>女</span>
@@ -86,7 +102,13 @@
           </template>
           <template v-else>
             <span><i style="--c: #3f7f80"></i>三维地形</span>
-            <span><i style="--c: #c98518"></i>非标准行政区</span>
+            <details class="map-legend__source">
+              <summary>数据来源 · DataV / Mapzen</summary>
+              <div>
+                行政边界由阿里云 DataV 提供<br />高程来自 AWS Open Data 上的 Mapzen Terrain Tiles<br />SRTM、GMTED2010
+                由美国地质调查局（USGS）提供<br />ETOPO1 由美国国家海洋和大气管理局（NOAA）提供
+              </div>
+            </details>
             <span class="map-legend__hint">点击区域下钻</span>
           </template>
         </div>
@@ -101,23 +123,36 @@
         <div class="bs-panel__body map-side__body">
           <div class="map-stat">
             <div class="map-stat__item" style="--c: #38e1ff">
-              <span class="map-stat__label"><el-icon><User /></el-icon>老人数</span>
+              <span class="map-stat__label"
+                ><el-icon><User /></el-icon>老人数</span
+              >
               <b>{{ elderCount }}</b>
             </div>
             <div class="map-stat__item" style="--c: #22d3a7">
-              <span class="map-stat__label"><el-icon><FirstAidKit /></el-icon>专家数</span>
+              <span class="map-stat__label"
+                ><el-icon><FirstAidKit /></el-icon>专家数</span
+              >
               <b>{{ expertCount }}</b>
             </div>
             <div class="map-stat__item" style="--c: #8b5cf6">
-              <span class="map-stat__label"><el-icon><Avatar /></el-icon>陪护数</span>
+              <span class="map-stat__label"
+                ><el-icon><Avatar /></el-icon>陪护数</span
+              >
               <b>{{ caregiverCount }}</b>
             </div>
           </div>
 
+          <div v-if="loadFailed" class="map-data-hint">
+            老人数据更新失败 <button type="button" @click="loadElders()">重试</button>
+          </div>
+          <div v-else-if="pending" class="map-data-hint">下级区域归属待确认 {{ pending }} 人</div>
+          <div v-if="isAmapLevel && unlocated" class="map-data-hint">未定位 {{ unlocated }} 人</div>
           <div class="map-ratio">
             <div class="map-ratio__head">
               <span>小区老人占比</span>
-              <span>合计 <b>{{ elderCount }}</b> 人</span>
+              <span
+                >合计 <b>{{ elderCount }}</b> 人</span
+              >
             </div>
             <ul v-if="ratioList.length" class="map-ratio__list">
               <li v-for="item in ratioList" :key="item.name">
@@ -129,13 +164,17 @@
                 <div class="map-ratio__bar"><i :style="{ '--w': item.percent + '%' }"></i></div>
               </li>
             </ul>
-            <p v-else class="map-ratio__empty">当前区域暂无老人点位</p>
+            <p v-else class="map-ratio__empty">
+              {{ loadFailed ? '暂无可用数据' : '该区域暂无老人数据' }}
+            </p>
           </div>
 
           <section class="map-donut">
             <div class="map-donut__head">
               <span>专家职称占比</span>
-              <span>共 <b>{{ expertCount }}</b> 人</span>
+              <span
+                >共 <b>{{ expertCount }}</b> 人</span
+              >
             </div>
             <div class="map-donut__main">
               <div class="map-donut__ring" :style="expertDonut">
@@ -164,7 +203,9 @@
           <section class="map-donut">
             <div class="map-donut__head">
               <span>陪护人员职称占比</span>
-              <span>共 <b>{{ caregiverCount }}</b> 人</span>
+              <span
+                >共 <b>{{ caregiverCount }}</b> 人</span
+              >
             </div>
             <div class="map-donut__main">
               <div class="map-donut__ring" :style="caregiverDonut">
@@ -196,24 +237,31 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BigScreenShell from '@/components/BigScreenShell.vue'
-import { chinaGeo, jiangxiGeo, loadCityGeo, type GeoCollection } from '@/assets/geo'
+import type { RegionNode } from '@/assets/geo'
 import { useMapElders } from '@/composables/useMapElders'
-import { useAmapInstance } from '@/composables/useAmapInstance'
+import { useAmapInstance, type MapView } from '@/composables/useAmapInstance'
 import { useAmapPoints } from '@/composables/useAmapPoints'
 import type { RegionStat } from '@/utils/screenRegions'
-import { useMapNavigation, type RegionNode } from '@/composables/useMapNavigation'
+import { COUNTRY, createAddressIndex, groupByRegion } from '@/utils/regionIndex'
+import { useMapNavigation } from '@/composables/useMapNavigation'
 import {
   CAREGIVER_POSITION_COLORS,
   EXPERT_TITLE_COLORS,
   buildTitleShares,
   communityKey,
-  communityShort,
   donutStyle,
-  extractDistrictToken,
-  regionStatsFor,
   type MapElder,
 } from '@/utils/mapStatistics'
 
@@ -227,108 +275,61 @@ const ScreenMap = defineAsyncComponent(() => import('@/components/screen3d/Scree
    ================================================================ */
 /** 老人档案列表页（现无详情页，直接跳列表） */
 const ELDER_LIST_PATH = '/home/elder/base'
-/** 三维地图数据覆盖范围：全国 → 江西省 → 南昌市 → 区县（高德） */
-const JIANGXI = '江西省'
-const NANCHANG = '南昌市'
-const NANCHANG_CODE = '360100'
-/** 标准底图用高德浅色默认样式（接近手机端地图观感）；卫星图保留深色底图压住瓦片上的注记 */
-
 const route = useRoute()
 const router = useRouter()
 const mapEl = ref<HTMLDivElement | null>(null)
-
-/** 跳转去后台页面时保存的地图浏览状态（面包屑层级、高德视野、底图模式） */
 const MAP_STATE_KEY = 'map-preview-view-state'
-
-interface SavedMapState {
-  nodes: RegionNode[]
-  activeCommunity: string
-  isSatellite: boolean
-  center?: [number, number]
-  zoom?: number
-}
-
-let pendingRestoreView: { center: [number, number]; zoom: number } | null = null
-
-function readMapState(): SavedMapState | null {
-  try {
-    const raw = sessionStorage.getItem(MAP_STATE_KEY)
-    return raw ? (JSON.parse(raw) as SavedMapState) : null
-  } catch {
-    return null
-  }
-}
-
-function saveMapState() {
-  try {
-    const state: SavedMapState = {
-      nodes: nodes.value.map((n) => ({ ...n })),
-      activeCommunity: activeCommunity.value,
-      isSatellite: isSatellite.value,
-    }
-    const view = amapInstance.getView()
-    if (view) {
-      state.center = view.center
-      state.zoom = view.zoom
-    }
-    sessionStorage.setItem(MAP_STATE_KEY, JSON.stringify(state))
-  } catch {
-    /* 存储不可用时忽略，返回后最多回到默认层级 */
-  }
-}
-
-/* ================================================================
-   状态
-   ================================================================ */
 const {
+  regions,
   nodes,
-  activeCommunity,
+  current,
+  scene,
+  choices,
+  local,
   isSatellite,
-  viewLevel,
-  currentRegionName,
   isAmapLevel,
-  sceneLevel,
-  jumpTo: truncateNavigation,
-  goUp: truncateNavigationUp,
+  loading,
+  failure,
+  navigate,
+  cancel,
 } = useMapNavigation()
-const loading = ref(false)
-/** 高德图层淡入：几何与光点都排布好之后再把容器透明度推到 1 */
-const amapReady = ref(false)
-
-/** 当前三维图层要画的 GeoJSON（区县层为 null，改用高德） */
-const sceneGeo = shallowRef<GeoCollection | null>(null)
-const sceneMapName = ref('')
-const elders = ref<MapElder[]>([])
+const viewLevel = computed(() => nodes.value.length - 1)
+const currentRegionName = computed(() => current.value?.name || '中国')
+const localOnly = computed(
+  () => !!current.value && !current.value.hasChildren && current.value.level !== 'district',
+)
+const elders = shallowRef<MapElder[]>([])
+const resolveAddress = computed(() => createAddressIndex(regions.value))
+const indexed = computed(() => groupByRegion(elders.value, resolveAddress.value))
+const regionalData = computed(() => current.value && indexed.value.groups.get(current.value.adcode))
+const statElders = computed(() => regionalData.value?.elders ?? [])
+const pending = computed(() => regionalData.value?.pending ?? 0)
 const amapInstance = useAmapInstance(mapEl, isSatellite)
-const currentElders = computed(() => {
-  const keys = nodes.value.map((node) => node.keyword).filter(Boolean)
-  return elders.value.filter((elder) => keys.every((key) => (elder.address || '').includes(key)))
-})
-const amapPoints = useAmapPoints(amapInstance, elders, currentElders, (elder, community, position) => {
-  activeCommunity.value = communityShort(community) || community
+const amapReady = ref(false)
+const amapPoints = useAmapPoints(amapInstance, (elder, community, position) => {
   amapInstance.openInfo(buildInfoContent(elder, community), position)
 })
-const visibleElders = amapPoints.visibleElders
-const mapGeoHint = ref('')
-const geoHint = computed(() => amapPoints.geoHint.value || mapGeoHint.value)
-const emptyHint = amapPoints.emptyHint
-const mapError = amapInstance.error
-const { load: loadElders } = useMapElders({
-  elders,
-  loading,
-  isAmapLevel,
-  isMapReady: () => Boolean(amapInstance.map),
-  renderVisiblePoints: () => amapPoints.render(false),
-})
+const { unlocated, locating } = amapPoints
+const { load: loadElders, loaded, loadFailed } = useMapElders({ elders, loading })
+const mapError = computed(() => failure.value || amapInstance.error.value)
+const regionStats = computed<RegionStat[]>(() =>
+  choices.value.map((node) => ({
+    adcode: node.adcode,
+    name: node.name,
+    approved: indexed.value.groups.get(node.adcode)?.elders.length ?? 0,
+    pending: 0,
+    warnings: 0,
+    pendingCreate: 0,
+    pendingDispose: 0,
+  })),
+)
 
-/** views: 0=全国(省) 1=省(市) 2=市(区县) 3=区县(小区光点) */
-/* ================================================================
-   数据统计
-   - 三维层：按 address.includes(省/市/区县名) 过滤
-   - 高德层：按当前地图视野范围筛选，缩放/拖动后实时刷新右侧统计
-   ================================================================ */
-/** 右侧统计与占比使用的老人列表：高德层跟随视野，三维层按区域 */
-const statElders = computed(() => (isAmapLevel.value ? visibleElders.value : currentElders.value))
+// Geocoding is independent of framing and the sidebar. Ignore out-of-date batches on navigation.
+watch([amapReady, local, statElders], () => {
+  if (amapReady.value && local.value) {
+    void amapPoints.render(local.value, statElders.value, indexed.value.details)
+  }
+})
 
 const elderCount = computed(() => statElders.value.length)
 const expertCount = computed(
@@ -341,7 +342,9 @@ const caregiverCount = computed(
 const ratioList = computed(() => {
   const groups = new Map<string, number>()
   statElders.value.forEach((e) => {
-    const key = communityShort(communityKey(e.address)) || '地址未填写'
+    const { details, prefixes } = indexed.value
+    const name = communityKey(details.get(e.id) || '') || '小区未填写'
+    const key = current.value?.hasChildren ? (prefixes.get(e.id) || '') + name : name
     groups.set(key, (groups.get(key) || 0) + 1)
   })
   const total = statElders.value.length || 1
@@ -356,11 +359,12 @@ const ratioList = computed(() => {
    - 每人取字典映射后的中文职称，按人数降序分组
    ================================================================ */
 
-
 const allExperts = computed(() => statElders.value.flatMap((e) => e.experts || []))
 const allCaregivers = computed(() => statElders.value.flatMap((e) => e.caregivers || []))
 
-const expertShares = computed(() => buildTitleShares(allExperts.value, 'expertTitle', EXPERT_TITLE_COLORS))
+const expertShares = computed(() =>
+  buildTitleShares(allExperts.value, 'expertTitle', EXPERT_TITLE_COLORS),
+)
 const caregiverShares = computed(() =>
   buildTitleShares(allCaregivers.value, 'caregiverPosition', CAREGIVER_POSITION_COLORS),
 )
@@ -379,109 +383,6 @@ const avgCaregiversPerElder = computed(() => {
   return (caregiverCount.value / elderCount.value).toFixed(1)
 })
 
-/** 三维地图各区域的人数口径（只用于标签排序，数字在右侧面板） */
-const regionStats = computed(() => regionStatsFor(sceneGeo.value, currentElders.value))
-
-/**
- * 非标准行政区（如"高新区"）：既不在 GeoJSON 里，也没有标准边界，
- * 只要它的地址关键词落不到任何区县，就以按钮形式补一个可下钻的节点。
- */
-const syntheticRegions = computed(() => {
-  if (viewLevel.value !== 2) return []
-  const names = (sceneGeo.value?.features || []).map((f) => f.properties.name)
-  const parentKeywords = nodes.value.map((n) => n.keyword).filter(Boolean)
-  const extras = new Map<string, number>()
-  currentElders.value.forEach((e) => {
-    const address = e.address || ''
-    if (names.some((n) => address.includes(n))) return
-    const token = extractDistrictToken(address, parentKeywords)
-    if (token) extras.set(token, (extras.get(token) || 0) + 1)
-  })
-  return [...extras.entries()].map(([name, count]) => ({ name, count }))
-})
-
-/** 地址去掉楼栋号后的"小区名"（同时作为地理编码与分组键） */
-/** 等两帧：用于让某个 DOM 状态先被真实绘制一次，再触发 CSS 过渡 */
-function nextFrame() {
-  return new Promise<void>((resolve) => {
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-  })
-}
-
-/* ================================================================
-   三维地图数据源（全国省界 / 江西各市 / 南昌区县）
-   ================================================================ */
-async function resolveGeoFor(list: RegionNode[]): Promise<GeoCollection | null> {
-  const level = list.length - 1
-  if (level === 0) return chinaGeo
-  if (list[1]?.name !== JIANGXI) return null
-  if (level === 1) return jiangxiGeo
-  if (level === 2) {
-    if (list[2]?.name !== NANCHANG) return null
-    return loadCityGeo(NANCHANG_CODE)
-  }
-  return null
-}
-
-/* ================================================================
-   渲染：三级三维自绘地图 / 区县高德卫星图
-   ================================================================ */
-async function refresh(keepActive = false) {
-  loading.value = true
-  amapInstance.error.value = ''
-  amapPoints.geoHint.value = ''
-  mapGeoHint.value = ''
-  amapPoints.emptyHint.value = false
-  if (!keepActive) activeCommunity.value = ''
-
-  try {
-    // 每次切换区域都以后端数据库为准，确保前端刚添加/修改的数据立即可见
-    await loadElders()
-
-    if (isAmapLevel.value) {
-      // 进入区县：销毁三维场景，按需创建高德；容器先从 0 淡入，避免牌片一帧内直接砸上去
-      sceneGeo.value = null
-      sceneMapName.value = ''
-      amapReady.value = false
-      await nextTick()
-      const ready = await amapInstance.ensure(pendingRestoreView ?? undefined)
-      if (!ready) return
-      // 从后台返回时已恢复原视野，不再自动 fitView 覆盖
-      await amapPoints.render(pendingRestoreView === null)
-      // 等两帧，让 opacity:0 的状态真实绘制过一次，后面的过渡才有起点
-      await nextFrame()
-      amapReady.value = true
-      mapGeoHint.value = ''
-      return
-    }
-
-    // 全国/省/市：完全不创建高德实例，只用 Three.js 场景
-    amapPoints.destroy()
-    amapInstance.destroy()
-    const geo = await resolveGeoFor(nodes.value)
-    if (!geo) {
-      sceneGeo.value = null
-      mapGeoHint.value = '该区域暂未接入三维地图数据（当前覆盖 江西省 → 南昌市）'
-      return
-    }
-    sceneMapName.value = nodes.value
-      .map((n) => n.keyword)
-      .filter(Boolean)
-      .join('-')
-      .concat(`@${sceneLevel.value}`)
-    sceneGeo.value = geo
-  } catch {
-    mapGeoHint.value = '区域数据加载失败，请稍后重试'
-  } finally {
-    loading.value = false
-  }
-}
-
-/* AMap instance creation and elder overlays are managed by dedicated composables. */
-
-/* ================================================================
-   InfoWindow
-   ================================================================ */
 function buildInfoContent(elder: MapElder, community: string) {
   const box = document.createElement('div')
   box.className = 'map-iw'
@@ -494,12 +395,9 @@ function buildInfoContent(elder: MapElder, community: string) {
   box.appendChild(title)
 
   const rows: Array<[string, string]> = [
-    ['小区', communityShort(community) || community],
+    ['小区', community],
     ['地址', elder.address || '—'],
-    [
-      '服务专家',
-      elder.experts?.length ? elder.experts.map((p) => p.name).join('、') : '暂未分配',
-    ],
+    ['服务专家', elder.experts?.length ? elder.experts.map((p) => p.name).join('、') : '暂未分配'],
     [
       '服务陪护',
       elder.caregivers?.length ? elder.caregivers.map((p) => p.name).join('、') : '暂未分配',
@@ -537,30 +435,83 @@ function buildInfoContent(elder: MapElder, community: string) {
 /* ================================================================
    交互
    ================================================================ */
-function onRegionSelect(stat: RegionStat) {
-  void drillTo(stat.name)
+function selectChoice(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const node = regions.value[select.value]
+  select.value = ''
+  if (node) onRegionSelect(node)
 }
 
-async function drillTo(name: string) {
-  const next = [...nodes.value, { name, keyword: name }]
-  // 三级三维地图下钻前先确认下一层有数据，避免进到空白层
-  if (next.length - 1 < 3) {
-    const geo = await resolveGeoFor(next)
-    if (!geo) {
-      mapGeoHint.value = `「${name}」暂未接入三维地图数据（当前覆盖 江西省 → 南昌市）`
-      return
-    }
+interface SavedMapState {
+  adcode: string
+  local: boolean
+  isSatellite: boolean
+  view?: MapView
+}
+
+function readMapState(): SavedMapState | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(MAP_STATE_KEY) ?? 'null')
+    return /^\d{6}$/.test(saved?.adcode) ? saved : null
+  } catch {
+    return null
   }
-  nodes.value = next
-  await refresh()
+}
+
+function saveMapState() {
+  if (!current.value) return
+  try {
+    const state: SavedMapState = {
+      adcode: current.value.adcode,
+      local: isAmapLevel.value,
+      isSatellite: isSatellite.value,
+      view: amapInstance.getView(),
+    }
+    sessionStorage.setItem(MAP_STATE_KEY, JSON.stringify(state))
+  } catch {
+    // Storage can be disabled by browser settings.
+  }
+}
+
+let retry = () => openRegion(COUNTRY)
+let generation = 0
+async function openRegion(code: string, openLocal = false, view?: MapView) {
+  const token = ++generation
+  retry = () => openRegion(code, openLocal, view)
+  if (!(await navigate(code, openLocal)) || token !== generation) return
+  amapReady.value = false
+  amapPoints.destroy()
+  amapInstance.destroy()
+  amapInstance.error.value = ''
+  void loadElders()
+  if (!local.value) return
+  await nextTick()
+  if (token !== generation) return
+  try {
+    const ready = await amapInstance.ensure(local.value, view)
+    if (ready && local.value?.node.adcode === code) amapReady.value = true
+  } catch {
+    if (token === generation) amapInstance.error.value = '高德地图初始化失败'
+  }
+}
+
+function onRegionSelect(node: RegionNode) {
+  if (node.parent === current.value?.adcode) void openRegion(node.adcode)
+  else if (node === current.value && localOnly.value) void openRegion(node.adcode, true)
 }
 
 function jumpTo(index: number) {
-  if (truncateNavigation(index)) void refresh()
+  const target = nodes.value[index]
+  if (
+    target &&
+    (target !== current.value || loading.value || (localOnly.value && isAmapLevel.value))
+  ) {
+    void openRegion(target.adcode)
+  }
 }
 
 function goUp() {
-  if (truncateNavigationUp()) void refresh()
+  jumpTo(viewLevel.value - (localOnly.value && isAmapLevel.value ? 0 : 1))
 }
 
 function setSatellite(on: boolean) {
@@ -574,32 +525,29 @@ function onWindowResize() {
 
 onMounted(async () => {
   window.addEventListener('resize', onWindowResize)
-
-  // 从后台点击“返回地图预览大屏”：恢复跳转前所在的层级与视野
-  const restoreRequested = route.query.restore === '1'
-  if (restoreRequested) {
-    const saved = readMapState()
-    if (saved?.nodes?.length) {
-      nodes.value = saved.nodes
-      activeCommunity.value = saved.activeCommunity || ''
-      isSatellite.value = saved.isSatellite !== false
-      if (saved.center && typeof saved.zoom === 'number') {
-        pendingRestoreView = { center: saved.center, zoom: saved.zoom }
-      }
+  const restore =
+    route.query.restore === '1' || window.history.state?.forward?.startsWith(ELDER_LIST_PATH)
+  const saved = restore && readMapState()
+  if (route.query.restore === '1') void router.replace({ path: route.path })
+  if (saved) {
+    isSatellite.value = saved.isSatellite !== false
+    await openRegion(saved.adcode, saved.local, saved.view)
+    if (!current.value && failure.value && regions.value[COUNTRY]) {
+      const parent = regions.value[saved.adcode]?.parent
+      await openRegion(parent || COUNTRY)
     }
-    void router.replace({ path: route.path })
+  } else {
+    await openRegion(COUNTRY)
   }
-
-  await refresh(restoreRequested)
-  pendingRestoreView = null
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onWindowResize)
   saveMapState()
+  generation++
+  cancel()
   amapPoints.destroy()
   amapInstance.destroy()
-  sceneGeo.value = null
 })
 </script>
 
@@ -655,7 +603,9 @@ onBeforeUnmount(() => {
   cursor: pointer;
   border-radius: 4px;
   white-space: nowrap;
-  transition: color 0.2s ease, background 0.2s ease;
+  transition:
+    color 0.2s ease,
+    background 0.2s ease;
 }
 
 .map-crumb__item:hover {
@@ -734,8 +684,7 @@ onBeforeUnmount(() => {
 }
 
 .map-mask,
-.map-tip,
-.map-empty {
+.map-tip {
   position: absolute;
   z-index: 6;
   left: 50%;
@@ -760,48 +709,38 @@ onBeforeUnmount(() => {
   top: 14px;
 }
 
-.map-empty {
-  top: 45%;
-  color: #f5b954;
-  border-color: rgba(245, 165, 36, 0.4);
-}
-
-/* ===== 非标准行政区兜底入口 ===== */
-.map-synthetic {
-  position: absolute;
-  z-index: 6;
-  right: 20px;
-  top: 16px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.map-choices {
   padding: 5px 8px;
-  border-radius: 8px;
-  border: 1px solid rgba(245, 165, 36, 0.32);
-  background: rgba(8, 22, 40, 0.84);
-  box-shadow: 0 10px 24px -18px rgba(0, 0, 0, 0.85);
-  font-size: 11.5px;
-  color: var(--bs-sub);
-}
-
-.map-synthetic__title {
-  color: #f5b954;
-}
-
-.map-synthetic__btn {
-  border: 1px solid rgba(245, 165, 36, 0.45);
-  background: rgba(245, 165, 36, 0.16);
-  color: #f7c56a;
+  width: 136px;
   border-radius: 6px;
-  padding: 2px 8px;
-  font-size: 11.5px;
+  border: 1px solid rgba(56, 225, 255, 0.32);
+  background: #0d213a;
+  color: var(--bs-cyan);
+  font-size: 12px;
   cursor: pointer;
-  transition: background 0.2s ease, color 0.2s ease;
 }
-
-.map-synthetic__btn:hover {
-  background: rgba(245, 165, 36, 0.28);
-  color: #ffe1a3;
+.map-data-hint {
+  color: #f7c56a;
+  font-size: 12px;
+}
+.map-data-hint button {
+  color: var(--bs-cyan);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.map-legend__source {
+  color: var(--bs-dim);
+  font-size: 10px;
+}
+@media (max-width: 1250px) {
+  .map-toolbar {
+    justify-content: flex-start;
+  }
+  .map-crumb {
+    max-width: calc(100% - 260px);
+    overflow: auto;
+  }
 }
 
 .map-legend {
@@ -821,6 +760,26 @@ onBeforeUnmount(() => {
   color: var(--bs-sub);
 }
 
+.map-legend--local {
+  bottom: 38px;
+}
+.map-legend__source summary {
+  cursor: pointer;
+  color: var(--bs-sub);
+}
+.map-legend__source div {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  padding: 10px 12px;
+  line-height: 1.8;
+  background: #081628;
+  border: 1px solid var(--bs-border);
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--bs-sub);
+  white-space: nowrap;
+}
 .map-legend span {
   display: inline-flex;
   align-items: center;
@@ -1181,7 +1140,9 @@ onBeforeUnmount(() => {
   border-radius: 10px;
   border: 1px solid rgba(56, 225, 255, 0.42);
   background: linear-gradient(180deg, rgba(12, 28, 50, 0.97) 0%, rgba(6, 14, 28, 0.97) 100%);
-  box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.9), 0 0 22px -8px rgba(56, 225, 255, 0.6);
+  box-shadow:
+    0 18px 40px -18px rgba(0, 0, 0, 0.9),
+    0 0 22px -8px rgba(56, 225, 255, 0.6);
   color: #e9f3ff;
   font-family: 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
 }

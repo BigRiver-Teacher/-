@@ -54,6 +54,7 @@ export const labels: Record<string, string> = {
   LINK: '关联服务',
 }
 export const sources: Record<string, string> = {
+  MANUAL: '人工上报',
   AI: '视频跌倒',
   SOS: '家属求助',
   VISIT: '服务上报',

@@ -68,8 +68,8 @@ describe('useExpertData', () => {
     const data = scope.run(() => useExpertData())!
     await data.loadData()
 
-    expect(mockGetExpertList).toHaveBeenCalledWith({ page: 1, size: 10000 })
-    expect(mockGetConsultList).toHaveBeenCalledWith({ page: 1, size: 10000 })
+    expect(mockGetExpertList).toHaveBeenCalledWith({ page: 1, size: 500 })
+    expect(mockGetConsultList).toHaveBeenCalledWith({ page: 1, size: 500 })
     expect(data.expertList.value[0]).toMatchObject({ title: '主治医师', status: 'online' })
     expect(data.stats).toMatchObject({
       totalExperts: 1,

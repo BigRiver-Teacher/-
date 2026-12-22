@@ -31,7 +31,7 @@ export interface DashboardCard {
   visible: boolean
   colspan: number
   color: string
-  previewValue: number
+  previewValue?: number
 }
 
 export interface DashboardConfig {

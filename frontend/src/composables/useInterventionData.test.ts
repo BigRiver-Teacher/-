@@ -59,3 +59,15 @@ describe('useInterventionData', () => {
     scope.stop()
   })
 })
+
+it('keeps paused plans separate from pending review after reload and filtering', async () => {
+  mockGetInterventionList.mockResolvedValue({data:{data:{list:[{id:1,status:'PAUSED'}, {id:2,status:'pending'}]}}} as any)
+  const scope = effectScope()
+  const data = scope.run(()=>useInterventionData())!
+  await data.loadData()
+  expect(data.stats).toMatchObject({total:2,paused:1,pendingReview:1,ongoing:0})
+  data.filterForm.status='paused'
+  await import('vue').then(v=>v.nextTick())
+  expect(data.stats).toMatchObject({total:1,paused:1,pendingReview:0})
+  scope.stop()
+})

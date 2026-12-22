@@ -24,6 +24,8 @@ import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
 import java.util.HexFormat;
+import java.time.LocalDateTime;
+import java.util.stream.Collectors;
 
 @Service
 public class DataBackupServiceImpl extends ServiceImpl<DataBackupMapper, DataBackup> implements IDataBackupService {
@@ -60,12 +62,26 @@ public class DataBackupServiceImpl extends ServiceImpl<DataBackupMapper, DataBac
             throw new BusinessException(500, "无法初始化备份元数据");
         }
         Page<DataBackup> page = new Page<>(Long.valueOf(dto.getPage()), Long.valueOf(dto.getSize()));
-        return baseMapper.selectPage(page, null);
+        baseMapper.selectPage(page, new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<DataBackup>()
+                .orderByDesc(DataBackup::getId));
+        if (!page.getRecords().isEmpty()) {
+            var ids = page.getRecords().stream().map(DataBackup::getId).toList();
+            var results = baseMapper.verifications(ids).stream()
+                    .collect(Collectors.toMap(DataBackup::getId, DataBackup::getVerification));
+            page.getRecords().forEach(backup -> backup.setVerification(results.get(backup.getId())));
+        }
+        return page;
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public DataBackup createBackup(BackupOperateDTO dto) {
+        return createScheduledBackup(dto, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public DataBackup createScheduledBackup(BackupOperateDTO dto, LocalDateTime slot) {
         if (dto.getType() == null || !"full".equals(dto.getType().getCode())) {
             throw new BusinessException(400, "当前仅支持全量备份");
         }
@@ -97,6 +113,8 @@ public class DataBackupServiceImpl extends ServiceImpl<DataBackupMapper, DataBac
             record.setStatus(BackupStatusEnum.SUCCESS.getCode());
             record.setFilePath(target.toAbsolutePath().toString());
             if (!save(record)) throw new IOException("备份记录写入失败");
+            // 与文件记录在同一事务关联，验证完成前不允许直接覆盖当前库。
+            if (slot != null && baseMapper.attach(slot, record) != 1) throw new IOException("备份任务状态已变化");
             audit(record, "CREATE", "SUCCESS");
             return record;
         } catch (Exception ex) {
@@ -237,6 +255,8 @@ public class DataBackupServiceImpl extends ServiceImpl<DataBackupMapper, DataBac
             Path file = Path.of(backup.getFilePath());
             validateBackup(backup, file);
             response.setContentType("application/sql");
+            response.setHeader("Cache-Control","private, no-store");
+            response.setContentLengthLong(Files.size(file));
             response.setHeader("Content-Disposition", "attachment;filename=" + backup.getFileName());
             Files.copy(file, response.getOutputStream());
         } catch (Exception ex) {
@@ -246,6 +266,10 @@ public class DataBackupServiceImpl extends ServiceImpl<DataBackupMapper, DataBac
 
     @Override
     public boolean restoreBackup(Long id) {
+        String verification = baseMapper.verification(id);
+        if (verification != null && !"SUCCESS".equals(verification)) {
+            throw new BusinessException(409, "该自动备份尚未通过隔离恢复验证");
+        }
         DataBackup backup = getById(id);
         if (backup == null || !BackupStatusEnum.SUCCESS.getCode().equals(backup.getStatus())) throw new BusinessException(400, "无效备份文件");
         try {
@@ -274,6 +298,9 @@ public class DataBackupServiceImpl extends ServiceImpl<DataBackupMapper, DataBac
     @Override
     @Transactional(rollbackFor = Exception.class)
     public boolean removeBackup(Long id) {
+        if ("RUNNING".equals(baseMapper.verification(id))) {
+            throw new BusinessException(409, "备份正在验证，暂时无法删除");
+        }
         DataBackup backup = getById(id);
         if (backup == null) return false;
         try {

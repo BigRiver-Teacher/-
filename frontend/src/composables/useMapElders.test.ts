@@ -36,9 +36,6 @@ describe('useMapElders', () => {
           result = useMapElders({
             elders: pageElders,
             loading: ref(false),
-            isAmapLevel: ref(false),
-            isMapReady: () => false,
-            renderVisiblePoints: vi.fn(),
           })
           onMounted(result.load)
           return () => null

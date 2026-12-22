@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { createApp, defineComponent, nextTick, onBeforeUnmount, ref } from 'vue'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import AMapLoader from '@amap/amap-jsapi-loader'
 import { useAmapInstance } from './useAmapInstance'
 import { useAmapPoints } from './useAmapPoints'
@@ -61,8 +61,11 @@ function createMapApi() {
     constructor(public options: any) {}
   }
   class GeocoderMock {
+    constructor(public options: any) {}
     getLocation = vi.fn((address: string, callback: (status: string, result: any) => void) => {
-      callback('complete', { geocodes: [{ location: { lng: 115.8, lat: 28.7 } }] })
+      callback('complete', {
+        geocodes: [{ adcode: '360102', location: { lng: 115.9, lat: 28.7 } }],
+      })
     })
   }
   class SatelliteMock {
@@ -75,6 +78,7 @@ function createMapApi() {
   }
   const api = {
     Map: MapMock,
+    Polygon: OverlayMock,
     Marker: OverlayMock,
     Text: OverlayMock,
     Pixel: class {
@@ -116,7 +120,39 @@ function elder(id: number, address = '南昌市东湖区甲小区'): MapElder {
   }
 }
 
+const region = {
+  node: {
+    adcode: '360102',
+    name: '东湖区',
+    level: 'district',
+    center: [115.9, 28.7],
+    bounds: [115.85, 28.6, 115.96, 28.8],
+    parent: '360100',
+    children: [],
+    hasChildren: false,
+  },
+  feature: {
+    type: 'Feature',
+    properties: { adcode: 360102, name: '东湖区' },
+    geometry: {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [115.85, 28.6],
+          [115.96, 28.6],
+          [115.96, 28.8],
+          [115.85, 28.8],
+          [115.85, 28.6],
+        ],
+      ],
+    },
+  },
+  prefix: '江西省南昌市东湖区',
+} satisfies import('@/utils/regionIndex').LocalRegion
+
+beforeEach(() => vi.stubEnv('VITE_AMAP_KEY', 'test-key'))
 afterEach(() => {
+  vi.unstubAllEnvs()
   vi.clearAllMocks()
   mockAmapLoad.mockReset()
 })
@@ -137,98 +173,106 @@ describe('高德地图 composables', () => {
     )
     app.mount(document.createElement('div'))
 
-    expect(await instance.ensure({ center: [120.1, 30.2], zoom: 9 })).toBe(true)
+    expect(await instance.ensure(region, { center: [120.1, 30.2], zoom: 9 })).toBe(true)
     maps[0].center = [116.4, 39.9]
     maps[0].zoom = 15
     const view = instance.getView()
     expect(view).toEqual({ center: [116.4, 39.9], zoom: 15 })
     instance.destroy()
-    expect(await instance.ensure(view)).toBe(true)
+    expect(await instance.ensure(region, view)).toBe(true)
     expect(maps[1].center).toEqual([116.4, 39.9])
     expect(maps[1].zoom).toBe(15)
+    expect(maps[1].setFitView).not.toHaveBeenCalled()
+    expect(maps[1].added[0].options.path).toEqual(region.feature.geometry.coordinates)
 
     app.unmount()
     expect(maps[1].destroy).toHaveBeenCalledOnce()
     expect(instance.map).toBeNull()
   })
 
-  it('替换点位时移除旧覆盖物，并聚焦到已下钻区域', async () => {
-    const { api, maps } = createMapApi()
+  async function mount(api: ReturnType<typeof createMapApi>['api']) {
     mockAmapLoad.mockResolvedValue(api as any)
-    const elders = ref([elder(1), elder(2, '南昌市西湖区乙小区')])
-    const drilled = ref([elder(1)])
     let instance!: ReturnType<typeof useAmapInstance>
     let points!: ReturnType<typeof useAmapPoints>
-    const app = createApp(
-      defineComponent({
-        setup() {
-          instance = useAmapInstance(ref(document.createElement('div')), ref(false))
-          points = useAmapPoints(instance, elders, drilled, vi.fn())
-          return () => null
-        },
-      }),
-    )
+    const app = createApp({
+      setup() {
+        instance = useAmapInstance(ref(document.createElement('div')), ref(false))
+        points = useAmapPoints(instance, vi.fn())
+        onBeforeUnmount(instance.destroy)
+        return () => null
+      },
+    })
     app.mount(document.createElement('div'))
-    await instance.ensure()
+    await instance.ensure(region)
+    return { app, instance, points }
+  }
 
-    await points.render()
-    const firstMap = maps[0]
-    const oldOverlays = [...firstMap.added]
-    expect(points.visibleElders.value.map((item) => item.id)).toEqual([1, 2])
-
-    elders.value = [elder(3, '南昌市东湖区新小区')]
-    drilled.value = [elder(3, '南昌市东湖区新小区')]
-    await points.render()
-
-    expect(firstMap.removed).toEqual(oldOverlays)
-    expect(firstMap.added).toHaveLength(oldOverlays.length + 2)
-    expect(firstMap.setFitView).toHaveBeenLastCalledWith(
-      firstMap.added.slice(-2),
-      false,
-      [64, 64, 80, 80],
-      16,
+  it('空区域始终按边界定位，替换和清空点位不改变视野或移除边界', async () => {
+    const { api, maps } = createMapApi()
+    const { app, instance, points } = await mount(api)
+    const map = maps[0]
+    const outline = map.added[0]
+    await points.render(region, [], new Map())
+    expect(map.setFitView).toHaveBeenCalledWith([outline], true, expect.any(Array), 18)
+    expect(instance.geocoder.options.city).toBe('360102')
+    expect(instance.geocoder.getLocation).not.toHaveBeenCalled()
+    await points.render(region, [elder(1)], new Map([[1, '甲小区']]))
+    expect(instance.geocoder.getLocation).toHaveBeenCalledWith(
+      '江西省南昌市东湖区甲小区',
+      expect.any(Function),
     )
-    expect(points.visibleElders.value.map((item) => item.id)).toEqual([3])
-    expect(firstMap.handlers.get('moveend')?.size).toBe(1)
-
+    expect(map.added).toHaveLength(3)
+    expect(map.setFitView).toHaveBeenCalledOnce()
+    expect(map.handlers.size).toBe(0)
+    await points.render(region, [elder(2)], new Map([[2, '乙小区']]))
+    expect(map.removed).toEqual(map.added.slice(1, 3))
+    await points.render(region, [], new Map())
+    expect(map.removed).toEqual(map.added.slice(1))
     app.unmount()
-    expect(firstMap.handlers.get('moveend')?.size).toBe(0)
-    expect(firstMap.handlers.get('zoomend')?.size).toBe(0)
-    expect(firstMap.removed).toHaveLength(oldOverlays.length + 2)
+    expect(map.destroy).toHaveBeenCalledOnce()
+  })
+
+  it('丢弃错误行政区、越界坐标、区县级模糊匹配和失败记录，逐人计数', async () => {
+    const { api, maps } = createMapApi()
+    const { app, instance, points } = await mount(api)
+    const location = { lng: 115.9, lat: 28.7 }
+    const responses = [
+      { adcode: '360103', location },
+      { adcode: 360102, location: { lng: 115, lat: 28 } },
+      { location },
+      { adcode: 360102, location, level: '区县' },
+      null,
+      { adcode: 360102, location },
+    ]
+    instance.geocoder.getLocation.mockImplementation((_a, cb) =>
+      cb('complete', { geocodes: [responses.shift()] }),
+    )
+    const list = Array.from({ length: 8 }, (_, i) => elder(i))
+    await points.render(
+      region,
+      list,
+      new Map(list.slice(0, 7).map((e) => [e.id, '小区' + Math.max(1, e.id)])),
+    )
+    expect(points.unlocated.value).toBe(7)
+    expect(maps[0].added).toHaveLength(3)
+    expect(maps[0].setFitView).toHaveBeenCalledOnce()
+    app.unmount()
   })
 
   it('地图销毁后丢弃尚未完成的地理编码结果', async () => {
     const { api, maps } = createMapApi()
-    let finishGeocode!: (status: string, result: any) => void
-    api.Geocoder = class {
-      getLocation = vi.fn((_address: string, callback: typeof finishGeocode) => {
-        finishGeocode = callback
-      })
-    } as any
-    mockAmapLoad.mockResolvedValue(api as any)
-    const elders = ref([elder(1)])
-    let instance!: ReturnType<typeof useAmapInstance>
-    let points!: ReturnType<typeof useAmapPoints>
-    const app = createApp(
-      defineComponent({
-        setup() {
-          instance = useAmapInstance(ref(document.createElement('div')), ref(false))
-          points = useAmapPoints(instance, elders, ref([]), vi.fn())
-          return () => null
-        },
-      }),
-    )
-    app.mount(document.createElement('div'))
-    await instance.ensure()
-
-    const rendering = points.render()
+    const { app, instance, points } = await mount(api)
+    let finish!: (status: string, result: any) => void
+    instance.geocoder.getLocation.mockImplementation((_a, cb) => {
+      finish = cb
+    })
+    const rendering = points.render(region, [elder(1)], new Map([[1, '甲小区']]))
     await nextTick()
     instance.destroy()
-    finishGeocode('complete', { geocodes: [{ location: { lng: 115.8, lat: 28.7 } }] })
+    finish('complete', { geocodes: [{ adcode: 360102, location: { lng: 115.9, lat: 28.7 } }] })
     await rendering
     expect(maps[0].destroy).toHaveBeenCalledOnce()
-    expect(maps[0].added).toHaveLength(0)
-    expect(points.visibleElders.value).toEqual([])
+    expect(maps[0].added).toHaveLength(1)
     app.unmount()
   })
 })

@@ -8,6 +8,7 @@ import com.example.elderly.dto.ElderDTO;
 import com.example.elderly.entity.Elder;
 import com.example.elderly.service.ElderService;
 import com.example.elderly.vo.PageVO;
+import java.util.Map;
 import org.springframework.validation.annotation.Validated;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.*;
@@ -32,6 +33,16 @@ public class ElderController {
         PageVO<Elder> pageVO = elderService.listPage(page, size, name, phone, gender, residenceType);
         return Result.success(pageVO);
     }
+
+    @GetMapping("/stats")
+    @RequireRole({"admin", "staff"})
+    public Result<Map<String, Object>> stats(@RequestParam(required = false) String name,
+                                              @RequestParam(required = false) String phone,
+                                              @RequestParam(required = false) String gender,
+                                              @RequestParam(required = false) String residenceType) {
+        return Result.success(elderService.stats(name, phone, gender, residenceType));
+    }
+
     @PostMapping
     @RequireRole({"admin", "staff", "expert"})
     public Result<Long> add(@Validated @RequestBody ElderDTO dto){

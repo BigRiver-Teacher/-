@@ -5,6 +5,7 @@ import type { Result, PageVO } from '@/utils/request'
 export interface Caregiver {
   id: number
   name: string
+  gender?:string
   age: number
   position: string
   phone: string
@@ -15,6 +16,7 @@ export interface Caregiver {
 
 export interface CaregiverSaveDTO {
   name: string
+  gender?:string
   age: number
   position: string
   phone: string

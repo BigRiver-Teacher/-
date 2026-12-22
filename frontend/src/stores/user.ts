@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { login as loginApi, type UserInfoVO } from '@/api/auth'
 import { clearTabs } from '@/utils/tabSession'
+import request from '@/utils/request'
 import { getUserProfile } from '@/api/user'
 
 export const useUserStore = defineStore('user', () => {
@@ -11,6 +12,22 @@ export const useUserStore = defineStore('user', () => {
   /** 上次登录失败原因：network 连不上后端 / server 5xx / credential 账号密码问题 / unknown */
   const lastLoginError = ref<'network' | 'server' | 'credential' | 'unknown' | null>(null)
 
+  const avatarUrl=ref('')
+  let avatarKey=''
+  async function syncAvatar(){
+    const current=token.value
+    const key=userInfo.value?.avatar
+    if(key && avatarKey===key && avatarUrl.value)return
+    if(avatarUrl.value) URL.revokeObjectURL(avatarUrl.value)
+    avatarUrl.value=''
+    avatarKey=key||''
+    if(!key||!current)return
+    const res=await request.get('/user/avatar',{responseType:'blob'})
+    if(current===token.value && key===userInfo.value?.avatar && res.data.type.startsWith('image/')){
+      if(avatarUrl.value) URL.revokeObjectURL(avatarUrl.value)
+      avatarUrl.value=URL.createObjectURL(res.data)
+    }
+  }
   // ===== getters =====
   const isLoggedIn = computed(() => !!token.value)
 
@@ -23,7 +40,7 @@ export const useUserStore = defineStore('user', () => {
       // res.data 结构：{ code, message, data: { token, userInfo }, timestamp }
       const body = res.data
       if (!body.data?.token) {
-        console.error('登录响应数据结构异常，完整响应:', JSON.stringify(body))
+        console.error('登录响应数据结构异常')
         lastLoginError.value = 'unknown'
         return false
       }
@@ -32,6 +49,7 @@ export const useUserStore = defineStore('user', () => {
       userInfo.value = body.data.userInfo ?? null
       localStorage.setItem('token', body.data.token)
       localStorage.setItem('role', body.data.userInfo?.role ?? '')
+      void syncAvatar().catch(() => console.warn('头像加载失败'))
       lastLoginError.value = null
       return true
     } catch (err: any) {
@@ -44,7 +62,7 @@ export const useUserStore = defineStore('user', () => {
       } else {
         lastLoginError.value = 'credential'
       }
-      console.error('登录异常:', err)
+      console.error('登录异常',lastLoginError.value)
       return false
     }
   }
@@ -61,6 +79,7 @@ export const useUserStore = defineStore('user', () => {
         return
       }
       userInfo.value = body.data
+      await syncAvatar()
     } catch (err) {
       console.error('获取用户信息异常:', err)
     }
@@ -81,6 +100,7 @@ export const useUserStore = defineStore('user', () => {
     clearTabs()
     token.value = ''
     userInfo.value = null
+    void syncAvatar()
     localStorage.removeItem('token')
     localStorage.removeItem('role')
   }
@@ -88,6 +108,7 @@ export const useUserStore = defineStore('user', () => {
   return {
     token,
     userInfo,
+    avatarUrl,
     isLoggedIn,
     lastLoginError,
     login,

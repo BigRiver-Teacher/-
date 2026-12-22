@@ -31,6 +31,7 @@ const filters: Record<string, string> = {
   RISK: '风险评估',
   VISIT: '上门服务',
   ALERT: '紧急告警与回访',
+  ...(['admin','staff'].includes(role()) ? {GENERAL_ALERT:'实时告警'} : {}),
   PRIMARY: '主责关系',
   TASK: '调度任务',
   EXPERT_APPLY: '专家排班',
@@ -74,6 +75,7 @@ function open(row: WorkItem) {
   const paths: Record<string, string> = {
     VISIT: '/care/visits',
     ALERT: '/care/alerts',
+    GENERAL_ALERT: '/home/alert/list',
     PRIMARY: '/care/primary',
     CONSULT: role() === 'expert' ? '/expert/consult' : '/elder/consult',
   }

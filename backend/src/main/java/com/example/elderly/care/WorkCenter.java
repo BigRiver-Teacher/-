@@ -34,6 +34,20 @@ public class WorkCenter {
                     time(row,"create_time"),closed?null:time(row,"task_date"),false,str(row,"trigger_reson"),can&&!closed,mine,assigned||original,closed&&assigned));
             }
         }
+        // 未进入照护流程的告警直接交由管理端实时列表处理，不重复创建派单。
+        if (a.admin()) {
+            for (var row : access.db.queryForList("""
+                    SELECT a.id, a.elder_id, COALESCE(NULLIF(a.elder_name,''),e.name) AS elder_name,
+                           a.status,a.alert_time,a.level,a.description
+                    FROM alert a LEFT JOIN care_resident e ON e.id=a.elder_id
+                    WHERE a.is_deleted=0 AND a.archived_at IS NULL AND a.workflow_node IS NULL
+                      AND a.status IN ('pending','processing')
+                    """)) {
+                boolean urgent=AlertLevelEnum.getByCode(str(row,"level")).orElse(null)==AlertLevelEnum.URGENT;
+                items.add(of("GENERAL_ALERT",row.get("id"),(Long)row.get("elder_id"),str(row,"elder_name"),
+                        str(row,"status"),"处理告警",time(row,"alert_time"),null,urgent,str(row,"description"),true,false,false,false));
+            }
+        }
         if(a.manager()){
             for(var row:access.db.queryForList("SELECT e.id,e.name,e.create_time FROM elder e LEFT JOIN care_primary p ON e.id=p.elder_id WHERE e.deleted=0 AND p.id IS NULL")){
                 long id=number(row,"id");if(!ids.contains(id))continue;

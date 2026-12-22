@@ -15,6 +15,9 @@ export interface LoginVO {
 }
 
 export interface UserInfoVO {
+  email?:string
+  phone?:string
+  avatar?:string
   id: number
   username: string
   realName: string

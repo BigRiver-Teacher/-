@@ -3,7 +3,7 @@ import type { Result, PageVO } from '@/utils/request'
 
 // ===== 类型定义 =====
 export interface CommunityVO {
-  id: number
+  id: string | number
   code: string
   elderName: string
   alertType: string
@@ -26,7 +26,7 @@ export interface CommunityVO {
 }
 
 export interface CommunityDTO {
-  id?: number
+  id?: string | number
   elderName: string
   alertType: string
   action: string
@@ -62,19 +62,33 @@ export function addCommunity(data: CommunityDTO) {
 }
 
 // ===== 编辑台账 =====
-export function updateCommunity(id: number, data: Partial<CommunityDTO>) {
+export function updateCommunity(id: string | number, data: Partial<CommunityDTO>) {
   return request.put<Result<string>>(`/community/${id}`, data)
 }
 
 // ===== 删除台账 =====
-export function deleteCommunity(id: number) {
+export function deleteCommunity(id: string | number) {
   return request.delete<Result<string>>(`/community/${id}`)
 }
 
 // ===== 审核台账 =====
 export function reviewCommunity(
-  id: number,
+  id: string | number,
   data: { reviewStatus: string; review: string; rejectReason: string },
 ) {
   return request.put<Result<string>>(`/community/review/${id}`, data)
+}
+
+
+export function saveCommunityFiles(id: string | number | undefined, record: CommunityDTO, files: File[]) {
+  const body = new FormData()
+  body.append('record', new Blob([JSON.stringify(record)], { type: 'application/json' }))
+  for (const file of files) body.append('files', file)
+  return id ? request.put('/community/' + id, body) : request.post('/community', body)
+}
+
+export async function fetchCommunityFile(id: string | number, key: string) {
+  const {data} = await request.get<Blob>('/community/' + id + '/attachments/' + key, { responseType: 'blob' })
+  if (data.type.includes('json')) throw new Error(JSON.parse(await data.text()).message || '读取附件失败')
+  return data
 }

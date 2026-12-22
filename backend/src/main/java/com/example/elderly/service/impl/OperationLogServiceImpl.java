@@ -41,7 +41,8 @@ public class OperationLogServiceImpl extends ServiceImpl<OperationLogMapper, Ope
         }
         // 执行状态：库里是 SUCCESS/FAILED
         if (StringUtils.hasText(dto.getStatus())) {
-            wrapper.eq(OperationLog::getStatus, dto.getStatus().trim().toUpperCase());
+            if ("failed".equalsIgnoreCase(dto.getStatus())) wrapper.in(OperationLog::getStatus,"FAIL","FAILED");
+            else wrapper.eq(OperationLog::getStatus, dto.getStatus().trim().toUpperCase());
         }
         // 时间区间：此前 pageList 完全没有处理 startDate/endDate，日志页的日期筛选是失效的
         LocalDate startDate = DateParseUtil.parseDate(dto.getStartDate());
@@ -52,7 +53,7 @@ public class OperationLogServiceImpl extends ServiceImpl<OperationLogMapper, Ope
         if (endDate != null) {
             wrapper.lt(OperationLog::getOperateTime, endDate.plusDays(1).atStartOfDay());
         }
-        wrapper.orderByDesc(OperationLog::getOperateTime);
+        wrapper.orderByDesc(OperationLog::getOperateTime).orderByDesc(OperationLog::getId);
         return baseMapper.selectPage(page, wrapper);
     }
 

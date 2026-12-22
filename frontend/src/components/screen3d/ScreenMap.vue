@@ -2,18 +2,18 @@
 /**
  * 数据大屏三维地图：真实 GeoJSON 轮廓 + 真实高程山体 + 省/市/区县多级下钻。
  * Three.js 只负责画布，城市标签用 HTML 叠加，保证文字清晰且可点击。
- * 全国层没有覆盖全国的 DEM，按平板挤出（只做视觉明暗补偿）；
- * 省级/市级用江西省 DEM 起伏。南海诸岛不进主图，由右下角的 Canvas 角标示意。
+ * 全国主图通过右下角的 Canvas 角标呈现南海诸岛，地方地图保留全部多边形。
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { loadJiangxiDem, type DemGrid, type GeoCollection } from '@/assets/geo'
+import type { DemGrid, GeoCollection, Regions, RegionNode } from '@/assets/geo'
 import type { RegionStat } from '@/utils/screenRegions'
 import { ScreenMapScene, type MapLabelAnchor, type MapLevel } from './mapScene'
 import SouthSeaInset from './SouthSeaInset.vue'
 
 interface Props {
   geo: GeoCollection
-  mapName: string
+  dem: DemGrid | null
+  regions: Regions
   stats: RegionStat[]
   selectedCode?: string | null
   level?: MapLevel
@@ -25,7 +25,7 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const emit = defineEmits<{
-  (event: 'select', stat: RegionStat): void
+  (event: 'select', node: RegionNode): void
   (event: 'hover', payload: { stat: RegionStat; x: number; y: number } | null): void
   (event: 'blank'): void
   (event: 'scale', kmPerPixel: number): void
@@ -50,7 +50,7 @@ const errorMessage = ref('')
 
 let scene: ScreenMapScene | null = null
 let observer: ResizeObserver | null = null
-let dem: DemGrid | null = null
+
 /** 重建令牌：快速连点下只有最后一轮能写标签 / 放行标签淡入 */
 let rebuildToken = 0
 let labelTimer: number | null = null
@@ -124,25 +124,12 @@ function hideLabels() {
 async function rebuild() {
   const token = ++rebuildToken
   hideLabels()
+  labels.value = []
   if (!scene) return
 
-  // 全国层不套 DEM：高程图只覆盖江西，硬套会让其他省份穿模
-  let grid: DemGrid | null = null
-  if (props.level !== 'country') {
-    if (!dem) {
-      try {
-        dem = await loadJiangxiDem()
-      } catch (error) {
-        console.error('地形高程数据加载失败，回退为平板地图', error)
-      }
-    }
-    grid = dem
-  }
-
-  if (!scene || token !== rebuildToken) return
   scene.setStats(props.stats)
   // setData 内部完成：旧图淡出 160ms → 重建几何 → 新图淡入 240ms（含相机轻推）
-  await scene.setData(props.geo, props.mapName, props.level, grid)
+  await scene.setData(props.geo, props.level, props.dem)
   if (!scene || token !== rebuildToken) return
 
   scene.setSelected(props.selectedCode)
@@ -171,7 +158,7 @@ function onPointerLeave() {
 function onClick(event: MouseEvent) {
   if (!scene) return
   const stat = scene.pick(event.clientX, event.clientY)
-  if (stat) emit('select', stat)
+  if (stat) emit('select', props.regions[stat.adcode])
   else emit('blank')
 }
 
@@ -208,7 +195,7 @@ onMounted(() => {
 })
 
 watch(
-  () => [props.geo, props.mapName] as const,
+  () => [props.geo, props.dem] as const,
   () => void rebuild(),
 )
 
@@ -252,14 +239,14 @@ onBeforeUnmount(() => {
         @mouseenter="onLabelEnter($event, label)"
         @mousemove.stop
         @mouseleave="onLabelLeave"
-        @click.stop="emit('select', label.stat)"
+        @click.stop="emit('select', regions[label.adcode])"
       >
         <span class="label-name">{{ label.name }}</span>
       </button>
     </div>
 
     <!-- 南海诸岛不画在主图上，这里用 Canvas 2D 角标单独示意，仅全国层出现 -->
-    <SouthSeaInset v-if="level === 'country'" />
+    <SouthSeaInset v-if="level === 'country'" :geo="geo" />
 
     <div v-if="errorMessage" class="map-error">{{ errorMessage }}</div>
   </div>

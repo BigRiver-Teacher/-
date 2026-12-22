@@ -35,7 +35,7 @@
         </div>
         <div class="stat-info">
           <div class="stat-number">{{ stats.success }}</div>
-          <div class="stat-label">备份成功</div>
+          <div class="stat-label">文件生成成功</div>
         </div>
       </div>
       <div class="stat-card failed">
@@ -44,7 +44,7 @@
         </div>
         <div class="stat-info">
           <div class="stat-number">{{ stats.failed }}</div>
-          <div class="stat-label">备份失败</div>
+          <div class="stat-label">文件生成失败</div>
         </div>
       </div>
       <div class="stat-card size">
@@ -69,11 +69,11 @@
       <div class="schedule-body">
         <el-form label-width="100px" inline>
           <el-form-item label="备份频率">
-            <el-radio-group v-model="scheduleConfig.frequency">
-              <el-radio label="daily">每天</el-radio>
-              <el-radio label="weekly">每周</el-radio>
-              <el-radio label="monthly">每月</el-radio>
-              <el-radio label="disabled">关闭</el-radio>
+            <el-radio-group v-model="scheduleConfig.frequency" @change="scheduleConfig.day = 1">
+              <el-radio value="daily">每天</el-radio>
+              <el-radio value="weekly">每周</el-radio>
+              <el-radio value="monthly">每月</el-radio>
+              <el-radio value="disabled">关闭</el-radio>
             </el-radio-group>
           </el-form-item>
           <el-form-item v-if="scheduleConfig.frequency !== 'disabled'" label="备份时间">
@@ -85,18 +85,53 @@
               style="width: 120px"
             />
           </el-form-item>
+          <el-form-item v-if="scheduleConfig.frequency === 'weekly'" label="每周"
+            ><el-select style="width: 110px" v-model="scheduleConfig.day">
+              <el-option
+                v-for="(day, i) in ['一', '二', '三', '四', '五', '六', '日']"
+                :key="day"
+                :value="i + 1"
+                :label="'周' + day"
+              /> </el-select
+          ></el-form-item>
+          <el-form-item v-if="scheduleConfig.frequency === 'monthly'" label="每月"
+            ><el-input-number v-model="scheduleConfig.day" :min="1" :max="31" :precision="0" />
+            日（不足取月末）</el-form-item
+          >
           <el-form-item label="保留策略">
-            <el-select v-model="scheduleConfig.retention" style="width: 140px">
-              <el-option label="保留最近7天" value="7" />
-              <el-option label="保留最近30天" value="30" />
-              <el-option label="保留最近90天" value="90" />
-              <el-option label="保留最近180天" value="180" />
-            </el-select>
+            <el-input-number
+              v-model="scheduleConfig.retention"
+              :min="1"
+              :max="3650"
+              :precision="0"
+            />
+            天
           </el-form-item>
           <el-form-item>
-            <el-button type="primary" @click="saveSchedule">保存设置</el-button>
+            <el-button type="primary" :loading="saving" @click="saveSchedule">保存设置</el-button>
           </el-form-item>
         </el-form>
+        <p>
+          下次执行（服务器时间） {{ nextRun || '未启用' }} ·
+          仅清理到期的自动备份，保留最近验证通过的文件。
+        </p>
+        <el-table v-if="runs.length" :data="runs" max-height="230" size="small">
+          <el-table-column label="计划时间" prop="scheduled_at" width="178" />
+          <el-table-column label="最近执行" prop="started_at" width="178" />
+          <el-table-column label="状态" width="130"
+            ><template #default="{ row }">{{
+              row.cleaned_at
+                ? '已清理'
+                : row.status === 'SUCCESS'
+                  ? '隔离验证通过'
+                  : row.status === 'RUNNING'
+                    ? '执行中'
+                    : '失败'
+            }}</template></el-table-column
+          >
+          <el-table-column label="文件" prop="file_name" show-overflow-tooltip />
+          <el-table-column label="原因" prop="failure" />
+        </el-table>
       </div>
     </div>
 
@@ -116,7 +151,7 @@
       </div>
       <div class="filter-body">
         <el-form :model="filterForm" label-width="80px" inline>
-          <el-form-item label="备份状态">
+          <el-form-item label="生成状态">
             <el-select
               v-model="filterForm.status"
               placeholder="全部"
@@ -131,8 +166,8 @@
           <el-form-item label="备份类型">
             <el-select v-model="filterForm.type" placeholder="全部" clearable style="width: 120px">
               <el-option label="全部" value="" />
-              <el-option label="全量备份" value="全量备份" />
-              <el-option label="增量备份" value="增量备份" />
+              <el-option label="全量备份" value="full" />
+              <el-option label="增量备份" value="incremental" />
             </el-select>
           </el-form-item>
           <el-form-item label="时间范围">
@@ -160,22 +195,33 @@
         </div>
       </div>
 
-      <el-table :data="paginatedList" stripe style="width: 100%" row-key="index" border>
+      <el-table :data="paginatedList" stripe style="width: 100%" row-key="id" border>
         <el-table-column prop="fileName" label="备份文件名" min-width="200" />
         <el-table-column prop="time" label="备份时间" width="160" align="center" />
         <el-table-column prop="type" label="备份类型" width="110" align="center">
           <template #default="{ row }">
-            <el-tag :type="row.type === 'full' || row.type === 'FULL' ? 'danger' : 'info'" size="small">
+            <el-tag
+              :type="row.type === 'full' || row.type === 'FULL' ? 'danger' : 'info'"
+              size="small"
+            >
               {{ statusText(row.type, 'backupType') }}
             </el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="size" label="文件大小" width="120" align="center" />
-        <el-table-column prop="status" label="备份状态" width="100" align="center">
+        <el-table-column prop="status" label="生成状态" width="100" align="center">
           <template #default="{ row }">
             <el-tag :type="row.status === 'success' ? 'success' : 'danger'" size="small">
               {{ statusText(row.status, 'backupStatus') }}
             </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="隔离恢复验证" width="138" align="center">
+          <template #default="{ row }">
+            <el-tag v-if="row.verification === 'FAILED'" type="danger">验证失败</el-tag>
+            <el-tag v-else-if="row.verification === 'SUCCESS'" type="success">验证通过</el-tag>
+            <el-tag v-else-if="row.verification === 'RUNNING'" type="warning">验证中</el-tag>
+            <span v-else>未自动验证</span>
           </template>
         </el-table-column>
         <el-table-column label="操作" width="280" fixed="right" align="center">
@@ -196,12 +242,19 @@
                 size="small"
                 type="warning"
                 link
+                :disabled="!!row.verification && row.verification !== 'SUCCESS'"
                 @click="handleRestore(row)"
               >
                 <el-icon><RefreshRight /></el-icon>
                 恢复
               </el-button>
-              <el-button size="small" type="danger" link @click="handleDelete(row)">
+              <el-button
+                size="small"
+                type="danger"
+                link
+                :disabled="row.verification === 'RUNNING'"
+                @click="handleDelete(row)"
+              >
                 <el-icon><Delete /></el-icon>
                 删除
               </el-button>
@@ -248,7 +301,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import request from '@/utils/request'
+import {
+  ref,
+  reactive,
+  computed,
+  onMounted,
+  watch,
+  onActivated,
+  onDeactivated,
+  onBeforeUnmount,
+} from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   FolderOpened,
@@ -273,6 +336,7 @@ import {
   deleteBackup,
   type DataBackupVO,
 } from '@/api/backup'
+import { collectPages } from '@/utils/reportRows'
 import { statusText } from '@/utils/statusText'
 
 // ===== 统计数据 =====
@@ -285,13 +349,15 @@ const stats = reactive({
 
 // ===== 定时备份设置 =====
 const scheduleConfig = reactive({
-  frequency: 'daily',
+  frequency: 'disabled',
+  day: 1,
   time: '02:00',
-  retention: '30',
+  retention: 30,
 })
 
 // ===== 数据列表 =====
-const backupList = ref<DataBackupVO[]>([])
+type BackupRow = DataBackupVO & { time: string; bytes: number; size: string }
+const backupList = ref<BackupRow[]>([])
 
 // ===== 筛选条件 =====
 const filterForm = reactive({
@@ -320,43 +386,35 @@ function formatFileSize(bytes: number) {
 
 async function fetchData() {
   try {
-    const res = await getBackupList({ page: 1, size: 200 })
-    const data = res.data.data
-    backupList.value = (data.list ?? []).map((item: DataBackupVO) => ({
+    const rows = await collectPages(getBackupList, { size: 200 })
+    backupList.value = rows.map((item: DataBackupVO) => ({
       id: item.id,
       fileName: item.fileName,
       time: formatTime(item.backupTime),
-      type: item.type === 'AUTO' ? '全量备份' : '增量备份',
+      type: item.type?.toLowerCase(),
+      bytes: Number(item.fileSize) || 0,
       size: formatFileSize(item.fileSize),
-      status: item.status,
-      filePath: item.filePath,
+      status: item.status?.toLowerCase(),
+      verification: item.verification,
+      fileSize: Number(item.fileSize),
+      backupTime: item.backupTime,
     }))
     updateStats()
+    return true
   } catch {
     ElMessage.error('获取备份列表失败')
+    return false
   }
 }
 
 // ===== 更新统计数据 =====
 function updateStats() {
-  const list = backupList.value
+  const list = filteredList.value
   stats.total = list.length
   stats.success = list.filter((item) => item.status === 'success').length
   stats.failed = list.filter((item) => item.status === 'failed').length
 
-  // 计算总大小
-  let totalMB = 0
-  list.forEach((item) => {
-    const num = parseFloat(item.size)
-    if (!isNaN(num)) {
-      totalMB += num
-    }
-  })
-  if (totalMB > 1024) {
-    stats.totalSize = `${(totalMB / 1024).toFixed(2)} GB`
-  } else {
-    stats.totalSize = `${totalMB.toFixed(1)} MB`
-  }
+  stats.totalSize = formatFileSize(list.reduce((sum, item) => sum + (item.bytes || 0), 0))
 }
 
 // ===== 筛选数据 =====
@@ -380,6 +438,8 @@ const filteredList = computed(() => {
   return list.sort((a, b) => new Date(b.time) - new Date(a.time))
 })
 
+watch(filteredList, updateStats)
+watch(filterForm, () => (currentPage.value = 1))
 const total = computed(() => filteredList.value.length)
 
 const paginatedList = computed(() => {
@@ -400,10 +460,12 @@ async function handleBackup() {
         type: 'info',
       },
     )
-    await createBackup('MANUAL')
-    ElMessage.success('备份任务已启动，请稍后查看结果')
+    await createBackup()
+    ElMessage.success('全量备份已生成')
     await fetchData()
-  } catch { /* 用户取消 */ }
+  } catch {
+    /* 用户取消 */
+  }
 }
 
 // ===== 下载工具函数 =====
@@ -432,6 +494,10 @@ async function handleDownload(row: DataBackupVO) {
     const res = await downloadBackup(row.id)
     const disposition = res.headers?.['content-disposition'] as string | undefined
     const filename = getDownloadFileName(disposition, row.fileName)
+    if (!res.data.size || !res.data.type.startsWith('application/sql')) {
+      const problem = JSON.parse(await res.data.text())
+      return ElMessage.error(problem.message || '文件生成失败')
+    }
     downloadBlob(res.data, filename)
     ElMessage.success(`正在下载 ${filename}`)
   } catch {
@@ -451,8 +517,10 @@ async function handleRestore(row: DataBackupVO) {
       },
     )
     await restoreBackup(row.id)
-    ElMessage.success('数据恢复任务已启动')
-  } catch { /* 用户取消 */ }
+    ElMessage.success('数据恢复完成')
+  } catch {
+    /* 用户取消 */
+  }
 }
 
 async function handleDelete(row: DataBackupVO) {
@@ -465,12 +533,43 @@ async function handleDelete(row: DataBackupVO) {
     await deleteBackup(row.id)
     ElMessage.success('删除成功')
     await fetchData()
-  } catch { /* 用户取消 */ }
+  } catch {
+    /* 用户取消 */
+  }
 }
 
-function saveSchedule() {
-  ElMessage.success('定时备份设置已保存')
+const runs = ref<{ id: number; status: string; backup_id?: number }[]>([]),
+  nextRun = ref(''),
+  saving = ref(false)
+async function loadSchedule(initial = false) {
+  const { data } = await request.get('/backup/plan')
+  if (initial) Object.assign(scheduleConfig, data.data.plan)
+  nextRun.value = formatTime(data.data.next)
+  const latest = data.data.runs[0]
+  const completed =
+    latest &&
+    (runs.value[0]?.id !== latest.id ||
+      runs.value[0]?.status !== latest.status ||
+      runs.value[0]?.backup_id !== latest.backup_id)
+  runs.value = data.data.runs
+  if (completed && !initial) await fetchData()
 }
+async function saveSchedule() {
+  saving.value = true
+  try {
+    await request.put('/backup/plan', scheduleConfig)
+    await loadSchedule(true)
+    ElMessage.success('定时备份设置已保存')
+  } finally {
+    saving.value = false
+  }
+}
+let timer: ReturnType<typeof setInterval>
+onActivated(() => {
+  timer = setInterval(() => loadSchedule(), 15000)
+})
+onDeactivated(() => clearInterval(timer))
+onBeforeUnmount(() => clearInterval(timer))
 
 function resetFilter() {
   filterForm.status = ''
@@ -480,12 +579,13 @@ function resetFilter() {
 }
 
 async function refreshData() {
-  await fetchData()
-  ElMessage.success('数据已刷新')
+  await loadSchedule(true)
+  if (await fetchData()) ElMessage.success('数据已刷新')
 }
 
 // ===== 生命周期 =====
 onMounted(() => {
+  loadSchedule(true)
   fetchData()
 })
 </script>

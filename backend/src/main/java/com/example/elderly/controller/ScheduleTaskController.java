@@ -37,6 +37,10 @@ public class ScheduleTaskController {
     public Result<PageResult<ScheduleTask>> taskList(@Validated ScheduleTaskQueryDTO dto){
         return Result.success(PageResult.build(scheduleTaskService.taskPage(dto)));
     }
+    @GetMapping("/tasks/stats")
+    public Result<java.util.Map<String, Long>> stats(@Validated ScheduleTaskQueryDTO dto) {
+        return Result.success(scheduleTaskService.taskStats(dto));
+    }
     @GetMapping("/task/{id}")
     public Result<ScheduleTask> getDetail(@PathVariable @NotNull(message = "id不能为空")Long id){
         ScheduleTask task = scheduleTaskService.getTaskDetail(id);

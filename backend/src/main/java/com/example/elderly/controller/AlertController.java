@@ -58,6 +58,8 @@ public class AlertController {
         vo.setLocation(a.getLocation());
         vo.setStatus(a.getStatus() == null ? null : a.getStatus().toLowerCase());
         vo.setHandler(a.getHandler());
+        vo.setRead(Integer.valueOf(1).equals(a.getRead()));
+        vo.setHandleNote(a.getHandleNote());
         vo.setHandleTime(a.getHandleTime());
         vo.setContactPhone(a.getContactPhone());
         vo.setEmergencyContact(a.getEmergencyContact());
@@ -71,8 +73,20 @@ public class AlertController {
         vo.setEndFrame(a.getEndFrame());
         vo.setWorkflowNode(a.getWorkflowNode());
         vo.setBusinessSource(a.getBusinessSource());
+        vo.setArchivedAt(a.getArchivedAt());
+        vo.setArchivedBy(a.getArchivedBy());
+        vo.setArchiveReason(a.getArchiveReason());
         return vo;
     }
+    public record ArchiveRequest(String reason) {}
+
+    @PutMapping("/archive/{id}")
+    @RequireRole({"admin"})
+    public Result<Void> archive(@PathVariable Long id, @RequestBody ArchiveRequest request) {
+        alertService.archive(id, request.reason());
+        return Result.success();
+    }
+
     @PutMapping("/process/{id}")
     public Result<String> process(@PathVariable Long id,
                                   @Validated @RequestBody AlertProcessDTO dto){
@@ -89,6 +103,12 @@ public class AlertController {
     public Result<String> read(@PathVariable Long id){
         boolean ok = alertService.readAlert(id);
         return ok?Result.success():Result.fail(400,"警告不存在");
+    }
+    @PutMapping("/batch-read")
+    @RequireRole({"admin", "staff"})
+    public Result<Void> batchRead(@Validated @RequestBody AlertBatchDTO dto) {
+        alertService.batchRead(dto);
+        return Result.success();
     }
     @PutMapping("/batch-process")
     @RequireRole({"admin", "staff"})

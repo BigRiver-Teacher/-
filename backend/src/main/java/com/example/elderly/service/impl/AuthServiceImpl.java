@@ -1,6 +1,7 @@
 package com.example.elderly.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.example.elderly.common.Result;
 import com.example.elderly.common.UserStatusEnum;
 import com.example.elderly.dto.*;
@@ -67,8 +68,9 @@ public class AuthServiceImpl implements AuthService {
         // 旧 MD5 账号在登录成功后自动升级为 BCrypt（无感迁移）
         if (!isBcrypt(user.getPassword())) {
             try {
-                user.setPassword(passwordEncoder.encode(rawPwd));
-                userMapper.updateById(user);
+                if (userMapper.update(null,new LambdaUpdateWrapper<User>()
+                        .eq(User::getId,user.getId()).eq(User::getPassword,user.getPassword())
+                        .set(User::getPassword,passwordEncoder.encode(rawPwd))) != 1) return Result.fail(400,AUTH_FAIL);
                 log.info("[AuthService] 旧口令已升级为 BCrypt, userId={}", user.getId());
             } catch (Exception e) {
                 log.warn("[AuthService] 口令升级失败(不影响登录): {}", e.getMessage());
@@ -84,8 +86,8 @@ public class AuthServiceImpl implements AuthService {
         }
 
         try {
-            user.setLastLogin(LocalDateTime.now());
-            userMapper.updateById(user);
+            userMapper.update(null,new LambdaUpdateWrapper<User>().eq(User::getId,user.getId())
+                    .set(User::getLastLogin,LocalDateTime.now()));
         } catch (Exception e) {
             log.warn("[AuthService] 更新最后登录时间失败（不影响登录）: {}", e.getMessage());
         }
@@ -95,6 +97,9 @@ public class AuthServiceImpl implements AuthService {
         info.setUsername(user.getPhone());
         info.setRealName(user.getRealName());
         info.setRole(user.getRole());
+        info.setAvatar(user.getAvatar());
+        info.setEmail(user.getEmail());
+        info.setPhone(user.getPhone());
         LoginVO vo = new LoginVO();
         vo.setToken(token);
         vo.setUserInfo(info);
@@ -185,9 +190,10 @@ public class AuthServiceImpl implements AuthService {
         if (user == null) {
             return Result.fail(400, AUTH_FAIL);
         }
-        user.setPassword(passwordEncoder.encode(dto.getNewPassword()));
         try {
-            userMapper.updateById(user);
+            if (userMapper.update(null,new LambdaUpdateWrapper<User>().eq(User::getId,user.getId())
+                    .eq(User::getEmail,dto.getEmail()).set(User::getPassword,passwordEncoder.encode(dto.getNewPassword()))) != 1)
+                return Result.fail(409,"用户信息已变更，请重试");
         } catch (Exception e) {
             log.error("[AuthService] 密码更新失败: {}", e.getMessage(), e);
             return Result.fail(500, "密码重置失败，请稍后重试");

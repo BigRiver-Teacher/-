@@ -8,6 +8,6 @@ import com.example.elderly.entity.PushLog;
 
 public interface PushLogService extends IService<PushLog> {
     IPage<PushLog> pageList(PushLogQueryDTO dto);
-    boolean retryPush(Long id);
-    boolean batchRetry(PushBatchRetryDTO dto);
+    String retryPush(Long id);
+    String batchRetry(PushBatchRetryDTO dto);
 }

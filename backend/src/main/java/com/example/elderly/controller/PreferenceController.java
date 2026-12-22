@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/preference")
 public class PreferenceController {
     private final PreferenceService preferenceService;
+    @RequireRole({"admin", "staff"})
     @GetMapping("/config")
     public Result<PreferenceConfigDTO> getConfig(){
         return Result.success(preferenceService.getConfig());
@@ -36,7 +37,6 @@ public class PreferenceController {
     @RequireRole({"admin", "staff"})
     @PostMapping("/test-push")
     public Result<String> testPush(@Validated @RequestBody TestPushDTO dto){
-        preferenceService.testPush(dto);
-        return Result.success("测试推送成功");
+        return Result.success(preferenceService.testPush(dto));
     }
 }

@@ -46,6 +46,8 @@ import java.time.LocalDateTime;
     /** 处理人 */
     @Schema(description = "处理人姓名")
     private String handler;
+    private String handleNote;
+    private boolean read;
     /** 处理时间 */
     @Schema(description = "处理时间")
     private LocalDateTime handleTime;
@@ -68,4 +70,8 @@ import java.time.LocalDateTime;
     private Integer endFrame;
     private String workflowNode;
     private String businessSource;
+    private LocalDateTime archivedAt;
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
+    private Long archivedBy;
+    private String archiveReason;
 }

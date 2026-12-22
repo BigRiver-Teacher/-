@@ -70,4 +70,8 @@ public class Alert extends BaseEntity {
     private Integer endFrame;
     private String workflowNode;
     private String businessSource;
+    private LocalDateTime archivedAt;
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
+    private Long archivedBy;
+    private String archiveReason;
 }

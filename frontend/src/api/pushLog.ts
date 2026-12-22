@@ -6,6 +6,8 @@ export interface PushLogVO {
   id: number
   elderName: string
   familyPhone: string
+  recipientUser?: number
+  recipientElder?: number
   channel: string
   scence: string
   content: string
@@ -15,6 +17,10 @@ export interface PushLogVO {
   duration: string
   retryCount: number
   response: string
+  retryHistory?: string
+  firstFailure?: string
+  providerRequestId?: string
+  dueAt?: string
   createTime: string
 }
 

@@ -12,6 +12,7 @@ export interface FallRecordSaveDTO {
   location: string
   cause: string
   injuryPart?: string
+  recoveryDate?:string | null
   severity: string
   treatment?: string
   recoverStatus: string

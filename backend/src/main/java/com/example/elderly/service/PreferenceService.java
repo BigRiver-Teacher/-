@@ -7,5 +7,5 @@ public interface PreferenceService {
     PreferenceConfigDTO getConfig();
     boolean saveConfig(PreferenceConfigDTO dto);
     boolean resetDefault();
-    boolean testPush(TestPushDTO dto);
+    String testPush(TestPushDTO dto);
 }

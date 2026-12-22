@@ -12,6 +12,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.multipart.MultipartFile;
+import java.util.List;
 
 @Tag(name = "干预方案")
 @RestController
@@ -32,15 +35,13 @@ public class InterventionController {
     @PostMapping
     // 专家端可自主创建干预方案建议（其余写操作仍限管理端）
     @RequireRole({"admin", "staff", "expert"})
-    public Result<Void> add(@RequestBody @Validated InterventionSaveDTO dto) {
-        interventionService.addIntervention(dto);
-        return Result.success();
+    public Result<Intervention> add(@RequestBody @Validated InterventionSaveDTO dto) {
+        return Result.success(interventionService.addIntervention(dto));
     }
 
     @PutMapping("/{id}")
-    public Result<Void> edit(@PathVariable Long id, @RequestBody @Validated InterventionSaveDTO dto) {
-        interventionService.updateIntervention(id, dto);
-        return Result.success();
+    public Result<Intervention> edit(@PathVariable Long id, @RequestBody @Validated InterventionSaveDTO dto) {
+        return Result.success(interventionService.updateIntervention(id, dto));
     }
 
     @DeleteMapping("/{id}")
@@ -55,6 +56,24 @@ public class InterventionController {
         return Result.success();
     }
 
+    @PutMapping("/submit/{id}")
+    public Result<Void> submit(@PathVariable Long id) {
+        interventionService.submitIntervention(id);
+        return Result.success();
+    }
+
+    @PutMapping("/start/{id}")
+    public Result<Void> start(@PathVariable Long id) {
+        interventionService.startIntervention(id);
+        return Result.success();
+    }
+
+    @PutMapping("/resume/{id}")
+    public Result<Void> resume(@PathVariable Long id) {
+        interventionService.resumeIntervention(id);
+        return Result.success();
+    }
+
     @PutMapping("/pause/{id}")
     public Result<Void> pause(@PathVariable Long id) {
         interventionService.pauseIntervention(id);
@@ -62,8 +81,8 @@ public class InterventionController {
     }
 
     @PutMapping("/terminate/{id}")
-    public Result<Void> terminate(@PathVariable Long id) {
-        interventionService.terminateIntervention(id);
+    public Result<Void> terminate(@PathVariable Long id, @RequestBody @Validated InterventionTerminateDTO dto) {
+        interventionService.terminateIntervention(id, dto.reason());
         return Result.success();
     }
 
@@ -73,10 +92,31 @@ public class InterventionController {
         return Result.success();
     }
 
-    @PostMapping("/record")
-    public Result<Void> addRecord(@RequestBody @Validated InterventionRecordSaveDTO dto) {
-        recordService.addRecord(dto);
-        return Result.success();
+    @PostMapping(value = "/record", consumes = "application/json")
+    public Result<String> addRecord(@Validated @RequestBody InterventionRecordSaveDTO dto) {
+        return Result.success(String.valueOf(recordService.saveRecord(null, dto, List.of())));
+    }
+
+    @PostMapping(value = "/record", consumes = "multipart/form-data")
+    public Result<String> addRecordWithFiles(@Validated @RequestPart("record") InterventionRecordSaveDTO dto,
+            @RequestPart(value = "files", required = false) List<MultipartFile> files) {
+        return Result.success(String.valueOf(recordService.saveRecord(null, dto, files)));
+    }
+
+    @PutMapping(value = "/record/{id}", consumes = "application/json")
+    public Result<String> editRecord(@PathVariable Long id, @Validated @RequestBody InterventionRecordSaveDTO dto) {
+        return Result.success(String.valueOf(recordService.saveRecord(id, dto, List.of())));
+    }
+
+    @PutMapping(value = "/record/{id}", consumes = "multipart/form-data")
+    public Result<String> editRecordWithFiles(@PathVariable Long id, @Validated @RequestPart("record") InterventionRecordSaveDTO dto,
+            @RequestPart(value = "files", required = false) List<MultipartFile> files) {
+        return Result.success(String.valueOf(recordService.saveRecord(id, dto, files)));
+    }
+
+    @GetMapping("/record/{id}/attachments/{key}")
+    public ResponseEntity<byte[]> download(@PathVariable Long id, @PathVariable String key) {
+        return recordService.download(id, key);
     }
 
     @GetMapping("/{id}")

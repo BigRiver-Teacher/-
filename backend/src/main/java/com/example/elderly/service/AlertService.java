@@ -14,9 +14,11 @@ public interface AlertService extends IService<Alert> {
     boolean ignoreAlert(Long id);
     boolean readAlert(Long id);
     boolean batchProcess(AlertBatchDTO dto);
+    void batchRead(AlertBatchDTO dto);
     boolean batchIgnore(AlertBatchDTO dto);
     /**
      * 创建告警（供视频检测等外部能力写入），返回新记录 ID。
      */
+    void archive(Long id, String reason);
     Long createAlert(AlertCreateDTO dto);
 }

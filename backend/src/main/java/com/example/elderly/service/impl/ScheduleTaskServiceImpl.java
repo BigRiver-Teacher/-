@@ -42,31 +42,39 @@ public class ScheduleTaskServiceImpl extends ServiceImpl<ScheduleTaskMapper, Sch
 
     @Override
     public IPage<ScheduleTask> taskPage(ScheduleTaskQueryDTO dto) {
-        Page<ScheduleTask> page = new Page<>(dto.getPage(), dto.getSize());
+        return baseMapper.selectPage(new Page<>(dto.getPage(), dto.getSize()), filtered(dto)
+                .orderByAsc(ScheduleTask::getTaskDate).orderByAsc(ScheduleTask::getPriority)
+                .orderByDesc(ScheduleTask::getId));
+    }
+
+    @Override
+    public java.util.Map<String, Long> taskStats(ScheduleTaskQueryDTO dto) {
+        var open = List.of("pending", "processing");
+        return java.util.Map.of(
+                "total", count(filtered(dto)),
+                "urgent", count(filtered(dto).in(ScheduleTask::getTaskStatus, open).eq(ScheduleTask::getPriority, "urgent")),
+                "pending", count(filtered(dto).in(ScheduleTask::getTaskStatus, open)),
+                "completed", count(filtered(dto).eq(ScheduleTask::getTaskStatus, "completed")));
+    }
+
+    private LambdaQueryWrapper<ScheduleTask> filtered(ScheduleTaskQueryDTO dto) {
         LambdaQueryWrapper<ScheduleTask> wrapper = scoped();
-        if (StringUtils.hasText(dto.getDate())) {
-            LocalDate day = LocalDate.parse(dto.getDate());
-            wrapper.between(ScheduleTask::getTaskDate, day.atStartOfDay(), day.atTime(23, 59, 59));
-        } else if (StringUtils.hasText(dto.getStartDate()) || StringUtils.hasText(dto.getEndDate())) {
-            // 周视图：按 startDate ~ endDate 取整段区间（缺一头则按当天补齐）
-            LocalDate start = StringUtils.hasText(dto.getStartDate())
-                    ? LocalDate.parse(dto.getStartDate())
-                    : LocalDate.parse(dto.getEndDate());
-            LocalDate end = StringUtils.hasText(dto.getEndDate())
-                    ? LocalDate.parse(dto.getEndDate())
-                    : LocalDate.parse(dto.getStartDate());
-            wrapper.between(ScheduleTask::getTaskDate, start.atStartOfDay(), end.atTime(23, 59, 59));
+        String start = StringUtils.hasText(dto.getDate()) ? dto.getDate() : dto.getStartDate();
+        String end = StringUtils.hasText(dto.getDate()) ? dto.getDate() : dto.getEndDate();
+        try {
+            if (StringUtils.hasText(start)) wrapper.ge(ScheduleTask::getTaskDate, LocalDate.parse(start).atStartOfDay());
+            if (StringUtils.hasText(end)) wrapper.lt(ScheduleTask::getTaskDate, LocalDate.parse(end).plusDays(1).atStartOfDay());
+            check(!StringUtils.hasText(start) || !StringUtils.hasText(end) || start.compareTo(end) <= 0, "日期区间无效");
+        } catch (java.time.DateTimeException ex) {
+            throw new com.example.elderly.common.exception.BusinessException(400, "日期格式应为 yyyy-MM-dd");
         }
         wrapper.eq(dto.getElderId() != null, ScheduleTask::getElderId, dto.getElderId())
                 .eq(dto.getHandlerId() != null, ScheduleTask::getHandlerId, dto.getHandlerId());
         wrapper.like(StringUtils.hasText(dto.getElderName()), ScheduleTask::getElderName, dto.getElderName())
                 .eq(StringUtils.hasText(dto.getTaskType()), ScheduleTask::getTaskType, dto.getTaskType())
                 .eq(StringUtils.hasText(dto.getPriority()), ScheduleTask::getPriority, dto.getPriority())
-                .eq(StringUtils.hasText(dto.getTaskStatus()), ScheduleTask::getTaskStatus, dto.getTaskStatus())
-                .orderByAsc(ScheduleTask::getTaskDate)
-                .orderByAsc(ScheduleTask::getPriority)
-                .orderByDesc(ScheduleTask::getCreateTime);
-        return baseMapper.selectPage(page, wrapper);
+                .eq(StringUtils.hasText(dto.getTaskStatus()), ScheduleTask::getTaskStatus, dto.getTaskStatus());
+        return wrapper;
     }
 
     @Override

@@ -9,7 +9,7 @@
       <div class="header-actions">
         <el-button type="success" plain @click="handleExport">
           <el-icon><Download /></el-icon>
-          导出日志
+          导出日志 JSON
         </el-button>
         <el-button type="danger" plain @click="handleClear">
           <el-icon><Delete /></el-icon>
@@ -122,6 +122,7 @@
               <el-option label="全部" value="" />
               <el-option label="成功" value="success" />
               <el-option label="失败" value="failed" />
+              <el-option label="模拟" value="simulated" />
             </el-select>
           </el-form-item>
           <el-form-item label="时间范围">
@@ -176,8 +177,8 @@
         <el-table-column prop="ip" label="IP地址" width="140" align="center" />
         <el-table-column prop="status" label="操作状态" width="100" align="center">
           <template #default="{ row }">
-            <el-tag :type="row.status === 'success' ? 'success' : 'danger'" size="small">
-              {{ row.status === 'success' ? '成功' : '失败' }}
+            <el-tag :type="row.status === 'success' ? 'success' : row.status === 'simulated' ? 'info' : 'danger'" size="small">
+              {{ statusText(row.status, 'operateStatus') }}
             </el-tag>
           </template>
         </el-table-column>
@@ -254,8 +255,8 @@
           </div>
           <div class="detail-item">
             <span class="detail-label">操作状态</span>
-            <el-tag :type="detailData.status === 'success' ? 'success' : 'danger'" size="small">
-              {{ detailData.status === 'success' ? '成功' : '失败' }}
+            <el-tag :type="detailData.status === 'success' ? 'success' : detailData.status === 'simulated' ? 'info' : 'danger'" size="small">
+              {{ statusText(detailData.status, 'operateStatus') }}
             </el-tag>
           </div>
           <div class="detail-item full-width">
@@ -298,10 +299,10 @@ import {
 } from '@element-plus/icons-vue'
 import {
   getOperationLogList,
-  exportOperationLog,
   cleanOperationLog,
   type OperationLogVO,
 } from '@/api/operationLog'
+import { collectPages } from '@/utils/reportRows'
 import { statusText } from '@/utils/statusText'
 
 // ===== 统计数据 =====
@@ -317,7 +318,9 @@ const logList = ref<OperationLogVO[]>([])
 
 // ===== 选项数据 =====
 // 取值对齐库内编码（INSERT/UPDATE/DELETE/GENERATE…），原来填中文导致筛选永远 0 条
+const extraTypes = {"SUBMIT":"提交审核","APPROVE":"审核通过","REJECT":"审核驳回","START":"开始执行","PAUSE":"暂停","RESUME":"恢复执行","TERMINATE":"终止","COMPLETE":"完成","RECORD_ADD":"新增执行记录","RECORD_EDIT":"编辑执行记录","BIND":"绑定","UNBIND":"解绑","STATUS":"变更状态","RESIDENT":"关联老人变更","SCHEDULE":"排班","RESET":"恢复默认","RETRY":"重试请求","TEST":"测试投递","DELIVERY":"网关结果","ATTACH_ADD":"新增附件","ATTACH_REMOVE":"移除附件"}
 const typeOptions = [
+  ...Object.entries(extraTypes).map(([value,label])=>({value,label})),
   { label: '全部', value: '' },
   { label: '新增', value: 'INSERT' },
   { label: '编辑', value: 'UPDATE' },
@@ -332,6 +335,7 @@ const typeOptions = [
 
 // 模块名以下拉里列出的为准，库里实际还有老人管理/告警管理/报告管理
 const moduleOptions = [
+  ...['设备','陪护人员','专家','干预方案','空间档案','社区台账','通知偏好','推送日志','智慧照护'].map(value=>({label:value,value})),
   { label: '全部', value: '' },
   { label: '系统管理', value: '系统管理' },
   { label: '账号权限', value: '账号权限' },
@@ -381,9 +385,7 @@ async function fetchData() {
       params.startDate = filterForm.dateRange[0]
       params.endDate = filterForm.dateRange[1]
     }
-    const res = await getOperationLogList(params)
-    const data = res.data.data
-    logList.value = (data.list ?? []).map((item: OperationLogVO) => ({
+    logList.value = (await collectPages(getOperationLogList, params)).map((item: OperationLogVO) => ({
       id: item.id,
       time: formatTime(item.operateTime),
       user: item.operator,
@@ -392,7 +394,7 @@ async function fetchData() {
       content: item.content,
       ip: item.ip,
       // 库里是 SUCCESS/FAILED，统一小写，页面统计与筛选才对得上
-      status: String(item.status || '').toLowerCase(),
+      status: String(item.status || '').toLowerCase().replace(/^fail$/, 'failed'),
       error: item.errorMsg ?? '',
     }))
     updateStats()
@@ -427,20 +429,8 @@ function updateStats() {
 
 // ===== 工具函数 =====
 // 库里存的是编码，页面显示中文；两套 key 都保留以兼容历史数据
-const TYPE_LABELS: Record<string, string> = {
-  LOGIN: '登录',
-  LOGOUT: '登出',
-  INSERT: '新增',
-  UPDATE: '编辑',
-  DELETE: '删除',
-  AUDIT: '审核',
-  PROCESS: '处理',
-  GENERATE: '生成',
-  EXPORT: '导出',
-}
-
 function getTypeText(type) {
-  return statusText(type, 'operateType')
+  return extraTypes[type] || statusText(type, 'operateType')
 }
 
 function getTypeColor(type) {
@@ -508,15 +498,6 @@ function handleView(row) {
 }
 
 // ===== 下载工具函数 =====
-function getDownloadFileName(contentDisposition: string | undefined, fallback: string) {
-  if (!contentDisposition) return fallback
-  const star = contentDisposition.match(/filename\*=UTF-8''([^;]+)/i)
-  if (star) return decodeURIComponent(star[1].trim())
-  const plain = contentDisposition.match(/filename="?([^";]+)"?/i)
-  if (plain) return plain[1].trim()
-  return fallback
-}
-
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
@@ -530,11 +511,11 @@ function downloadBlob(blob: Blob, filename: string) {
 
 async function handleExport() {
   try {
-    const res = await exportOperationLog()
-    const disposition = res.headers?.['content-disposition'] as string | undefined
-    const filename = getDownloadFileName(disposition, `operation_log_${Date.now()}.xlsx`)
-    downloadBlob(res.data, filename)
-    ElMessage.success('日志导出成功')
+    const rows = filteredList.value
+    if (!rows.length) return ElMessage.warning('当前筛选条件下没有日志')
+    const data = new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json;charset=utf-8' })
+    downloadBlob(data, 'operation_log_' + Date.now() + '.json')
+    ElMessage.success('已导出当前筛选的 ' + rows.length + ' 条日志')
   } catch {
     ElMessage.error('日志导出失败')
   }

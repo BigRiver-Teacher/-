@@ -9,7 +9,7 @@
  */
 import { onMounted, ref } from 'vue'
 import type { GeoCollection } from '@/assets/geo'
-import chinaSource from '@/assets/geo/china.json'
+const props = defineProps<{ geo: GeoCollection }>()
 
 const WIDTH = 110
 const HEIGHT = 150
@@ -39,7 +39,7 @@ function ringMaxLat(ring: Ring): number {
 }
 
 function collectSouthSea(): SouthSeaGeometry {
-  const geo = chinaSource as unknown as GeoCollection
+  const geo = props.geo
   const dashes: Ring[] = []
   const islands: Ring[] = []
 

@@ -11,13 +11,16 @@ RES=BACKEND/'src/main/resources'
 DATABASE='zx_v1_test_'+secrets.token_hex(6)
 USER=os.getenv('DB_USERNAME','root')
 PASSWORD=os.environ['DB_PASSWORD']
-PORT=18091
+DB_PORT=int(os.getenv('ZX_TEST_DB_PORT','3306'))
+with socket.socket() as probe:
+    probe.bind(('127.0.0.1',0))
+    PORT=probe.getsockname()[1]
 FOLDER=Path(tempfile.mkdtemp(prefix='zx-care-e2e-'))
 JAR=Path(os.getenv('ZX_TEST_JAR',BACKEND/'target/javapratice-0.0.2-SNAPSHOT.jar'))
 
 
 def sql(text, create=False):
-    args=['mysql','--default-character-set=utf8mb4','--batch','--skip-column-names','--host=127.0.0.1','--user='+USER]
+    args=['mysql','--default-character-set=utf8mb4','--batch','--skip-column-names','--host=127.0.0.1','--user='+USER,'--port='+str(DB_PORT)]
     if not create:args.append(DATABASE)
     result=subprocess.run(args,input=text.encode(),env=dict(os.environ,MYSQL_PWD=PASSWORD),stdout=subprocess.PIPE,check=True)
     return result.stdout.decode().strip()
@@ -34,7 +37,7 @@ def fixtures():
         raise RuntimeError('Fixture must be local to a new schema')
     sql(base);sql(data)
     for _ in range(2):
-        subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(BACKEND.parent/'scripts/upgrade-care.ps1'),'-Database',DATABASE,'-Apply'],check=True)
+        subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(BACKEND.parent/'scripts/upgrade-care.ps1'),'-Database',DATABASE,'-Port',str(DB_PORT),'-Apply'],check=True)
     sql("""
         INSERT INTO elder(id,name,age,deleted,care_community) VALUES(920002,'隔离测试',87,0,'异地社区'),(920003,'未绑定测试',80,0,'测试社区');
         INSERT INTO user(id,username,password,real_name,role,status,community,phone,deleted) SELECT 910007,'qa-family2',password,'测试关联家属B','elder','active','测试社区','13999910007',0 FROM user WHERE id=910004;
@@ -46,13 +49,24 @@ def fixtures():
     assert sql('SELECT COUNT(*) FROM care_primary;')=='0'
 
 
-def start(tag,enabled=True):
-    env=dict(os.environ,DB_URL='jdbc:mysql://127.0.0.1:3306/'+DATABASE+'?useSSL=false&serverTimezone=Asia/Shanghai&characterEncoding=utf-8&allowPublicKeyRetrieval=true',
+def start(tag,enabled=True, *, fixture_gateway=False):
+    env=dict(os.environ,DB_URL='jdbc:mysql://127.0.0.1:'+str(DB_PORT)+'/'+DATABASE+'?useSSL=false&serverTimezone=Asia/Shanghai&characterEncoding=utf-8&allowPublicKeyRetrieval=true',
              DB_USERNAME=USER,SERVER_PORT=str(PORT),SERVER_ADDRESS='127.0.0.1',JWT_SECRET=secrets.token_hex(32),CARE_ENABLED=str(enabled).lower(),
              APP_UPLOAD_DIR=str(FOLDER/'uploads'),APP_PRIVATE_DIR=str(FOLDER/'private'),APP_BACKUP_DIR=str(FOLDER/'backups'))
     log=FOLDER/(tag+'.log')
+    command=['java','-Dfile.encoding=UTF-8']
+    if fixture_gateway:
+        classes = JAR.parent/'test-classes'
+        if not (classes/'com/example/elderly/service/notice/FixtureGateway.class').is_file():
+            raise RuntimeError('Package backend with tests before running the gateway suite')
+        command.extend(['-Dloader.path='+str(classes), '-cp', str(JAR),
+                        'org.springframework.boot.loader.launch.PropertiesLauncher',
+                        '--spring.profiles.active=fixture-gateway','--app.notice.timeout-ms=500',
+                        '--app.notice.poll-ms=200'])
+    else:
+        command.extend(['-jar', str(JAR)])
     with log.open('wb') as output:
-        server=subprocess.Popen(['java','-Dfile.encoding=UTF-8','-jar',str(JAR)],env=env,cwd=FOLDER,stdout=output,stderr=subprocess.STDOUT)
+        server=subprocess.Popen(command,env=env,cwd=FOLDER,stdout=output,stderr=subprocess.STDOUT)
     for _ in range(100):
         if server.poll() is not None:break
         if 'Tomcat started on port '+str(PORT) in log.read_text(encoding='utf8',errors='replace'):return server
@@ -66,7 +80,9 @@ def run():
     with socket.socket() as probe:probe.bind(('127.0.0.1',PORT))
     print(DATABASE,FOLDER,flush=True);fixtures()
     from check_repairs import api,sessions
-    import check_alarm,check_repairs,check_risk,check_visits,check_work
+    import check_repairs
+    check_repairs.BASE=f'http://127.0.0.1:{PORT}/api'
+    import check_alarm,check_risk,check_visits,check_work
     server=start('run')
     try:
         check_work.run();sid,attachment=check_repairs.run();check_alarm.run()
@@ -150,6 +166,7 @@ def run():
     server=start('off',False)
     try:
         assert not api(1,'GET','/care/config')['enabled']
+        assert not any(item['path'].startswith('/care/') for item in api(1,'GET','/menus'))
         for path in ['/care/visits','/work-center/summary','/risk/assessments']:api(1,'GET',path,code=403)
         assert api(1,'GET','/alert/list')['total']>0
     finally:server.terminate();server.wait(timeout=25);sessions.clear()

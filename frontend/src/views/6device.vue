@@ -29,17 +29,17 @@
       <div class="stat-card bind-rate"><div class="stat-icon"><el-icon><User /></el-icon></div>
         <div class="stat-info"><div class="stat-number">{{ deviceStore.stats.bindRate }}%</div><div class="stat-label">设备绑定率</div></div></div>
       <div class="stat-card alert"><div class="stat-icon"><el-icon><Warning /></el-icon></div>
-        <div class="stat-info"><div class="stat-number">{{ deviceStore.stats.todayAlert }}</div><div class="stat-label">今日告警</div></div></div>
+        <div class="stat-info"><div class="stat-number">{{ deviceStore.stats.boundElders }}</div><div class="stat-label">已绑定老人</div></div></div>
     </div>
 
     <!-- ===== 筛选区域 ===== -->
     <div class="filter-section">
       <div class="filter-header">
         <div class="filter-title"><el-icon><Filter /></el-icon><span>筛选条件</span></div>
-        <div class="filter-actions"><el-button type="primary" plain @click="resetFilter"><el-icon><Refresh /></el-icon>重置</el-button></div>
+        <div class="filter-actions"><el-button type="primary" @click="query()">查询</el-button><el-button type="primary" plain @click="resetFilter"><el-icon><Refresh /></el-icon>重置</el-button></div>
       </div>
       <div class="filter-body">
-        <el-form :model="filterForm" label-width="80px" inline>
+        <el-form :model="filterForm" @keyup.enter.prevent="query()" @submit.prevent label-width="80px" inline>
           <el-form-item label="设备状态">
             <el-select v-model="filterForm.status" placeholder="全部" clearable style="width: 120px">
               <el-option v-for="item in statusOptions" :key="item.value" :label="item.label" :value="item.value" />
@@ -71,7 +71,7 @@
         </el-table-column>
         <el-table-column prop="deviceName" label="设备名称" width="140" align="center" />
         <el-table-column prop="deviceType" label="设备类型" width="110" align="center">
-          <template #default="{ row }"><el-tag :type="getDeviceTypeColor(row.deviceType)" size="small">{{ row.deviceType }}</el-tag></template>
+          <template #default="{ row }"><el-tag :type="getDeviceTypeColor(row.deviceType)" size="small">{{ DEVICE_TYPE_TEXT[row.deviceType] || row.deviceType }}</el-tag></template>
         </el-table-column>
         <el-table-column prop="bindElder" label="绑定老人" width="100" align="center">
           <template #default="{ row }"><span v-if="row.bindElder" style="color: #409eff; font-weight: 500">{{ row.bindElder }}</span><span v-else style="color: #ccc">未绑定</span></template>
@@ -87,24 +87,25 @@
           <template #default="{ row }">
             <div class="action-buttons">
               <el-button size="small" type="primary" link @click="handleView(row)"><el-icon><View /></el-icon>详情</el-button>
-              <el-button v-if="!row.bindElder" size="small" type="success" link @click="handleBind(row)"><el-icon><Link /></el-icon>绑定</el-button>
+              <el-button link type="primary" @click="handleEdit(row)">编辑</el-button>
+              <el-button v-if="!row.bindElderId" size="small" type="success" link @click="handleBind(row)"><el-icon><Link /></el-icon>绑定</el-button>
               <el-button v-else size="small" type="warning" link @click="handleUnbind(row)"><el-icon><Link /></el-icon>解绑</el-button>
               <el-button size="small" type="danger" link @click="handleDelete(row)"><el-icon><Delete /></el-icon>删除</el-button>
             </div>
           </template>
         </el-table-column>
       </el-table>
+      <el-pagination v-model:current-page="page" v-model:page-size="size" :page-sizes="[10,20,50,100]" :total="deviceStore.total" layout="total,sizes,prev,pager,next" @current-change="load" @size-change="query"/>
     </div>
 
     <!-- ===== 添加/编辑设备弹框 ===== -->
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="520px" :close-on-click-modal="false">
       <el-form ref="formRef" :model="formData" :rules="formRules" label-width="100px">
-        <el-form-item label="设备编号" prop="deviceSn"><el-input v-model="formData.deviceSn" placeholder="请输入设备编号" /></el-form-item>
+        <el-form-item label="设备编号" prop="deviceSn"><el-input v-model="formData.deviceSn" :disabled="isEdit" placeholder="请输入设备编号" /></el-form-item>
         <el-form-item label="设备名称" prop="deviceName"><el-input v-model="formData.deviceName" placeholder="请输入设备名称" /></el-form-item>
         <el-form-item label="设备类型" prop="deviceType">
           <el-select v-model="formData.deviceType" placeholder="请选择设备类型" style="width: 100%">
-            <el-option label="摄像头" value="摄像头" /><el-option label="智能手环" value="智能手环" />
-            <el-option label="定位器" value="定位器" /><el-option label="紧急按钮" value="紧急按钮" />
+            <el-option v-for="item in deviceTypeOptions.slice(1)" :key="item.value" :value="item.value" :label="item.label"/>
           </el-select>
         </el-form-item>
         <el-form-item label="安装位置"><el-input v-model="formData.location" placeholder="请输入安装位置" /></el-form-item>
@@ -119,9 +120,7 @@
         <el-form-item label="设备编号"><span style="font-weight: 600">{{ bindDevice?.deviceSn }}</span></el-form-item>
         <el-form-item label="设备名称"><span>{{ bindDevice?.deviceName }}</span></el-form-item>
         <el-form-item label="选择老人" required>
-          <el-select v-model="bindElderId" placeholder="请选择老人" style="width: 100%">
-            <el-option v-for="elder in elderStore.elderList" :key="elder.id" :label="elder.name" :value="elder.id" />
-          </el-select>
+          <ElderPicker v-model="bindElderId"/>
         </el-form-item>
       </el-form>
       <template #footer><el-button @click="bindDialogVisible = false">取消</el-button><el-button type="primary" @click="submitBind" :loading="binding">确认绑定</el-button></template>
@@ -133,7 +132,7 @@
         <div class="detail-grid">
           <div class="detail-item"><span class="detail-label">设备编号</span><span class="detail-value" style="font-family: monospace">{{ detailData.deviceSn }}</span></div>
           <div class="detail-item"><span class="detail-label">设备名称</span><span class="detail-value">{{ detailData.deviceName }}</span></div>
-          <div class="detail-item"><span class="detail-label">设备类型</span><el-tag :type="getDeviceTypeColor(detailData.deviceType)" size="small">{{ detailData.deviceType }}</el-tag></div>
+          <div class="detail-item"><span class="detail-label">设备类型</span><el-tag :type="getDeviceTypeColor(detailData.deviceType)" size="small">{{ DEVICE_TYPE_TEXT[detailData.deviceType] || detailData.deviceType }}</el-tag></div>
           <div class="detail-item"><span class="detail-label">固件版本</span><span class="detail-value">{{ detailData.firmware }}</span></div>
           <div class="detail-item"><span class="detail-label">设备状态</span><el-tag :type="getStatusType(detailData.status)" size="small">{{ getStatusText(detailData.status) }}</el-tag></div>
           <div class="detail-item"><span class="detail-label">绑定老人</span><span class="detail-value">{{ detailData.bindElder || '未绑定' }}</span></div>
@@ -148,16 +147,18 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import request from '@/utils/request'
+import ElderPicker from '@/components/ElderPicker.vue'
+import { ref, reactive, onActivated } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Connection, Refresh, Plus, View, Delete, Filter, List, Link, User, CircleCheck, CircleClose, Warning } from '@element-plus/icons-vue'
-import { useDeviceStore } from '@/stores/deviceStore'
-import { useElderStore } from '@/stores/elderData'
+import { useDeviceStore, DEVICE_TYPE_TEXT } from '@/stores/deviceStore'
+
 import type { DeviceVO, DeviceSaveDTO } from '@/api/device'
 import { statusText } from '@/utils/statusText'
 
 const deviceStore = useDeviceStore()
-const elderStore = useElderStore()
+
 
 // ===== 筛选 =====
 const filterForm = reactive({ status: '', deviceType: '', elderName: '', deviceSn: '' })
@@ -166,10 +167,9 @@ const statusOptions = [
   { label: '故障', value: 'FAULT' }, { label: '维修中', value: 'MAINTENANCE' },
   { label: '低电量', value: 'LOW_BATTERY' }, { label: '待激活', value: 'PENDING' },
 ]
-const deviceTypeOptions = [
-  { label: '全部', value: '' }, { label: '摄像头', value: '摄像头' }, { label: '智能手环', value: '智能手环' },
-  { label: '定位器', value: '定位器' }, { label: '紧急按钮', value: '紧急按钮' },
-]
+const deviceTypeOptions=[{label:'全部',value:''},...Object.entries(DEVICE_TYPE_TEXT).map(([value,label])=>({label,value}))]
+const page=ref(1), size=ref(10)
+const applied=ref({...filterForm})
 
 // ===== 新增/编辑弹框 =====
 const dialogVisible = ref(false)
@@ -179,6 +179,7 @@ const editId = ref<number | null>(null)
 const submitting = ref(false)
 const formData = reactive<DeviceSaveDTO & { id?: number }>({ deviceSn: '', deviceName: '', deviceType: '', location: '', alertRule: '' })
 const formRules = {
+  deviceType:[{required:true,message:'请选择设备类型',trigger:'change'}],
   deviceSn: [{ required: true, message: '请输入设备编号', trigger: 'blur' }],
   deviceName: [{ required: true, message: '请输入设备名称', trigger: 'blur' }],
 }
@@ -207,20 +208,38 @@ function getStatusText(status: string) {
 }
 function getDeviceTypeColor(type: string): 'success' | 'info' | 'danger' | 'warning' | 'primary' {
   const map: Record<string, 'success' | 'info' | 'danger' | 'warning' | 'primary'> = { '摄像头': 'primary', '智能手环': 'success', '定位器': 'warning', '紧急按钮': 'danger' }
-  return map[type] || 'info'
+  return map[DEVICE_TYPE_TEXT[type]] || 'info'
 }
 
 // ===== 加载数据 =====
-async function refreshData() {
-  await Promise.all([deviceStore.fetchDevices(filterForm), deviceStore.fetchStats()])
-  ElMessage.success('数据已刷新')
+let revision=0
+async function load(){
+  const n=++revision
+  const params={...applied.value,page:page.value,size:size.value}
+  deviceStore.loading=true
+  try{
+    const [result,stats]=await Promise.all([request.get('/device/list',{params}),request.get('/device/stats',{params})])
+    if(n!==revision)return
+    deviceStore.deviceList=result.data.data.list
+    deviceStore.total=result.data.data.total
+    Object.assign(deviceStore.stats,stats.data.data)
+    const last=Math.max(1,Math.ceil(deviceStore.total/size.value))
+    if(page.value>last){page.value=last;await load()}
+  }finally{if(n===revision)deviceStore.loading=false}
+}
+function query(){page.value=1;applied.value={...filterForm};return load()}
+async function refreshData(){await load();ElMessage.success('数据已刷新')}
+function handleEdit(row: DeviceVO){
+  isEdit.value=true; editId.value=row.id;dialogTitle.value='编辑设备'
+  Object.assign(formData,{deviceSn:row.deviceSn,deviceName:row.deviceName,deviceType:row.deviceType,location:row.location||'',alertRule:row.alertRule||''})
+  formRef.value?.clearValidate();dialogVisible.value=true
 }
 
 // ===== 新增 =====
 function handleAdd() {
   isEdit.value = false; editId.value = null; dialogTitle.value = '添加设备'
   Object.assign(formData, { deviceSn: '', deviceName: '', deviceType: '', location: '', alertRule: '' })
-  formRef.value?.resetFields(); dialogVisible.value = true
+  formRef.value?.clearValidate(); dialogVisible.value = true
 }
 
 // ===== 查看详情 =====
@@ -231,6 +250,7 @@ function handleDelete(row: any) {
   ElMessageBox.confirm(`确定要删除设备 "${row.deviceSn}" 吗？`, '删除确认', { confirmButtonText: '确定删除', cancelButtonText: '取消', type: 'warning' })
     .then(async () => {
       await deviceStore.removeDevice(row.id)
+      await load()
       ElMessage.success('删除成功')
     }).catch(() => {})
 }
@@ -243,6 +263,7 @@ function handleUnbind(row: any) {
   ElMessageBox.confirm(`确定要解除设备 "${row.deviceSn}" 与 "${row.bindElder}" 的绑定吗？`, '解绑确认', { confirmButtonText: '确定解绑', cancelButtonText: '取消', type: 'warning' })
     .then(async () => {
       await deviceStore.unbindDeviceFromElder(row.id)
+      await load()
       ElMessage.success('解绑成功')
     }).catch(() => {})
 }
@@ -261,6 +282,7 @@ async function submitForm() {
       ElMessage.success('添加成功')
     }
     dialogVisible.value = false
+    await load()
   } catch { ElMessage.error('操作失败') }
   finally { submitting.value = false }
 }
@@ -273,18 +295,16 @@ async function submitBind() {
     await deviceStore.bindDeviceToElder(String(bindDevice.value!.id), String(bindElderId.value))
     ElMessage.success('绑定成功')
     bindDialogVisible.value = false
+    await load()
   } catch { ElMessage.error('绑定失败') }
   finally { binding.value = false }
 }
 
 function resetFilter() {
   filterForm.status = ''; filterForm.deviceType = ''; filterForm.elderName = ''; filterForm.deviceSn = ''
-  deviceStore.fetchDevices(filterForm)
+  query()
 }
-
-onMounted(async () => {
-  await Promise.all([deviceStore.fetchDevices(), deviceStore.fetchStats(), elderStore.fetchElderList({ page: 1, size: 200 })])
-})
+onActivated(load)
 </script>
 
 <style scoped>

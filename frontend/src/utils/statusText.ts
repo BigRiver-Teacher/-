@@ -129,8 +129,8 @@ const DICT: Record<StatusKind, Record<string, string>> = {
     ['跌倒检测', ['FALL', 'FALL_DETECT', 'fall_delect']],
     ['步态异常', ['ABNORMAL_GAIT', 'abnormal_gait', 'ACTIVITY_ANORMAL', 'activity_anormal']],
     ['设备离线', ['DEVICE_OFFLINE', 'device_offline']],
-    ['心率异常', ['HEART_RATE_ABNORMAL', 'heart_rate_abnormal']],
-    ['血压异常', ['BP_ABNORMAL', 'bp_abnormal']],
+    ['心率异常', ['HEART_RATE_ABNORMAL', 'heart_rate_abnormal', 'HEART_RATE']],
+    ['血压异常', ['BP_ABNORMAL', 'bp_abnormal', 'BLOOD_PRESSURE']],
     ['SOS紧急呼叫', ['SOS', 'SOS_CALL', 'sos_clall']],
     ['睡眠质量差', ['POOR_SLEEP', 'poor_sleep']],
     ['紧急求助', ['EMERGENCY', 'emergency']],
@@ -144,9 +144,9 @@ const DICT: Record<StatusKind, Record<string, string>> = {
 
   interventionStatus: makeDict([
     ['草稿', ['DRAFT', 'draft']],
-    ['待处理', ['PENDING', 'pending']],
+    ['待审核', ['PENDING', 'pending']],
     ['已通过', ['APPROVED', 'approved']],
-    ['进行中', ['ONGOING', 'ongoing']],
+    ['执行中', ['ONGOING', 'ongoing']],
     ['已暂停', ['PAUSED', 'paused']],
     ['已完成', ['COMPLETED', 'completed']],
     ['已终止', ['TERMINATED', 'terminated']],
@@ -342,6 +342,7 @@ const DICT: Record<StatusKind, Record<string, string>> = {
     ['失败', ['FAILED', 'failed', 'FAIL', 'fail']],
   ]),
   operateStatus: makeDict([
+    ['模拟', ['SIMULATED','simulated']],
     ['成功', ['SUCCESS', 'success']],
     ['失败', ['FAIL', 'fail', 'FAILED', 'failed']],
   ]),
@@ -359,14 +360,16 @@ const DICT: Record<StatusKind, Record<string, string>> = {
   pushStatus: makeDict([
     ['成功', ['SUCCESS', 'success']],
     ['失败', ['FAILED', 'failed', 'FAIL', 'fail']],
-    ['发送中', ['SENDING', 'sending']],
+    ['发送中', ['SENDING', 'sending', 'RETRYING', 'retrying']],
+    ['模拟发送', ['SIMULATED', 'simulated']],
+    ['待发送', ['PENDING','pending']],
   ]),
   pushChannel: makeDict([
-    ['App推送', ['APP', 'app']],
+    ['App推送', ['APP', 'app', 'PUSH', 'push']],
     ['微信推送', ['WECHAT', 'wechat']],
     ['邮件推送', ['EMAIL', 'email']],
     ['短信推送', ['SMS', 'sms']],
-    ['电话推送', ['VOICE', 'voice']],
+    ['电话推送', ['VOICE', 'voice', 'PHONE', 'phone']],
   ]),
   notificationScene: makeDict([
     ['跌倒检测', ['FALL', 'fall', 'FALL_DETECT', 'fall_delect']],

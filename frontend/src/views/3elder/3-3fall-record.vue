@@ -1,6 +1,10 @@
 <template>
   <div class="fall-page">
     <!-- ===== 页面标题 ===== -->
+    <el-alert v-if="elderId !== undefined" type="info" :closable="false" style="margin-bottom: 12px">
+      {{ elderId ? '仅显示老人档案 #' + elderId + ' 的记录' : '档案编号无效' }}
+      <el-button link type="primary" @click="showAll">查看全部老人</el-button>
+    </el-alert>
     <div class="page-header">
       <h2 class="page-title">
         <el-icon><Warning /></el-icon>
@@ -15,10 +19,7 @@
           <el-icon><Refresh /></el-icon>
           刷新
         </el-button>
-        <el-button type="success" plain>
-          <el-icon><Download /></el-icon>
-          导出
-        </el-button>
+        <ReportButton kind="fall" :rows="filteredList" :selected="selectedForExport">导出 Excel</ReportButton>
       </div>
     </div>
 
@@ -57,8 +58,7 @@
         </div>
         <div class="stat-info">
           <div class="stat-number">
-            {{ stats.avgRecoveryDays }}
-            <span style="font-size: 16px; color: #999">天</span>
+            {{stats.averageDays ?? '暂无数据'}}
           </div>
           <div class="stat-label">平均恢复天数</div>
         </div>
@@ -148,7 +148,9 @@
         </div>
       </div>
 
-      <el-table :data="paginatedList" stripe style="width: 100%" row-key="id" border>
+      <el-table :data="paginatedList" :key="JSON.stringify(filterForm)" stripe style="width: 100%" row-key="id" border @selection-change="rows=>selectedForExport=rows.map(r=>r.id)">
+        <el-table-column type="selection" reserve-selection width="44"/>
+        <el-table-column prop="elderId" label="档案编号" width="96" align="center" />
         <el-table-column prop="name" label="老人姓名" width="100" align="center" />
         <el-table-column prop="date" label="跌倒时间" width="160" align="center" />
         <el-table-column prop="location" label="跌倒地点" width="100" align="center" />
@@ -160,6 +162,7 @@
             </el-tag>
           </template>
         </el-table-column>
+        <el-table-column prop="recoveryDate" label="恢复日期" width="115"/>
         <el-table-column prop="status" label="恢复状态" width="100" align="center">
           <template #default="{ row }">
             <el-tag :type="getStatusType(row.status)" size="small">
@@ -231,8 +234,8 @@
       :close-on-click-modal="false"
     >
       <el-form ref="formRef" :model="formData" label-width="100px" :rules="formRules">
-        <el-form-item label="老人姓名" prop="name">
-          <el-input v-model="formData.name" placeholder="请输入老人姓名" />
+        <el-form-item label="老人档案" prop="elderId">
+          <ElderPicker v-model="formData.elderId" :disabled="isEdit || elderId !== undefined" @selected="row => formData.name = row.name" />
         </el-form-item>
         <el-form-item label="跌倒时间" prop="date">
           <el-date-picker
@@ -267,6 +270,7 @@
         <el-form-item label="处理方式">
           <el-input v-model="formData.treatment" placeholder="请输入处理方式" />
         </el-form-item>
+        <el-form-item v-if="formData.status==='已恢复'" label="实际恢复日期"><el-date-picker v-model="formData.recoveryDate" type="date" value-format="YYYY-MM-DD" placeholder="未登记可留空"/></el-form-item>
         <el-form-item label="恢复状态">
           <el-select v-model="formData.status" style="width: 100%">
             <el-option label="已恢复" value="已恢复" />
@@ -350,7 +354,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, markRaw, nextTick } from 'vue'
+import ReportButton from '@/components/ReportButton.vue'
+const selectedForExport=ref<(number|string)[]>([])
+
+import ElderPicker from '@/components/ElderPicker.vue'
+import { loadHistory, useElderHistory } from '@/composables/useElderHistory'
+import { ref, reactive, computed, watch, onMounted, onUnmounted, markRaw, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as echarts from 'echarts'
 import {
@@ -366,6 +375,7 @@ import {
   Warning,
   CircleCheck,
 } from '@element-plus/icons-vue'
+import request from '@/utils/request'
 import { getFallList } from '@/api/fall'
 import { addFallRecord, updateFallRecord, deleteFallRecord } from '@/api/fallRecord'
 import { statusText } from '@/utils/statusText'
@@ -374,8 +384,7 @@ import { statusText } from '@/utils/statusText'
 const stats = reactive({
   total: 0,
   recent: 0,
-  highRisk: 0,
-  avgRecoveryDays: 0,
+  highRisk: 0,averageDays:null,
 })
 
 // ===== 数据列表 =====
@@ -416,15 +425,15 @@ const RECOVER_CODE_MAP = {
   后遗症: 'SEQUELA',
 }
 
-// ===== 老人姓名 → elderId 映射（新增/编辑时后端要求 elderId） =====
-const elderIdMap = computed(() => {
-  const map = {}
-  fallList.value.forEach((item) => {
-    if (item.elderId != null && !map[item.name]) {
-      map[item.name] = item.elderId
-    }
-  })
-  return map
+let requestId = 0
+const { elderId, showAll } = useElderHistory(() => {
+  dialogVisible.value = false
+  detailVisible.value = false
+  resetFilter()
+  chartInstance?.clear()
+  fallList.value = []
+  updateStats()
+  initData()
 })
 
 // ===== 日期格式转换（页面 'YYYY-MM-DD HH:mm' → 后端 'YYYY-MM-DDTHH:mm:ss'） =====
@@ -439,10 +448,13 @@ function toBackendDateTime(value) {
 
 // ===== 初始化数据（从后端加载） =====
 async function initData() {
+  const current = ++requestId
+  const target = elderId.value
+  if (target === 0) return false
   try {
-    const res = await getFallList({ page: 1, size: 10000 })
-    const data = res.data.data
-    fallList.value = (data?.list || []).map((item) => ({
+    const rows = await loadHistory(getFallList, target, () => current !== requestId)
+    if (current !== requestId) return false
+    fallList.value = rows.map((item) => ({
       ...item,
       name: item.elderName ?? '',
       date: item.date ? String(item.date).replace('T', ' ') : item.date,
@@ -455,31 +467,22 @@ async function initData() {
     nextTick(() => {
       setTimeout(initChart, 300)
     })
+    return true
   } catch (e) {
-    // 错误提示已由响应拦截器统一处理
+    return false
   }
 }
 
 // ===== 更新统计数据 =====
-function updateStats() {
-  const list = fallList.value
-  stats.total = list.length
-
-  const thirtyDaysAgo = new Date()
-  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30)
-  stats.recent = list.filter((item) => new Date(item.date) >= thirtyDaysAgo).length
-
-  stats.highRisk = list.filter(
-    (item) => item.severity === '中度' || item.severity === '重度',
-  ).length
-
-  const recoveryDays = list
-    .filter((item) => item.status === '已恢复')
-    .map(() => Math.floor(Math.random() * 20 + 5))
-  stats.avgRecoveryDays =
-    recoveryDays.length > 0
-      ? Math.floor(recoveryDays.reduce((a, b) => a + b, 0) / recoveryDays.length)
-      : 0
+let statRevision=0
+async function updateStats(){
+  const n=++statRevision
+  if(elderId.value===0)return
+  const dates=filterForm.dateRange || []
+  const params={elderId:elderId.value,elderName:filterForm.name,cause:filterForm.cause,severity:SEVERITY_CODE_MAP[filterForm.severity],
+    startFallTime:dates[0] && dates[0]+'T00:00:00',endFallTime:dates[1] && dates[1]+'T00:00:00'}
+  const {data}=await request.get('/fall/stats',{params})
+  if(n===statRevision)Object.assign(stats,{averageDays:null},data.data)
 }
 
 // ===== 图表 =====
@@ -491,7 +494,7 @@ function initChart() {
   }
 
   const causeData = {}
-  fallList.value.forEach((item) => {
+  filteredList.value.forEach((item) => {
     causeData[item.cause] = (causeData[item.cause] || 0) + 1
   })
   const causeNames = Object.keys(causeData)
@@ -533,15 +536,15 @@ function initChart() {
       },
     ],
   })
-
-  const resizeHandler = () => {
-    if (chartInstance) {
-      chartInstance.resize()
-    }
-  }
-  window.removeEventListener('resize', resizeHandler)
-  window.addEventListener('resize', resizeHandler)
 }
+
+const resizeHandler = () => chartInstance?.resize()
+onMounted(() => window.addEventListener('resize', resizeHandler))
+onUnmounted(() => {
+  window.removeEventListener('resize', resizeHandler)
+  chartInstance?.dispose()
+  chartInstance = null
+})
 
 // ===== 筛选条件 =====
 const filterForm = reactive({
@@ -569,6 +572,7 @@ const causeOptions = [
 // ===== 分页 =====
 const currentPage = ref(1)
 const pageSize = ref(5)
+watch(filterForm, () => { currentPage.value = 1; updateStats(); nextTick(initChart) })
 
 // ===== 详情弹框 =====
 const detailVisible = ref(false)
@@ -581,6 +585,7 @@ const isEdit = ref(false)
 const editId = ref(null)
 
 const formData = reactive({
+  elderId: undefined as number | undefined,
   name: '',
   date: '',
   location: '',
@@ -589,11 +594,11 @@ const formData = reactive({
   severity: '',
   treatment: '',
   status: '',
-  handler: '',
+  recoveryDate:null,handler: '',
 })
 
 const formRules = {
-  name: [{ required: true, message: '请输入老人姓名', trigger: 'blur' }],
+  elderId: [{ required: true, message: '请选择老人档案', trigger: 'change' }],
   date: [{ required: true, message: '请选择跌倒时间', trigger: 'change' }],
 }
 
@@ -604,7 +609,7 @@ const filteredList = computed(() => {
   let list = [...fallList.value]
 
   if (filterForm.name) {
-    list = list.filter((item) => item.name.includes(filterForm.name))
+    list = list.filter((item) => (item.name || '').includes(filterForm.name))
   }
   if (filterForm.severity) {
     list = list.filter((item) => item.severity === filterForm.severity)
@@ -614,7 +619,7 @@ const filteredList = computed(() => {
   }
   if (filterForm.dateRange && filterForm.dateRange.length === 2) {
     list = list.filter((item) => {
-      const date = item.date.split(' ')[0]
+      const date = (item.date || '').split(' ')[0]
       return date >= filterForm.dateRange[0] && date <= filterForm.dateRange[1]
     })
   }
@@ -660,6 +665,7 @@ function handleAdd() {
   editId.value = null
   dialogTitle.value = '添加跌倒记录'
   Object.assign(formData, {
+    elderId: elderId.value,
     name: '',
     date: '',
     location: '',
@@ -668,9 +674,9 @@ function handleAdd() {
     severity: '',
     treatment: '',
     status: '',
-    handler: '',
+    recoveryDate:null,handler: '',
   })
-  formRef.value?.resetFields()
+  formRef.value?.clearValidate()
   dialogVisible.value = true
 }
 
@@ -704,9 +710,8 @@ function resetFilter() {
   currentPage.value = 1
 }
 
-function refreshData() {
-  initData()
-  ElMessage.success('数据已刷新')
+async function refreshData() {
+  if (await initData()) ElMessage.success('数据已刷新')
 }
 
 // ===== 提交表单 =====
@@ -714,14 +719,9 @@ async function submitForm() {
   formRef.value?.validate(async (valid) => {
     if (!valid) return
 
-    const elderId = elderIdMap.value[formData.name]
-    if (elderId == null) {
-      ElMessage.warning('未找到该老人的档案信息，无法保存跌倒记录')
-      return
-    }
-
+    if (!formData.elderId) return ElMessage.warning('请选择有效的老人档案')
     const payload = {
-      elderId: elderId,
+      elderId: formData.elderId,
       elderName: formData.name,
       fallTime: toBackendDateTime(formData.date),
       location: formData.location,
@@ -729,6 +729,7 @@ async function submitForm() {
       injuryPart: formData.injury,
       severity: SEVERITY_CODE_MAP[formData.severity] || formData.severity,
       treatment: formData.treatment,
+      recoveryDate:formData.status==='已恢复'?formData.recoveryDate:null,
       recoverStatus: RECOVER_CODE_MAP[formData.status] || formData.status,
       handler: formData.handler,
     }
@@ -753,6 +754,7 @@ async function submitForm() {
 onMounted(() => {
   initData()
 })
+watch([filterForm,elderId],()=>{selectedForExport.value=[]},{deep:true})
 </script>
 
 <style scoped>

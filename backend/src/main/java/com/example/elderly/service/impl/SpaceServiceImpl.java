@@ -27,6 +27,7 @@ import java.util.Objects;
 @Service
 @RequiredArgsConstructor
 public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements SpaceService {
+    private final com.example.elderly.service.AdminAudit audit;
     @jakarta.annotation.Resource
     private org.springframework.context.ApplicationEventPublisher careEvents;
     private void reassess(Long elder){
@@ -70,7 +71,7 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
                     ORDER BY i.date DESC,i.create_time DESC,i.id DESC LIMIT 1),NULLIF(safety_rating,''),'待评估')={0}
                 """,dto.getSafetyRating());
         }
-        IPage<Space> pageData = baseMapper.selectPage(page, wrapper);
+        IPage<Space> pageData = baseMapper.selectPage(page, wrapper.orderByDesc(Space::getId));
         List<Space> records = pageData.getRecords();
         // 列表的「最近检查/结果」以巡检记录为准，避免冗余字段回写失败后一直显示为空
         applyLatestInspection(records);
@@ -83,7 +84,8 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void saveOrUpdateSpace(SpaceSaveDTO dto) {
-        Space prior=dto.getId()==null?null:getById(dto.getId());
+        Space prior=dto.getId()==null?null:lambdaQuery().eq(Space::getId,dto.getId()).last("FOR UPDATE").one();
+        if(dto.getId()!=null && prior==null) throw new com.example.elderly.common.exception.BusinessException(404,"空间档案不存在");
         Space entity = new Space();
         entity.setId(dto.getId());
         entity.setName(dto.getName());
@@ -116,7 +118,10 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
             entity.setCreateTime(LocalDateTime.now());
         }
         entity.setUpdateTime(LocalDateTime.now());
-        saveOrUpdate(entity);
+        com.example.elderly.care.CareAccess.state(saveOrUpdate(entity));
+        boolean changed = prior!=null && !Objects.equals(prior.getElderId(), entity.getElderId());
+        audit.record("空间档案",prior==null?"INSERT":changed?"RESIDENT":"UPDATE","空间 #"+entity.getId()
+                +(changed?" 档案 #"+prior.getElderId()+" → #"+entity.getElderId():""));
         if(prior!=null&&!Objects.equals(prior.getElderId(),entity.getElderId()))reassess(prior.getElderId());
         reassess(entity.getElderId());
     }
@@ -127,7 +132,8 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
         Space prior=getById(id);
         files.cleanup(id);
         inspectionMapper.delete(Wrappers.lambdaQuery(SpaceInspection.class).eq(SpaceInspection::getSpaceId, id));
-        removeById(id);
+        com.example.elderly.care.CareAccess.state(removeById(id));
+        audit.record("空间档案","DELETE","空间 #"+id);
         if(prior!=null)reassess(prior.getElderId());
     }
 

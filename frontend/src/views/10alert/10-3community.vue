@@ -11,10 +11,7 @@
           <el-icon><Plus /></el-icon>
           添加记录
         </el-button>
-        <el-button type="success" plain @click="handleExport">
-          <el-icon><Download /></el-icon>
-          导出Excel
-        </el-button>
+        <ReportButton kind="community" :rows="filteredList" :selected="selectedForExport">导出 Excel</ReportButton>
         <el-button type="primary" plain @click="refreshData">
           <el-icon><Refresh /></el-icon>
           刷新
@@ -180,6 +177,7 @@
 
             <!-- 时间线右侧 - 内容卡片 -->
             <div class="timeline-card">
+            <label class="export-check" @click.stop><input type="checkbox" v-model="selectedForExport" :value="item.id"/> 选中导出</label>
               <div class="card-header">
                 <div class="card-left">
                   <span class="card-id">#{{ item.code }}</span>
@@ -233,7 +231,7 @@
                     class="attachment-item"
                   >
                     <el-icon><Paperclip /></el-icon>
-                    {{ att }}
+                    {{ fileName(att) }}
                   </span>
                 </div>
               </div>
@@ -397,7 +395,12 @@
                 class="attachment-tag"
               >
                 <el-icon><Paperclip /></el-icon>
-                {{ att }}
+                {{ fileName(att) }}
+                <template v-if="fileKey(att)">
+                  <el-button link type="primary" @click="openFile(detailData.id, att)">预览</el-button>
+                  <el-button link type="primary" @click="openFile(detailData.id, att, true)">下载</el-button>
+                </template>
+                <small v-else>历史附件仅有名称</small>
               </span>
             </div>
           </div>
@@ -476,6 +479,11 @@
     </el-dialog>
 
     <!-- ===== 添加/编辑弹框 ===== -->
+    <el-dialog v-model="previewVisible" :title="previewName" width="min(92vw, 800px)" @closed="closePreview">
+      <img v-if="previewType.startsWith('image/')" :src="previewUrl" alt="台账附件" style="max-width:100%" />
+      <video v-else-if="previewType === 'video/mp4'" controls :src="previewUrl" style="max-width:100%" />
+      <iframe v-else-if="previewType === 'application/pdf'" :src="previewUrl" title="PDF 预览" style="width:100%;height:65vh;border:none" />
+    </el-dialog>
     <el-dialog
       v-model="formDialogVisible"
       :title="formTitle"
@@ -485,6 +493,9 @@
       <el-form ref="formRef" :model="formData" :rules="formRules" label-width="100px">
         <el-form-item label="老人姓名" prop="elderName">
           <el-input v-model="formData.elderName" placeholder="请输入老人姓名" />
+        </el-form-item>
+        <el-form-item label="所属社区">
+          <el-input v-model="formData.community" placeholder="填写实际所属社区" maxlength="200" />
         </el-form-item>
         <el-form-item label="告警类型" prop="alertType">
           <el-select v-model="formData.alertType" placeholder="请选择告警类型" style="width: 100%">
@@ -526,11 +537,13 @@
         <el-form-item label="附件">
           <el-upload
             v-model:file-list="formData.fileList"
-            action="#"
+            :disabled="saving"
+            :on-preview="previewExisting"
+            :on-exceed="() => ElMessage.warning('每条记录最多 5 个附件')"
             :auto-upload="false"
             :limit="5"
             multiple
-            accept=".pdf,.jpg,.jpeg,.png,.mp4,.doc,.docx"
+            accept=".pdf,.jpg,.jpeg,.png,.mp4"
           >
             <el-button size="small">
               <el-icon><Upload /></el-icon>
@@ -538,7 +551,7 @@
             </el-button>
             <template #tip>
               <div style="font-size: 12px; color: #999; margin-top: 4px">
-                支持 PDF、图片、视频格式，单个文件不超过10MB，最多5个
+                支持 PDF、JPG、PNG、MP4，单个文件不超过10MB，最多5个
               </div>
             </template>
           </el-upload>
@@ -546,14 +559,17 @@
       </el-form>
       <template #footer>
         <el-button @click="formDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitForm">确认</el-button>
+        <el-button type="primary" :loading="saving" @click="submitForm">确认</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, watch } from 'vue'
+import ReportButton from '@/components/ReportButton.vue'
+const selectedForExport=ref<(number|string)[]>([])
+
+import { ref, reactive, onMounted, watch, onUnmounted, onDeactivated, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Document,
@@ -573,12 +589,55 @@ import {
   Paperclip,
   Upload,
 } from '@element-plus/icons-vue'
-import { addCommunity, updateCommunity, deleteCommunity } from '@/api/community'
+import { useUserStore } from '@/stores/user'
+import { saveCommunityFiles, fetchCommunityFile, deleteCommunity } from '@/api/community'
 import { statusText } from '@/utils/statusText'
 import { useCommunityData } from '@/composables/useCommunityData'
 
-// ===== 用户角色（模拟） =====
-const userRole = ref('admin')
+const user = useUserStore()
+const userRole = computed(() => user.userInfo?.role)
+const saving = ref(false)
+const previewVisible = ref(false)
+const previewUrl = ref('')
+const previewType = ref('')
+const previewName = ref('')
+const fileKey = (entry: string) => entry.match(/^([0-9a-f]{64}):/)?.[1]
+const fileName = (entry: string) => fileKey(entry) ? entry.slice(65) : entry
+
+function closePreview() {
+  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
+  previewUrl.value = ''
+  previewVisible.value = false
+}
+onUnmounted(closePreview)
+onDeactivated(closePreview)
+function previewExisting(file) {
+  if (file.entry && fileKey(file.entry)) return openFile(editItem.value.id, file.entry)
+  ElMessage.info(file.raw ? '保存后可以预览' : '历史附件仅有名称')
+}
+async function openFile(id: string | number, entry: string, download = false) {
+  const key = fileKey(entry)
+  if (!key) return
+  try {
+    const blob = await fetchCommunityFile(id, key)
+    const url = URL.createObjectURL(blob)
+    if (download) {
+      const link = document.createElement('a')
+      link.href = url
+      link.download = fileName(entry)
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 30000)
+    } else {
+      closePreview()
+      previewType.value = blob.type
+      previewUrl.value = url
+      previewName.value = fileName(entry)
+      previewVisible.value = true
+    }
+  } catch (error) {
+    if (error instanceof Error && error.name !== 'AxiosError') ElMessage.error(error.message)
+  }
+}
 
 const {
   stats,
@@ -626,6 +685,7 @@ const formData = reactive({
   action: '',
   result: '',
   description: '',
+  community: '',
   fileList: [],
 })
 
@@ -729,11 +789,8 @@ function handleEdit(item) {
     action: item.action,
     result: item.result,
     description: item.description,
-    fileList: item.attachments.map((name, index) => ({
-      name: name,
-      url: '#',
-      uid: index,
-    })),
+    community: item.community,
+    fileList: item.attachments.map((entry, index) => ({ name: fileName(entry), entry, uid: index + 1, status: 'success' })),
   })
   formDialogVisible.value = true
 }
@@ -748,9 +805,10 @@ function handleAdd() {
     action: '',
     result: '',
     description: '',
+    community: '',
     fileList: [],
   })
-  formRef.value?.resetFields()
+  formRef.value?.clearValidate()
   formDialogVisible.value = true
 }
 
@@ -802,40 +860,24 @@ async function submitReview() {
 
 async function submitForm() {
   const valid = formRef.value ? await formRef.value.validate().catch(() => false) : true
-  if (!valid) return
-
+  if (!valid || saving.value) return
+  const { fileList, ...record } = formData
+  const files = fileList.filter(file => file.raw).map(file => file.raw)
+  if (files.some(file => !file.size || file.size > 10485760)) return ElMessage.warning('附件不能为空或超过 10MB')
+  const kept = fileList.filter(file => file.entry).map(file => file.entry)
+  const changed = files.length || kept.length !== (editItem.value?.attachments.length ?? 0)
+  saving.value = true
   try {
-    if (isEdit.value && editItem.value) {
-      await updateCommunity(editItem.value.id, {
-        elderName: formData.elderName,
-        alertType: formData.alertType,
-        action: formData.action,
-        result: formData.result,
-        description: formData.description,
-      })
-      ElMessage.success('更新成功')
-    } else {
-      await addCommunity({
-        elderName: formData.elderName,
-        alertType: formData.alertType,
-        action: formData.action,
-        description: formData.description,
-        community: '朝阳社区',
-        result: formData.result,
-        handler: '王工',
-      })
-      ElMessage.success('添加成功')
-    }
+    await saveCommunityFiles(editItem.value?.id, {
+      ...record, attachments: changed || !isEdit.value ? kept : undefined,
+    }, files)
+    ElMessage.success(isEdit.value ? '更新成功' : '添加成功')
     formDialogVisible.value = false
     await loadCommunity()
-  } catch {
-    // 失败提示由拦截器统一处理
-  }
+  } catch { /* 保留表单，可修正后重新提交 */ }
+  finally { saving.value = false }
 }
 
-function handleExport() {
-  ElMessage.success('导出Excel成功')
-}
 
 function resetFilter() {
   resetCommunityFilter()
@@ -849,9 +891,11 @@ function refreshData() {
 onMounted(() => {
   initData()
 })
+watch(filterForm,()=>{selectedForExport.value=[]},{deep:true})
 </script>
 
 <style scoped>
+.export-check{display:inline-flex;align-items:center;white-space:nowrap;gap:4px;font-size:13px;color:#486480;cursor:pointer;margin:4px 10px 6px 0}
 .community-page {
   padding: 20px;
   background-color: #f0f2f5;

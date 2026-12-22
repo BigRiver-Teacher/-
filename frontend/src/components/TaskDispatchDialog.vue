@@ -78,19 +78,10 @@ import { ElMessage } from 'element-plus'
 import { getCaregiverList } from '@/api/caregiver'
 import { getElderList } from '@/api/elder'
 import { createScheduleTask } from '@/api/schedule'
+import { TASK_TYPES } from '@/utils/scheduleTypes'
 
 const props = defineProps<{ modelValue: boolean }>()
-const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void; (e: 'success'): void }>()
-
-const TASK_TYPES = [
-  { label: '健康检查', value: 'HEALTH_CHECK' },
-  { label: '环境巡检', value: 'ENV_INSPECT' },
-  { label: '康复训练', value: 'REHAB_TRAINING' },
-  { label: '用药提醒', value: 'MEDICATION' },
-  { label: '日常巡视', value: 'DAILY_VISIT' },
-  { label: '营养餐', value: 'NUTRITION' },
-  { label: '心理关怀', value: 'PSYCHOLOGY' },
-]
+const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void; (e: 'success', date: string): void }>()
 
 const caregivers = ref<Array<any>>([])
 const elders = ref<Array<any>>([])
@@ -146,6 +137,7 @@ watch(
 
 async function submit() {
   const f = form.value
+  if (!f.taskDate) return ElMessage.warning('请选择执行时间')
   if (!f.handlerId) {
     ElMessage.warning('请选择承办陪护')
     return
@@ -172,7 +164,7 @@ async function submit() {
     })
     ElMessage.success(`任务已下发给 ${cg?.name || '陪护'}`)
     emit('update:modelValue', false)
-    emit('success')
+    emit('success', f.taskDate.slice(0,10))
   } catch (e: any) {
     ElMessage.error(e?.message || '下发失败，请稍后重试')
   } finally {

@@ -74,6 +74,10 @@ application-local.properties
 
 # ===== 本地测试产物（截图等，不属于交付内容）=====
 scripts/shots/
+# 浏览器 e2e 的临时 profile / Playwright 输出与 Vite 依赖缓存
+backend/src/test/resources/e2e/chrome-e2e-profile/
+frontend/test-results/
+.vite/
 # 算法演示中转自带的 ffmpeg（105MB，按需本地放置，不入库）
 tools/algo-demo/bin/
 

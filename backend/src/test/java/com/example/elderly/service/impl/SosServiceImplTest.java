@@ -75,8 +75,7 @@ class SosServiceImplTest {
             assertThat(alert.getStatus()).isEqualTo("pending");
         });
         assertThat(response).containsEntry("sosId", 101L).containsEntry("alertId", 202L).containsEntry("alertCode", 202L);
-        verify(notificationHelper).notify(26L, "一键呼救告警", "老人甲 发起紧急呼救，请尽快响应", "ALERT", "/caregiver/alert");
-        verify(notificationHelper).sms("老人甲", "13800000000", "EMERGENCY",
-                "【朝夕护行】老人甲 已发起一键呼救，请及时确认老人安全");
+        verify(notificationHelper).sos(26L, 202L);
+        org.mockito.Mockito.verifyNoMoreInteractions(notificationHelper);
     }
 }

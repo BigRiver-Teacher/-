@@ -84,7 +84,8 @@ interface Disposable {
   dispose(): void
 }
 
-const terrainCache = new Map<string, CachedTerrain>()
+// The four-entry DEM LRU owns grid lifetimes. Eviction also releases the baked arrays.
+const terrainCache = new WeakMap<DemGrid, CachedTerrain>()
 
 const TERRAIN_VERTEX = /* glsl */ `
   uniform sampler2D regionMap;
@@ -127,7 +128,7 @@ const TERRAIN_FRAGMENT = /* glsl */ `
   uniform float hoverMix;
   uniform float selectId;
   uniform float pulse;
-  /** 1 = 该层没有高程数据（全国层），只做纯视觉明暗补偿，不伪造地形 */
+  /** 1 = 该层没有高程数据，只做纯视觉明暗补偿，不伪造地形 */
   uniform float flatShade;
   varying vec2 vUv;
 
@@ -137,7 +138,7 @@ const TERRAIN_FRAGMENT = /* glsl */ `
 
     vec3 color = texture2D(colorMap, vUv).rgb;
     if (flatShade > 0.5) {
-      // 全国层无高程数据，仅做视觉明暗补偿：中心极轻微提亮、四周压暗形成内阴影，
+      // 高程加载失败，仅做视觉明暗补偿：中心极轻微提亮、四周压暗形成内阴影，
       // 让平板看起来有体积感（数值很轻，避免变成"聚光灯"）。
       vec2 offset = (vUv - vec2(0.5)) * vec2(0.86, 1.0);
       float radial = smoothstep(0.02, 1.0, clamp(length(offset) * 1.9, 0.0, 1.0));
@@ -166,7 +167,7 @@ function emptyStat(adcode: string, name: string): RegionStat {
   }
 }
 
-type RawRing = number[][]
+type RawRing = XY[]
 
 /** 环的最高纬度：用来把南海诸岛的碎岛环摘出去 */
 function ringMaxLat(ring: RawRing): number {
@@ -254,16 +255,15 @@ function createShadowTexture() {
 }
 
 function loadTerrain(
-  mapName: string,
   shapes: RegionShape[],
   projection: MapProjection,
   dem: DemGrid | null,
 ): CachedTerrain {
-  const cached = terrainCache.get(mapName)
+  const cached = dem && terrainCache.get(dem)
   if (cached) return cached
   const field = buildTerrainField(shapes, projection, dem)
   const terrain = { field, colors: paintTerrain(field) }
-  terrainCache.set(mapName, terrain)
+  if (dem) terrainCache.set(dem, terrain)
   return terrain
 }
 
@@ -348,7 +348,6 @@ export class ScreenMapScene {
    */
   async setData(
     geo: GeoCollection,
-    mapName: string,
     level: MapLevel,
     dem: DemGrid | null,
   ): Promise<void> {
@@ -366,7 +365,7 @@ export class ScreenMapScene {
       if (token !== this.transitionToken || this.disposed) return
     }
 
-    this.buildContent(geo, mapName, level, dem)
+    this.buildContent(geo, level, dem)
 
     this.zoom = INTRO_ZOOM
     this.fitCamera()
@@ -382,17 +381,17 @@ export class ScreenMapScene {
     this.transitioning = false
   }
 
-  /** dem 传 null 时该层级不套真实高程，按平板挤出（全国层没有覆盖全国的 DEM） */
-  private buildContent(geo: GeoCollection, mapName: string, level: MapLevel, dem: DemGrid | null) {
+  /** dem 传 null 时该层级不套真实高程，按平板挤出 */
+  private buildContent(geo: GeoCollection, level: MapLevel, dem: DemGrid | null) {
     this.clearContent()
 
     // 投影前先剔除南海诸岛，图幅因此收紧到大陆 + 海南岛主岛 + 台湾岛
-    const trimmed = withoutSouthSea(geo)
+    const trimmed = level === 'country' ? withoutSouthSea(geo) : geo
     const projection = createProjection(trimmed)
     const shapes = buildRegionShapes(trimmed.features, projection).filter(
       (shape) => shape.polygons.length > 0,
     )
-    const terrain = loadTerrain(mapName, shapes, projection, dem)
+    const terrain = loadTerrain(shapes, projection, dem)
     this.field = terrain.field
     this.relief = RELIEF[level]
     this.hoverLift = HOVER_LIFT[level]
@@ -546,6 +545,7 @@ export class ScreenMapScene {
     this.wallMaterial.dispose()
     this.sideTexture.dispose()
     this.renderer.dispose()
+    this.renderer.forceContextLoss()
     this.renderer.domElement.remove()
   }
 
@@ -727,7 +727,7 @@ export class ScreenMapScene {
       Math.ceil(cols / PICK_STEP),
       Math.ceil(rows / PICK_STEP),
     )
-    this.pickMesh = new THREE.Mesh(pickGeometry)
+    this.pickMesh = new THREE.Mesh(pickGeometry, this.wallMaterial)
     this.pickMesh.visible = false
     this.contentGroup.add(this.pickMesh)
 

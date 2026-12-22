@@ -7,7 +7,7 @@ import com.example.elderly.vo.PageVO;
 
 public interface GaitService extends IService<GaitRecord> {
     PageVO<GaitRecord> listPage(Integer page,
-                                Integer size, String name, String result);
+                                Integer size, String name, String result, Long elderId);
     Long addGait(GaitDTO dto);
     Boolean deleteGait(Long id);
 }
