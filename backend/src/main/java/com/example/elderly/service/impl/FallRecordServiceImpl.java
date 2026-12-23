@@ -71,7 +71,18 @@ public class FallRecordServiceImpl extends ServiceImpl<FallRecordMapper, FallRec
             COUNT(IF(severity IN ('MODERATE','SEVERE','MID','HEAVY'),1,NULL)) AS highRisk,
             ROUND(AVG(IF(recover_status='RECOVERED' AND recovery_date BETWEEN DATE(fall_time) AND CURRENT_DATE,DATEDIFF(recovery_date,fall_time),NULL)),1) AS averageDays
             """);
-        return baseMapper.selectMaps(aggregate).get(0);
+        var values = new java.util.LinkedHashMap<String,Object>(baseMapper.selectMaps(aggregate).get(0));
+        var unassessed = new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<FallRecord>()
+            .isNull("severity").eq("is_deleted", 0);
+        if (dto.getElderId()!=null) unassessed.eq("elder_id",dto.getElderId());
+        if (StringUtils.hasText(dto.getCause())) unassessed.eq("cause",dto.getCause());
+        if (StringUtils.hasText(dto.getElderName())) unassessed.like("elder_name",dto.getElderName());
+        if (dto.getStartFallTime()!=null) unassessed.ge("fall_time",dto.getStartFallTime());
+        if (dto.getEndFallTime()!=null) unassessed.lt("fall_time",dto.getEndFallTime().toLocalDate().plusDays(1).atStartOfDay());
+        List<Long> accessible = dataScopeUtil.getAccessibleElderIds(LoginUserUtil.getUserId());
+        if (accessible!=null) unassessed.in("elder_id",accessible.isEmpty()?Collections.singletonList(-1L):accessible);
+        values.put("unassessed", baseMapper.selectCount(unassessed));
+        return values;
     }
 
     @Override

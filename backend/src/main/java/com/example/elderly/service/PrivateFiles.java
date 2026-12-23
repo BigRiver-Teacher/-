@@ -51,7 +51,13 @@ public class PrivateFiles {
                     || (file.getContentType() != null && !"application/octet-stream".equals(file.getContentType())
                     && !type.equalsIgnoreCase(file.getContentType()))))
                 throw new BusinessException(400, "文件内容与扩展名不匹配");
-            if (folder.startsWith("intervention/")) validateDocument(type, bytes);
+            if (folder.startsWith("intervention/") || folder.startsWith("medical/")) validateDocument(type, bytes);
+            return storeBytes(folder,bytes,name,type);
+        } catch (IOException ex) { throw new BusinessException(500,"读取附件失败",ex); }
+    }
+
+    public Stored storeBytes(String folder,byte[] bytes,String name,String type){
+        try {
             String key = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
             Path target = root.resolve(folder).resolve(key);
             Files.createDirectories(target.getParent());

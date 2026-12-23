@@ -39,7 +39,7 @@ try {
     $review=Invoke-CareSql "SELECT i.id,COUNT(*) FROM intervention i JOIN intervention_record r ON r.intervention_id=i.id WHERE LOWER(i.status)='pending' GROUP BY i.id ORDER BY i.id;"
     foreach ($row in $review) { Write-Host "Manual review required (pending plan ID / record count): $row" }
     if(!$Apply){Write-Host 'Preflight complete (read-only). Back up database and private files, stop writes, then use -Apply.';return}
-    foreach($name in '001_repairs.sql','002_care.sql','003_scope.sql','004_alert_archive.sql','005_admin_system.sql','006_device_and_history.sql','007_custom_scope.sql','008_preference_capacity.sql','009_intervention.sql','010_delivery.sql'){
+    foreach($name in '001_repairs.sql','002_care.sql','003_scope.sql','004_alert_archive.sql','005_admin_system.sql','006_device_and_history.sql','007_custom_scope.sql','008_preference_capacity.sql','009_intervention.sql','010_delivery.sql','011_mobile.sql'){
         $sql=[IO.File]::ReadAllText((Join-Path $dir $name),[Text.Encoding]::UTF8)
         if($sql -match '(?im)^\s*(USE|DROP|DELETE|TRUNCATE|INSERT|UPDATE|CREATE\s+DATABASE)\b'){throw "Unexpected statement in $name"}
         Write-Host "Applying $name"
@@ -51,6 +51,7 @@ try {
     Invoke-CareSql 'SELECT avatar FROM user LIMIT 0; SELECT archived_at,archived_by,archive_reason FROM alert LIMIT 0; SELECT gender FROM caregiver LIMIT 0; SELECT recovery_date FROM fall_record LIMIT 0; SELECT scope_key,config_version FROM custom_config LIMIT 0; SELECT scheduled_at,cleaned_at FROM backup_run LIMIT 0; SELECT next_run FROM backup_plan LIMIT 0; SELECT result FROM notification_publication LIMIT 0;' | Out-Null
     Invoke-CareSql 'SELECT actual_start_time,paused_at,paused_days,summary,completed_at,completed_by,termination_reason,terminated_at,terminated_by FROM intervention LIMIT 0; SELECT elder_id FROM intervention_record LIMIT 0; SELECT reviewer_id,reviewer_name,review_note,reviewed_at FROM intervention_review LIMIT 0;' | Out-Null
     Invoke-CareSql 'SELECT due_at,notice_type,scene,notice_level,source_kind,recipient_elder FROM care_delivery LIMIT 0; SELECT delivery_key,due_at,recipient,claimed_at,provider_request_id,first_failure,requested_by,recipient_user,recipient_elder,source_kind FROM push_log LIMIT 0;' | Out-Null
+    Invoke-CareSql 'SELECT dispatch_version,eta FROM alert LIMIT 0; SELECT proof_version FROM care_visit LIMIT 0; SELECT content_hash FROM care_photo LIMIT 0; SELECT binding_version FROM device LIMIT 0; SELECT id FROM care_case_task LIMIT 0; SELECT active_slot FROM care_camera LIMIT 0;' | Out-Null
     Write-Host 'Care migrations verified. No primary relation has been selected automatically.'
 } finally {
     $env:MYSQL_PWD=$oldPwd

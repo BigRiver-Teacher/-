@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onActivated } from 'vue'
+import { ref, computed, watch, onActivated, onDeactivated } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import {
   familySelection,
@@ -93,7 +93,11 @@ async function init() {
   show.value = manager() && !!alertId.value && !!elder.value
   await load()
 }
-onActivated(init)
+onActivated(() => {
+  window.addEventListener('care-visits-changed', load)
+  void init()
+})
+onDeactivated(() => window.removeEventListener('care-visits-changed', load))
 watch(() => route.fullPath, init)
 watch(elder, (id) => {
   if (family) familySelection.value = id

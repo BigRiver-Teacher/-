@@ -27,7 +27,8 @@ public class VisitService implements WorkItem.Source {
     private final AlarmFlow flow;
     private final TransactionTemplate tx;
     private final ApplicationEventPublisher events;
-    public record Plan(long elderId,LocalDateTime starts,LocalDateTime ends,String address,List<String> items,String precautions,Long alertId){}
+    public record Plan(long elderId,LocalDateTime starts,LocalDateTime ends,String address,List<String> items,String precautions,Long alertId,
+                       Long caregiverId,List<String> tasks,String requestId){}
     public record Clock(String kind,String reason){}
     public record Item(String item,String status,String note){}
     public record Observation(String mental,String food,String sleep,String mobility,String mood,String medication,String discomfort,String severity,String note){}
@@ -37,11 +38,21 @@ public class VisitService implements WorkItem.Source {
     @Transactional
     public long plan(Plan p){
         var a=access.actor();a.manage();access.lock(p.elderId());var elder=access.resident(a,p.elderId());
-        var primary=access.primary(p.elderId());check(!primary.isEmpty(),"请先指定有效主责护工");
-        long owner=number(primary,"user_id");
-        access.one("SELECT id FROM caregiver WHERE id=? FOR UPDATE",primary.get("caregiver_id"));
+        var request=new CareRequests(access,a.id(),p.requestId(),"plan");
+        String prior=request.begin(p);if(prior!=null)return Long.parseLong(prior);
+        return create(p,a,elder,request,null);
+    }
+    long create(Plan p,Actor a,Map<String,Object> elder,CareRequests request,String batch){
         check(p.starts()!=null && p.ends()!=null && p.ends().isAfter(p.starts()) && Duration.between(p.starts(),p.ends()).toMinutes()>=1,"预约结束须晚于开始至少一分钟");
         check(p.items()!=null && !p.items().isEmpty() && ITEMS.containsAll(p.items()) && new HashSet<>(p.items()).size()==p.items().size(),"请选择有效且不重复的服务项目");
+        long caregiver=p.caregiverId()==null?number(access.primary(p.elderId()),"caregiver_id"):p.caregiverId();
+        check(caregiver>0,"请先指定有效主责或本次执行人");
+        var primary=assignable(p.elderId(),caregiver,p.starts(),p.ends());
+        long owner=number(primary,"user_id");
+        if(p.items().contains("CLEAN")){
+            check(p.tasks()!=null && !p.tasks().isEmpty() && p.tasks().size()<=30,"请填写1至30项具体家务");
+            check(p.tasks().stream().map(t->required(t,80).toLowerCase(Locale.ROOT)).distinct().count()==p.tasks().size(),"家务名称不能重复");
+        }
         var conflicts=db.queryForList("""
             SELECT id FROM care_visit WHERE (elder_id=? OR owner_user_id=?) AND is_deleted=0
             AND status NOT IN ('CANCELLED','TERMINATED') AND alert_id IS NULL AND starts<? AND ends>? FOR UPDATE
@@ -52,6 +63,11 @@ public class VisitService implements WorkItem.Source {
             INSERT INTO care_visit(elder_id,caregiver_id,owner_user_id,initiator_id,address,starts,ends,precautions,alert_id,status,late_due)
             VALUES(?,?,?,?,?,?,?,?,?,'PLANNED',?)
             """,p.elderId(),primary.get("caregiver_id"),owner,a.id(),required(p.address(),500),p.starts(),p.ends(),p.precautions(),p.alertId(),p.starts().plusMinutes(settings.getLateMinutes()));
+        db.update("UPDATE care_visit SET proof_version=2,batch_id=?,assigned_until=? WHERE id=?",batch,p.caregiverId()==null?null:p.ends().plusHours(12),id);
+        if(p.items().contains("CLEAN")){
+            int ordinal=0;
+            for(String name:p.tasks())db.update("INSERT INTO care_housework(visit_id,name,ordinal) VALUES(?,?,?)",id,name.trim(),++ordinal);
+        }
         for(String item:p.items())db.update("INSERT INTO care_visit_item(visit_id,item) VALUES(?,?)",id,item);
         if(p.alertId()!=null){
             state(db.update("UPDATE alert SET visit_id=? WHERE id=? AND visit_id IS NULL",id,p.alertId())==1);
@@ -60,7 +76,19 @@ public class VisitService implements WorkItem.Source {
         }
         notices.send(owner,"plan:"+id,"新的上门服务预约",link(id));
         access.audit(a,"创建预约","服务 #"+id+" 老人 #"+elder.get("id"));
-        return id;
+        request.finish(id);return id;
+    }
+    Map<String,Object> assignable(long elder,long caregiver,LocalDateTime start,LocalDateTime end){
+        access.one("SELECT id FROM caregiver WHERE id=? FOR UPDATE",caregiver);
+        var match=access.available(elder,start,end).stream().filter(r->number(r,"caregiver_id")==caregiver).findFirst();
+        check(match.isPresent(),"执行人不在本社区有效关系内、休假或班次冲突");
+        return match.orElseThrow();
+    }
+    boolean validOwner(Map<String,Object> v){
+        long elder=number(v,"elder_id"),owner=number(v,"owner_user_id");
+        if(v.get("assigned_until")==null && number(access.primary(elder),"user_id")!=owner)return false;
+        if(v.get("assigned_until")!=null && !time(v,"assigned_until").isAfter(now()))return false;
+        return access.available(elder,time(v,"starts"),time(v,"ends")).stream().anyMatch(r->number(r,"user_id")==owner);
     }
     Map<String,Object> read(Actor a,long id,boolean lock){
         var v=access.one("SELECT * FROM care_visit WHERE id=? AND is_deleted=0"+(lock?" FOR UPDATE":""),id);
@@ -70,7 +98,7 @@ public class VisitService implements WorkItem.Source {
     }
     Map<String,Object> execute(Actor a,long id){
         var v=read(a,id,true);
-        allow(a.worker() && a.id()==number(access.primary(number(v,"elder_id")),"user_id"));
+        allow(a.worker() && validOwner(v));
         return v;
     }
     void exception(long id,long elder,String kind,String note){
@@ -84,14 +112,14 @@ public class VisitService implements WorkItem.Source {
             SELECT v.id FROM care_visit v LEFT JOIN care_primary p ON p.elder_id=v.elder_id
             WHERE v.status IN ('PLANNED','CHECKED_IN','SERVING','CHECKED_OUT') AND v.is_deleted=0 AND
             ((v.status='PLANNED' AND v.late_due<=NOW() AND NOT EXISTS(SELECT 1 FROM care_exception x WHERE x.visit_id=v.id AND x.kind='LATE'))
-             OR ((p.user_id IS NULL OR p.user_id<>v.owner_user_id) AND NOT EXISTS(SELECT 1 FROM care_exception x WHERE x.visit_id=v.id AND x.kind='OWNER')))
+             OR (((v.assigned_until IS NULL AND (p.user_id IS NULL OR p.user_id<>v.owner_user_id)) OR v.assigned_until<=NOW()) AND NOT EXISTS(SELECT 1 FROM care_exception x WHERE x.visit_id=v.id AND x.kind='OWNER')))
             """,Long.class);
         for(long id:due){
             try {tx.executeWithoutResult(s->{
                 var v=access.one("SELECT * FROM care_visit WHERE id=? AND is_deleted=0 FOR UPDATE",id);
                 long elder=number(v,"elder_id");String status=str(v,"status");
                 if(Set.of("CANCELLED","TERMINATED","COMPLETED").contains(status))return;
-                if(number(access.primary(elder),"user_id")!=number(v,"owner_user_id"))exception(id,elder,"OWNER","主责关系已变化，请主管处理原服务单");
+                if(!validOwner(v))exception(id,elder,"OWNER","主责关系已变化，请主管处理原服务单");
                 if(status.equals("PLANNED") && !time(v,"late_due").isAfter(now())){
                     exception(id,elder,"LATE",null);notices.send(number(v,"owner_user_id"),"late:"+id,"预约已超时未签到",link(id));
                 }
@@ -108,6 +136,7 @@ public class VisitService implements WorkItem.Source {
             state(db.update("UPDATE care_visit SET checkin_at=?,status='CHECKED_IN' WHERE id=? AND status='PLANNED'",at,id)==1);
         }else{
             check("OUT".equals(clock.kind()),"打卡类型应为 IN 或 OUT");state(active(v));
+            if(number(v,"proof_version")>=2)validateProof(id);
             long seconds=Duration.between(time(v,"checkin_at"),at).getSeconds();
             long plan=Duration.between(time(v,"starts"),time(v,"ends")).getSeconds();
             if(seconds*5<plan*4)exception(id,elder,"SHORT",required(reason,500));
@@ -118,6 +147,7 @@ public class VisitService implements WorkItem.Source {
     @Transactional
     public void record(long id,Item item){
         var a=access.actor();var v=execute(a,id);state(active(v)||"CHECKED_OUT".equals(v.get("status")));
+        check(!"CLEAN".equals(item.item()) || number(v,"proof_version")<2,"请逐项填写家务结果");
         check(item.status()!=null&&RESULTS.contains(item.status()),"请选择项目完成情况");
         check(item.note()==null || item.note().length()<=1000,"项目说明最多1000字");
         if(!item.status().equals("DONE"))required(item.note(),1000);
@@ -144,15 +174,28 @@ public class VisitService implements WorkItem.Source {
             """,id,v.get("elder_id"),a.id(),o.mental(),o.food(),o.sleep(),o.mobility(),o.mood(),o.medication(),o.discomfort(),o.severity(),o.note());
         if(Set.of("IMPORTANT","URGENT").contains(o.severity()))exception(id,number(v,"elder_id"),"HEALTH",o.note());
     }
+    void validateProof(long id){
+        check(access.find("SELECT id FROM care_visit_item WHERE visit_id=? AND is_deleted=0 AND status IS NULL",id).isEmpty(),"请先记录全部服务项目");
+        check(!access.find("SELECT id FROM care_observation WHERE visit_id=? AND is_deleted=0",id).isEmpty(),"请先保存生活观察");
+        for(var task:db.queryForList("SELECT * FROM care_housework WHERE visit_id=?",id)){
+            check(task.get("result")!=null,"尚未记录："+task.get("name"));
+            if("DONE".equals(task.get("result")))check(task.get("started_at")!=null && paired(number(task,"id")),"缺少前后照："+task.get("name"));
+        }
+    }
+    boolean paired(long task){
+        return db.queryForObject("SELECT COUNT(DISTINCT phase) FROM care_photo WHERE task_id=? AND replaced_by IS NULL AND is_deleted=0 AND phase IN ('BEFORE','AFTER')",Integer.class,task)==2;
+    }
     @Transactional
     public void submit(long id){
         var a=access.actor();var v=execute(a,id);state("CHECKED_OUT".equals(v.get("status")));
+        if(number(v,"proof_version")>=2)validateProof(id);
         long elder=number(v,"elder_id");
         var items=db.queryForList("SELECT * FROM care_visit_item WHERE visit_id=? AND is_deleted=0",id);
         check(!items.isEmpty() && items.stream().allMatch(i->i.get("status")!=null),"尚有服务项目未记录");
         check(!access.find("SELECT id FROM care_observation WHERE visit_id=? AND is_deleted=0",id).isEmpty(),"请先保存生活观察");
-        for(var item:items)if(!item.get("status").equals("DONE"))exception(id,elder,"ITEM_"+item.get("item"),str(item,"note"));
+        for(var item:items)if(!item.get("status").equals("DONE") && !("CLEAN".equals(item.get("item")) && number(v,"proof_version")>=2))exception(id,elder,"ITEM_"+item.get("item"),str(item,"note"));
         state(db.update("UPDATE care_visit SET status='COMPLETED',submitted_at=NOW() WHERE id=? AND status='CHECKED_OUT'",id)==1);
+        db.update("UPDATE care_case_task SET completed=NOW(),result='上门服务已提交' WHERE visit_id=? AND completed IS NULL",id);
         notices.family(elder,"summary:"+id,"照护小结已更新 · 本次服务 "+number(v,"duration_seconds")/60+" 分钟",link(id)+"&elderId="+elder);
         access.audit(a,"提交照护日志","服务 #"+id);events.publishEvent(new CareChanged(elder));
     }
@@ -202,7 +245,7 @@ public class VisitService implements WorkItem.Source {
         if(a.expert())return;
         var args=new ArrayList<Object>();args.add(a.id());args.add(a.id());
         for(var r:db.queryForList("""
-            SELECT v.id,v.elder_id,v.status,v.owner_user_id,v.initiator_id,v.starts,v.create_time,v.late_due,e.name,p.user_id AS current_owner,
+            SELECT v.id,v.elder_id,v.status,v.owner_user_id,v.initiator_id,v.starts,v.create_time,v.late_due,e.name,IF(v.assigned_until IS NULL,p.user_id,IF(v.assigned_until>NOW(),v.owner_user_id,NULL)) AS current_owner,
             EXISTS(SELECT 1 FROM care_exception x WHERE x.visit_id=v.id AND x.reviewed_at IS NULL) AS open_issue,
             EXISTS(SELECT 1 FROM care_exception x WHERE x.visit_id=v.id AND x.reviewer_id=?) AS reviewed,
             EXISTS(SELECT 1 FROM care_feedback f WHERE f.visit_id=v.id AND f.family_user_id=?) AS feedback

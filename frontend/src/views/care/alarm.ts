@@ -13,6 +13,20 @@ export interface Alarm {
   contact_phone?: string
   contacts?: Array<{ name: string; relationship: string; phone: string }>
   response_due?: string
+  ownerName?: string
+  dispatch_version?: number
+  eta?: string
+  responded_at?: string
+  departed_at?: string
+  arrived_at?: string
+  handler?: string
+  canDispatch?: boolean
+  verified_as?: string
+  serverTime?: string
+  demo?: boolean
+  progress?: Array<{ public_text: string; create_time: string }>
+  candidates?: Array<{ user_id: number; name: string }>
+  case?: { id: number; state: string; advice_status: string; material_status: string; plan_version: number }
   follow_due?: string
   escalated_at?: string
   canAct: boolean
@@ -52,10 +66,19 @@ export const labels: Record<string, string> = {
   FOLLOW: '回访归档',
   OVERDUE: '回访超时',
   LINK: '关联服务',
+  DEPART: '记录出发',
+  ETA: '更新预计到达',
+  HANDOVER: '记录交接',
+  TRANSFER: '改派',
+  DECLINE: '请求改派',
+  TAKEOVER: '主管介入',
+  RETRY: '再次回访',
 }
 export const sources: Record<string, string> = {
   MANUAL: '人工上报',
   AI: '视频跌倒',
+  CAMERA: '设备监测',
+  SAMPLE: '样例分析',
   SOS: '家属求助',
   VISIT: '服务上报',
 }

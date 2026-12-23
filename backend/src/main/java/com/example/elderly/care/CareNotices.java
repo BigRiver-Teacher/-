@@ -55,7 +55,9 @@ public class CareNotices {
         var event = switch (parts[0]) {
             case "alarm", "alarm-family", "escalate", "unreachable", "alert" -> alertEvent(Long.parseLong(parts[1]),title);
             case "follow", "overdue" -> new Event("回访提醒","important",title,Map.of("内容",title));
-            case "review", "returned", "closed" -> new Event("告警处置","important",title,Map.of("内容",title));
+            case "case" -> new Event("照护计划","important",title,Map.of("内容",title));
+            case "camera" -> new Event("设备离线","important",title,Map.of("内容",title));
+            case "review", "returned", "closed", "progress" -> new Event("告警处置","important",title,Map.of("内容",title));
             case "risk" -> new Event("风险复核","important",title,Map.of("内容",title));
             default -> new Event("上门服务","important",title,Map.of("内容",title));
         };
@@ -122,7 +124,9 @@ public class CareNotices {
               INSERT INTO notification(user_id,event_key,title,content,type,link,create_time)
               SELECT d.user_id,d.event_key,d.title,d.content,COALESCE(d.notice_type,'SYSTEM'),d.link,NOW()
               FROM care_delivery d JOIN user u ON d.user_id=u.id AND u.status='active' AND u.deleted=0
-              WHERE d.id=? AND (d.recipient_elder IS NULL OR EXISTS(SELECT 1 FROM elder_family f
+              WHERE d.id=? AND (d.event_key NOT LIKE 'alarm:%' OR EXISTS(SELECT 1 FROM alert a WHERE a.id=SUBSTRING_INDEX(SUBSTRING_INDEX(d.event_key,':',2),':',-1) AND a.owner_user_id=d.user_id AND a.workflow_node='WAIT' AND d.event_key=CONCAT('alarm:',a.id,IF(a.dispatch_version=1,'',CONCAT(':',a.dispatch_version)))))
+                AND (d.event_key NOT LIKE 'plan:%' OR EXISTS(SELECT 1 FROM care_visit v WHERE v.id=SUBSTRING_INDEX(SUBSTRING_INDEX(d.event_key,':',2),':',-1) AND v.owner_user_id=d.user_id AND v.status NOT IN ('CANCELLED','TERMINATED')))
+                AND (d.recipient_elder IS NULL OR EXISTS(SELECT 1 FROM elder_family f
                 WHERE f.elder_id=d.recipient_elder AND f.family_user_id=d.user_id AND f.is_deleted=0 AND f.is_push=1))
               ON DUPLICATE KEY UPDATE id=notification.id
               """,pending.get(0));

@@ -17,6 +17,7 @@ public class CareAccess {
     public record Actor(long id,String name,String role,String community) {
         public boolean admin(){return role.equals("admin") || role.equals("staff");}
         public boolean manager(){return admin() || role.equals("supervisor");}
+        public boolean privileged(){return role.equals("admin") || role.equals("supervisor");}
         public boolean family(){return role.equals("elder");}
         public boolean worker(){return role.equals("caregiver");}
         public boolean expert(){return role.equals("expert");}
@@ -102,6 +103,54 @@ public class CareAccess {
     Map<String,Object> resident(Actor a,long id){require(a,id);return one("SELECT * FROM care_resident WHERE id=?",id);}
     void lock(long elder){one("SELECT id FROM elder WHERE id=? AND deleted=0 FOR UPDATE",elder);}
     Map<String,Object> primary(long elder){return find("SELECT * FROM care_primary WHERE elder_id=?",elder);}
+    boolean consent(long elder,long user,String item){
+        var row=find("SELECT granted+0 AS allowed FROM care_consent WHERE elder_id=? AND family_user_id=? AND item=? AND is_deleted=0 ORDER BY id DESC LIMIT 1",elder,user,item);
+        return number(row,"allowed")==1;
+    }
+    String caseScope(Actor a,List<Object> args) {
+        String residents=residentSql(a,args);
+        String filter="c.deleted=0 AND c.elder_id IN ("+residents+")";
+        if(a.manager())return filter;
+        if(a.worker()){
+            args.add(a.id());
+            args.add(a.id());
+            return filter+" AND (c.owner_id=? OR EXISTS(SELECT 1 FROM care_case_task t WHERE t.case_id=c.id AND t.assignee=? AND t.version=c.plan_version AND c.state='ACTIVE'))";
+        }
+        if(a.expert()){
+            args.add(a.id());
+            return filter+" AND c.expert_user=?";
+        }
+        if(a.family()){
+            args.add(a.id());
+            return filter+"""
+                AND EXISTS(SELECT 1 FROM care_consent cc WHERE cc.elder_id=c.elder_id AND cc.family_user_id=?
+                    AND cc.item IN ('ADVICE','MEDICAL','CONFIRM') AND cc.granted=1 AND cc.is_deleted=0
+                    AND NOT EXISTS(SELECT 1 FROM care_consent later WHERE later.elder_id=cc.elder_id
+                        AND later.family_user_id=cc.family_user_id AND later.item=cc.item AND later.is_deleted=0 AND later.id>cc.id))
+                """;
+        }
+        return filter+" AND 1=0";
+    }
+    List<Map<String,Object>> available(long elder,LocalDateTime start,LocalDateTime end){
+        return db.queryForList("""
+          SELECT DISTINCT r.caregiver_id,r.user_id,r.name,r.is_primary,
+           EXISTS(SELECT 1 FROM caregiver_schedule s WHERE s.caregiver_id=r.caregiver_id AND s.is_deleted=0
+             AND s.work_date=DATE(?) AND s.shift NOT IN ('REST','LEAVE')) scheduled
+          FROM care_active_relation r JOIN care_resident e ON e.id=r.elder_id AND e.community=r.community
+          JOIN elder_caregiver ec ON ec.id=r.id WHERE r.elder_id=? AND (ec.end_date IS NULL OR ec.end_date>=?)
+          AND NOT EXISTS(SELECT 1 FROM caregiver_schedule_apply l WHERE l.caregiver_id=r.caregiver_id AND l.is_deleted=0
+            AND l.apply_type='LEAVE' AND l.status='APPROVED' AND l.start_time<? AND l.end_time>?)
+          AND NOT EXISTS(SELECT 1 FROM caregiver_schedule s WHERE s.caregiver_id=r.caregiver_id AND s.is_deleted=0
+            AND s.work_date=DATE(?) AND (s.shift IN ('REST','LEAVE') OR
+              (s.start_time IS NOT NULL AND s.end_time IS NOT NULL AND s.end_time>s.start_time AND
+                (TIME(?)<TIME(s.start_time) OR TIME(?)>TIME(s.end_time)))))
+          ORDER BY scheduled DESC,is_primary DESC,caregiver_id
+          """,start,elder,end,end,start,start,start,end);
+    }
+    void dispatch(String kind,long id,long version,long old,long owner,Actor a,String reason){
+        db.update("INSERT INTO care_dispatch(kind,business_id,version,previous_user,new_user,actor_id,reason) VALUES(?,?,?,?,?,?,?)",
+            kind,id,version,old,owner,a.id(),required(reason,500));
+    }
     void audit(Actor a,String action,String note){
         db.update("INSERT INTO operation_log(operate_time,operator,operate_type,module,content,status) VALUES(NOW(),?,?,'智慧照护',?,'SUCCESS')",a.id()+"/"+a.name(),action,note);
     }

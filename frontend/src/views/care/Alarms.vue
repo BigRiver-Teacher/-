@@ -13,6 +13,8 @@ import {
   manager,
   changed,
   stamp,
+  requestId,
+  familySelection,
   type Items,
   type WorkItem,
 } from './api'
@@ -25,17 +27,32 @@ const route = useRoute(),
   page = ref(1),
   total = ref(0)
 const note = ref(''),
-  severity = ref('MILD'),
+  severity = ref('PENDING'),
   saving = ref(false),
   visit = ref<number>(),
   node = computed(() => detail.value?.workflow_node)
-const actions = computed(() => available(node.value, detail.value?.canReview))
+const worker = role() === 'caregiver'
+const actions = computed(() => {
+  if (node.value === 'WAIT' && !worker) return []
+  if (node.value === 'HANDLE' && detail.value?.verified_as === 'UNREACHABLE')
+    return ['FALL', 'EMERGENCY', 'FALSE_ALARM']
+  return available(node.value, detail.value?.canReview)
+})
+let sequence = 0
 async function load() {
   if (route.path !== '/care/alerts') return
+  const current = ++sequence
   const id = route.query.id
   if (id) {
-    const item = await get<Alarm>('/alert/' + id + '/timeline')
-    if (id === route.query.id) detail.value = item
+    try {
+      const item = await get<Alarm>('/alert/' + id + '/timeline')
+      if (current !== sequence || id !== route.query.id) return
+      detail.value = item
+      if (family) familySelection.value = item.elderId
+    } catch (error) {
+      if (current === sequence) detail.value = undefined
+      throw error
+    }
   } else {
     const list = await get<Items>('/work-center/items', {
       type: 'ALERT',
@@ -43,6 +60,7 @@ async function load() {
       elderId: route.query.elderId,
       page: page.value,
     })
+    if (current !== sequence) return
     rows.value = list.list
     total.value = list.total
   }
@@ -57,7 +75,10 @@ watch(
     detail.value = undefined
     note.value = ''
     visit.value = undefined
-    void load()
+    etaMinutes.value = undefined
+    transferOwner.value = undefined
+    severity.value = 'PENDING'
+    void refresh()
   },
 )
 watch(page, load)
@@ -71,15 +92,41 @@ async function act(action: string) {
       action,
       note: note.value,
       expectedNode: node.value,
-      severity: severity.value,
+      expectedVersion: detail.value.dispatch_version,
+      severity: action === 'FALL' ? severity.value : undefined,
       visitId: visit.value,
+      ownerUserId: transferOwner.value || undefined,
+      depart: action === 'ACCEPT' && departOnAccept.value,
+      etaMinutes: action === 'ACCEPT' ? etaMinutes.value : undefined,
+      requestId: requestId(),
     } satisfies WorkflowCommand)
     note.value = ''
     ElMessage.success('已记录' + labels[action])
     changed()
   } finally {
     saving.value = false
-    await load()
+    await refresh()
+  }
+}
+const transferOwner = ref<number>()
+const etaMinutes = ref<number>()
+const departOnAccept = ref(true)
+async function dispatchAction(action: 'DEPART' | 'ETA' | 'ARRIVE' | 'TRANSFER' | 'HANDOVER') {
+  if (!detail.value || saving.value) return
+  if (action === 'TRANSFER' && !transferOwner.value) return ElMessage.warning('请选择改派护工')
+  if (action === 'ETA' && (!etaMinutes.value || etaMinutes.value < 1)) return ElMessage.warning('请填写预计分钟数')
+  if (action === 'HANDOVER' && !note.value.trim()) return ElMessage.warning('请填写交接或安全结论')
+  saving.value = true
+  try {
+    await post('/alert/' + detail.value.id + '/workflow', {
+      action, note: note.value, expectedNode: node.value, expectedVersion: detail.value.dispatch_version,
+      ownerUserId: transferOwner.value, etaMinutes: etaMinutes.value, requestId: requestId(),
+    })
+    note.value = ''
+    changed()
+  } finally {
+    saving.value = false
+    await refresh()
   }
 }
 </script>
@@ -164,13 +211,13 @@ async function act(action: string) {
           <p>
             {{ detail.location }}　<a
               v-if="detail.contact_phone"
-              :href="'tel:' + detail.contact_phone"
+              :href="detail.demo ? undefined : 'tel:' + detail.contact_phone"
               >联系老人 {{ detail.contact_phone }}</a
             >
           </p>
           <p v-for="(contact, i) in detail.contacts" :key="i">
             紧急联系人 {{ contact.name }} {{ contact.relationship }}
-            <a :href="'tel:' + contact.phone">{{ contact.phone }}</a>
+            <a :href="detail.demo ? undefined : 'tel:' + contact.phone">{{ contact.phone }}</a>
           </p>
           <el-button
             v-if="detail.visit_id"
@@ -196,6 +243,21 @@ async function act(action: string) {
             ></small
           ></template
         >
+        <p>当前负责人 {{ detail.ownerName || '待指派' }}<span v-if="detail.responded_at"> · 已接单 {{ stamp(detail.responded_at) }}</span><span v-if="detail.departed_at"> · 已出发 {{ stamp(detail.departed_at) }}</span><span v-if="detail.arrived_at"> · 已到场 {{ stamp(detail.arrived_at) }}</span><span v-else-if="detail.eta"> · {{ detail.serverTime && detail.eta <= detail.serverTime ? '尚未确认到场，原预计' : '预计到达' }} {{ stamp(detail.eta) }}</span><span v-else-if="detail.responded_at"> · 预计到达时间待更新</span></p>
+        <el-button v-if="['admin','staff'].includes(role()) && ['FOLLOW','CLOSED'].includes(node) && detail.verified_as === 'FALL'" type="primary" link @click="router.push({ path: '/home/elder/fall-record', query: { elderId: detail.elder_id, alertId: detail.id } })">查看对应跌倒记录</el-button>
+      </section>
+      <section v-if="family" class="care-panel">
+        <h3>处理进度</h3>
+        <el-timeline style="padding: 16px 0 0 6px">
+          <el-timeline-item v-for="(step, i) in detail.progress" :key="i" :timestamp="stamp(step.create_time)">
+            {{ step.public_text }}
+          </el-timeline-item>
+        </el-timeline>
+      </section>
+      <section v-if="detail.case?.id" class="care-panel">
+        <h3>后续照护档案</h3>
+        <p>{{ detail.case.state === 'ARCHIVED' ? '照护已归档' : '照护进行中' }} · 计划版本 {{ detail.case.plan_version }}</p>
+        <el-button type="primary" plain @click="router.push('/care/cases/' + detail.case.id)">查看档案</el-button>
       </section>
       <div v-if="!family" class="care-grid">
         <section class="care-panel" v-if="node !== 'CLOSED' && detail.canAct">
@@ -208,8 +270,8 @@ async function act(action: string) {
             :maxlength="node === 'FOLLOW' ? 500 : 1000"
             placeholder="填写核实依据、误报原因、应急措施、复核意见或回访建议"
           />
-          <el-radio-group v-if="node === 'VERIFY'" v-model="severity"
-            ><el-radio value="MILD">轻度跌倒</el-radio><el-radio value="MODERATE">中度</el-radio
+          <el-radio-group v-if="actions.includes('FALL')" v-model="severity"
+            ><el-radio value="PENDING">程度待评估</el-radio><el-radio value="MILD">轻度跌倒</el-radio><el-radio value="MODERATE">中度</el-radio
             ><el-radio value="SEVERE">重度</el-radio></el-radio-group
           >
           <div class="care-tools">
@@ -222,17 +284,35 @@ async function act(action: string) {
               >{{ labels[a] }}</el-button
             >
           </div>
+        </section>
+        <section v-if="!family && detail.canAct && node !== 'CLOSED'" class="care-panel">
+          <div v-if="worker && !detail.arrived_at && ['WAIT', 'VERIFY', 'HANDLE'].includes(node || '')" class="care-tools">
+            <el-input-number v-model="etaMinutes" :min="node === 'WAIT' ? 0 : 1" :max="1440" placeholder="预计分钟" />
+            <el-checkbox v-if="node === 'WAIT'" v-model="departOnAccept">接单并出发</el-checkbox>
+            <small v-if="node === 'WAIT'">填 0 表示已在现场，留空表示时间待定</small>
+            <el-button v-else :disabled="saving || !etaMinutes" @click="dispatchAction('ETA')">更新预计</el-button>
+            <el-button v-if="node !== 'WAIT' && !detail.departed_at" :disabled="saving" @click="dispatchAction('DEPART')">记录出发</el-button>
+            <el-button v-if="node !== 'WAIT'" :disabled="saving" @click="dispatchAction('ARRIVE')">确认到场</el-button>
+          </div>
+          <div v-if="detail.canDispatch && ['WAIT','VERIFY','HANDLE'].includes(node || '')" class="care-tools">
+            <el-select v-model="transferOwner" clearable placeholder="选择改派护工"><el-option v-for="person in detail.candidates || []" :key="person.user_id" :label="person.name" :value="person.user_id" /></el-select>
+            <el-button :disabled="saving || !note.trim()" @click="act('TAKEOVER')">主管介入</el-button>
+            <el-button :disabled="saving || !transferOwner || !note.trim()" @click="dispatchAction('TRANSFER')">改派</el-button>
+          </div>
+          <div v-if="node === 'HANDLE' && detail.arrived_at" class="care-tools">
+            <el-button :disabled="saving || !note.trim()" @click="dispatchAction('HANDOVER')">记录交接结论</el-button>
+          </div>
           <p v-if="node === 'REVIEW' && !detail.canReview">等待其他主管或管理员复核</p>
           <div class="care-tools">
             <el-button
               :disabled="saving"
-              v-for="a in ['CONTACT', 'ARRIVE', 'ASSIST']"
+              v-for="a in worker && ['WAIT', 'VERIFY', 'HANDLE'].includes(node || '') ? ['CONTACT', 'ASSIST', 'DECLINE'] : ['CONTACT', 'ASSIST']"
               :key="a"
               @click="act(a)"
               >{{ labels[a] }}</el-button
             >
           </div>
-          <div class="care-tools" v-if="!detail.visit_id">
+          <div class="care-tools" v-if="manager() && !detail.visit_id">
             <el-input-number v-model="visit" :min="1" placeholder="服务单号" /><el-button
               :disabled="!visit || saving"
               @click="act('LINK')"

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-// 使用 care_suite.py 初始化的独立测试库，浏览器仅访问列表和详情。
+// 使用 care_suite.py 初始化的独立测试库，跨端写入用例仅在临时库启用。
 const backend = process.env.BACKEND_URL || 'http://127.0.0.1:8081'
 const frontend = process.env.FRONTEND_URL || 'http://127.0.0.1:5174'
 const password = process.env.CARE_E2E_PASSWORD
@@ -26,7 +26,7 @@ async function login(page: Page, id: number) {
       localStorage.setItem('token', token)
       localStorage.setItem('role', role)
     },
-    { token: data.token, role: data.role },
+    { token: data.token, role: data.userInfo.role },
   )
 }
 
@@ -86,7 +86,7 @@ for (const { id, reference, pages } of accounts) {
         await expect(root.locator('.page-title')).toBeVisible()
         if (name === 'work') await expect(root.locator('.stat-card')).toHaveCount(5)
         if (name === 'visits' && (id === 4 || id === 3)) await root.locator('#tab-list').click()
-        for (const width of [1920, 1440, 1366, 768, 430, 390, 375]) {
+        for (const width of [1920, 1440, 1366, 768, 430, 390, 375, 360]) {
           await page.setViewportSize({ width, height: 920 })
           const mobile = width <= 768
           const table = !mobile && id !== 4 && name !== 'work'
@@ -188,4 +188,192 @@ test('专家风险详情和历史评估在窄屏可见', async ({ page }) => {
     await expect(drawer.locator('.el-select').first()).toBeVisible()
     await checkWidth(page)
   }
+})
+
+test('护工双端、主管、家属从建警到接单、改时与到场自动同步', async ({ browser }) => {
+  test.skip(process.env.CARE_ISOLATED !== '1', '只在临时测试库创建事件')
+  const roles = [3, 3, 6, 4]
+  const widths = [360, 1440, 1280, 390]
+  const contexts = await Promise.all(widths.map(width => browser.newContext({ viewport: { width, height: 860 } })))
+  try {
+    const pages = await Promise.all(contexts.map(context => context.newPage()))
+    const [mobile, desktop, supervisor, family] = pages
+    const errors: string[] = []
+    await Promise.all(pages.map(async (page, i) => {
+      page.on('pageerror', error => errors.push(error.message))
+      await login(page, roles[i])
+      const ready = page.waitForResponse(r => r.url().endsWith('/care/updates') && r.ok())
+      await page.goto(frontend + '/care/work')
+      await ready
+    }))
+    const admin = await mobile.request.post(backend + '/api/auth/login', { data: { phone: '13999910001', password } })
+    const headers = { Authorization: 'Bearer ' + (await admin.json()).data.token }
+    const create = async () => {
+      const data = { elderId: 920001, elderName: 'E2E 南昌老人', detectionTaskId: crypto.randomUUID(),
+        eventId: 1, startFrame: 1, endFrame: 91, confidence: 0.87 }
+      const send = async () => {
+        const res = await mobile.request.post(backend + '/api/alert/create', { headers, data })
+        const body = await res.json()
+        expect(body.code).toBe(200)
+        expect(typeof body.data).toBe('string')
+        return body.data as string
+      }
+      const [id, replay] = await Promise.all([send(), send()])
+      expect(replay).toBe(id)
+      return id
+    }
+    const notice = (page: Page, id = first) => page.locator('.el-notification').filter({ hasText: '#' + id })
+    const first = await create()
+    const start = Date.now()
+    await Promise.all(pages.map(async (page, i) => {
+      await expect(notice(page)).toHaveCount(1, { timeout: 3000 })
+      console.log('建警响应到提醒', widths[i], Date.now() - start, 'ms')
+    }))
+    await expect(mobile.locator('.care-alert-count')).toContainText('待接 1')
+    await notice(mobile).locator('.el-notification__closeBtn').click()
+    await expect(mobile.locator('.care-alert-strip')).toHaveClass(/care-alert-waiting/)
+    await mobile.getByRole('button', { name: '查看告警', exact: true }).click()
+    await Promise.all([desktop, supervisor, family].map(page => notice(page).locator('.el-notification__content').click()))
+    await Promise.all(pages.map(async page => {
+      await expect(page).toHaveURL(new RegExp('id=' + first))
+      await expect(page.locator('.care-page')).toContainText('E2E 南昌老人')
+      await checkWidth(page)
+    }))
+    await expect(family.locator('.care-page')).toContainText('疑似跌倒')
+    await expect(supervisor.getByRole('button', { name: '确认接单' })).toHaveCount(0)
+    const second = await create()
+    await expect(desktop.locator('.care-alert-count')).toContainText('待接 2')
+    await expect(notice(mobile, second)).toHaveCount(1)
+    await mobile.getByPlaceholder('预计分钟').fill('8')
+    const accepted = mobile.waitForResponse(r => r.url().endsWith('/' + first + '/workflow'))
+    await mobile.getByRole('button', { name: '确认接单' }).click()
+    expect((await (await accepted).json()).code).toBe(200)
+    const responseTime = Date.now()
+    await Promise.all(pages.map(async (page, i) => {
+      await expect(page.locator('.care-page')).toContainText('已出发', { timeout: 3000 })
+      await expect(page.locator('.care-page')).toContainText('预计到达')
+      console.log('接单响应到显示', widths[i], Date.now() - responseTime, 'ms')
+    }))
+    await expect(desktop.locator('.care-alert-count')).toContainText('待接 1 · 处理中 1')
+    await expect(desktop.locator('.care-alert-strip')).toHaveClass(/care-alert-waiting/)
+    await expect(desktop.getByRole('button', { name: '确认接单' })).toHaveCount(0)
+    await family.context().setOffline(true)
+    await expect(family.getByText('当前离线，最新状态待同步')).toBeVisible()
+    await desktop.getByPlaceholder('预计分钟').fill('10')
+    await desktop.getByRole('button', { name: '更新预计' }).click()
+    await expect(mobile.locator('.care-page')).toContainText('更新预计到达')
+    await family.context().setOffline(false)
+    await expect(family.locator('.care-page')).toContainText('预计到达时间已更新', { timeout: 3000 })
+    await desktop.getByRole('button', { name: '确认到场' }).click()
+    await expect(family.locator('.care-page')).toContainText('陪护人员已到场', { timeout: 3000 })
+    await desktop.getByRole('button', { name: '查看告警', exact: true }).click()
+    await expect(desktop).toHaveURL(new RegExp('id=' + second))
+    await expect(desktop.getByRole('button', { name: '确认接单' })).toBeVisible()
+    await desktop.reload()
+    await expect(desktop.locator('.care-alert-count')).toContainText('待接 1')
+    await expect(notice(desktop, second)).toHaveCount(0)
+    const logged = await mobile.request.get(backend + '/api/alert/' + first + '/timeline', { headers })
+    const { receipts, timeline } = (await logged.json()).data
+    expect(receipts.filter(r => r.user_id === 910003 && r.received && r.opened)).toHaveLength(2)
+    expect(timeline.filter(r => r.action === 'ACCEPT')).toHaveLength(1)
+    expect(errors).toEqual([])
+  } finally {
+    await Promise.all(contexts.map(context => context.close()))
+  }
+})
+
+test('归档告警按原编号往返跌倒史和档案，家属预览授权材料', async ({page}) => {
+  test.skip(!process.env.CARE_ARCHIVED_ID || process.env.CARE_ISOLATED !== '1')
+  const id = process.env.CARE_ARCHIVED_ID!
+  await login(page,1)
+  await page.goto(frontend + '/care/alerts?id=' + id)
+  await page.getByText('查看对应跌倒记录').click({timeout:8000})
+  await expect(page).toHaveURL(new RegExp('alertId='+id))
+  await expect(page.locator('.el-table__body').getByText('本次事件',{exact:true})).toHaveCount(1)
+  await page.getByText('返回本次事件').click()
+  await expect(page).toHaveURL(new RegExp('/care/alerts[?]id='+id))
+  await page.getByText('查看档案').click()
+  await expect(page.locator('.care-case-page')).toContainText('归档后补充的回访说明')
+  await expect(page.getByText('提出照护计划')).toHaveCount(0)
+  const url = page.url()
+  await page.setViewportSize({width:360,height:812})
+  await checkWidth(page)
+  await login(page,4)
+  await page.goto(url)
+  await expect(page.getByText('查看原件')).toBeVisible()
+  await expect(page.getByText('追加更正说明')).toHaveCount(0)
+  await page.getByText('查看原件').click()
+  const image=page.getByAltText('医疗材料原件')
+  await expect(image).toBeVisible()
+  await expect.poll(()=>image.evaluate((el:HTMLImageElement)=>el.naturalWidth)).toBeGreaterThan(0)
+  await page.keyboard.press('Escape')
+  await expect(image).toHaveCount(0)
+  await checkWidth(page)
+})
+
+test('模拟取景拒绝、重拍、上传回执丢失和替换', async ({page}) => {
+  test.skip(process.env.CARE_ISOLATED !== '1')
+  await page.addInitScript(() => {
+    let calls=0
+    Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async()=>{
+      if (++calls===1) throw new DOMException('denied','NotAllowedError')
+      const canvas=document.createElement('canvas')
+      canvas.width=320
+      canvas.height=240
+      const ctx=canvas.getContext('2d')!
+      const stream=canvas.captureStream(10)
+      const timer=setInterval(()=>{
+        ctx.fillStyle='rgb('+calls*40+',120,60)'
+        ctx.fillRect(0,0,320,240)
+        if(!stream.active)clearInterval(timer)
+      },50)
+      return stream
+    }}})
+  })
+  await login(page,3)
+  await page.setViewportSize({width:360,height:812})
+  const worker=await page.evaluate(()=>localStorage.token)
+  const admin=await page.request.post(backend+'/api/auth/login',{data:{phone:'13999910006',password}})
+  const token=(await admin.json()).data.token
+  const visit=await page.request.post(backend+'/api/care/visits',{headers:{Authorization:'Bearer '+token},data:{elderId:920001,items:['CLEAN'],tasks:['模拟取景'],address:'隔离测试',starts:'2031-03-04T12:00:00',ends:'2031-03-04T12:15:00'}})
+  const id=(await visit.json()).data
+  expect(id).toBeTruthy()
+  const path=backend+'/api/care/visits/'+id
+  const headers={Authorization:'Bearer '+worker}
+  expect((await (await page.request.post(path+'/checkins',{headers,data:{kind:'IN'}})).json()).code).toBe(200)
+  await page.goto(frontend+'/care/visits?id='+id)
+  const open=page.getByText('拍劳动前照',{exact:true})
+  await open.click({timeout:7000})
+  await expect(page.getByText(/无法使用相机/)).toBeVisible()
+  await open.click()
+  const dialog=page.getByRole('dialog',{name:'仅拍摄服务内容'})
+  const shoot=async()=>{
+    await expect.poll(()=>dialog.locator('video').evaluate((video:HTMLVideoElement)=>video.videoWidth)).toBe(320)
+    await dialog.getByText('拍照',{exact:true}).click()
+    await expect(dialog.getByAltText('待上传照片')).toBeVisible()
+    await expect(dialog).toContainText('模拟取景 · 劳动前')
+  }
+  await shoot()
+  await dialog.getByText('重拍').click()
+  await shoot()
+  await page.route('**/care/photos',async route=>{
+    const saved=await route.fetch()
+    expect((await saved.json()).code).toBe(200)
+    await route.abort('failed')
+  },{times:1})
+  await dialog.getByText('确认上传').click()
+  await dialog.getByText('重试上传').click({timeout:6000})
+  await expect(dialog).toBeHidden()
+  const photos=async()=> (await (await page.request.get(path,{headers})).json()).data.items[0].tasks[0].photos
+  const before=await photos()
+  expect(before).toHaveLength(1)
+  await page.getByText('替换照片').click()
+  await shoot()
+  await dialog.getByPlaceholder('填写替换原因').fill('模拟重新取景')
+  await dialog.getByText('确认上传').click()
+  await expect(dialog).toBeHidden()
+  const after=await photos()
+  expect(after).toHaveLength(1)
+  expect(after[0].photoId).not.toBe(before[0].photoId)
+  await checkWidth(page)
 })

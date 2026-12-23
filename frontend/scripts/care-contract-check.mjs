@@ -69,13 +69,18 @@ const wire = {
   Integer: 'number',
   int: 'number',
   boolean: 'boolean',
+  Boolean: 'boolean',
   String: 'string',
   LocalDate: 'string',
   LocalDateTime: 'string',
+  'List<Plan>': 'VisitPlan[]',
   'Set<String>': 'string[]',
+  'List<Map<String,Object>>': 'Record<string, unknown>[]',
+  'List<String>': 'string[]',
   'List<String>': 'string[]',
   'Map<String,String>': 'Record<string,string>',
 }
+wire['List<Plan>'] = 'VisitPlan[]'
 for (const [record, ts] of Object.entries({ ...spec.requestTypes, ...spec.responses })) {
   const [owner, name] = record.split('.')
   const fields = java(owner).match(new RegExp('record\\s+' + name + '\\s*\\(([^)]+)\\)'))?.[1]

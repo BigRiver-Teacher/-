@@ -13,7 +13,7 @@ def consent(item,user,grant):
 
 def plan(minutes=1):
     start=datetime.now().replace(microsecond=0)
-    return dict(elderId=920001,address='测试地址',items=['MEAL','CLEAN','HEALTH'],starts=start.isoformat(),ends=(start+timedelta(minutes=minutes)).isoformat())
+    return dict(elderId=920001,address='测试地址',items=['MEAL','DAILY','HEALTH'],starts=start.isoformat(),ends=(start+timedelta(minutes=minutes)).isoformat())
 
 
 def run():
@@ -33,13 +33,13 @@ def run():
     send('checkins',dict(kind='IN'),409)
     consent('MEAL',0,False)
     upload('MEAL',403)
-    for item in ['MEAL','CLEAN']:
+    for item in ['MEAL','DAILY']:
         consent(item,0,True)
         upload(item)
     consent('MEAL',910004,True)
-    send('items',dict(item='CLEAN',status='PARTIAL'),400)
+    send('items',dict(item='DAILY',status='PARTIAL'),400)
     send('items',dict(item='MEAL',status='DONE',note='午餐'))
-    send('items',dict(item='CLEAN',status='PARTIAL',note='仅清扫客厅'))
+    send('items',dict(item='DAILY',status='PARTIAL',note='仅清扫客厅'))
     send('items',dict(item='HEALTH',status='DONE'))
     obs=dict(mental='良好',food='较少',sleep='正常',mobility='需要搀扶',mood='平稳',medication='已提醒',discomfort='有',severity='IMPORTANT')
     send('observation',obs,400)
@@ -53,7 +53,7 @@ def run():
     send('submit',code=409)
     v=api(6,'GET',prefix)
     assert v['status']=='COMPLETED' and len(v['checkins'])==2
-    assert {e['kind'] for e in v['exceptions']}=={'SHORT','HEALTH','ITEM_CLEAN'}
+    assert {e['kind'] for e in v['exceptions']}=={'SHORT','HEALTH','ITEM_DAILY'}
     for e in v['exceptions']:
         url='/care/exceptions/'+str(e['id'])+'/review'
         api(6,'POST',url,dict(note='异常已跟进'))

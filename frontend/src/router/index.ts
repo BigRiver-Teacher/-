@@ -172,6 +172,7 @@ const routes: RouteRecordRaw[] = [
       {path:'risk',component:()=>import('../views/care/Risk.vue'),meta:{title:'老人风险管理',roles:['admin','staff','caregiver','supervisor','expert']}},
       {path:'alerts',component:()=>import('../views/care/Alarms.vue'),meta:{title:'告警处置',roles:['admin','staff','caregiver','supervisor','elder']}},
       {path:'visits',component:()=>import('../views/care/Visits.vue'),meta:{title:'陪护服务',roles:['admin','staff','caregiver','supervisor','elder']}},
+      {path:'cases/:id',component:()=>import('../views/care/CareCase.vue'),meta:{title:'事件照护档案',roles:['admin','staff','supervisor','caregiver','expert','elder']}},
       {path:'consent',component:()=>import('../views/care/Consent.vue'),meta:{title:'照片授权',roles:['admin','staff','supervisor']}},
       {path:'work',component:()=>import('../views/care/Work.vue'),meta:{title:'工作中心'}},
       {path:'primary',component:()=>import('../views/care/Primary.vue'),meta:{title:'主责护工', roles:['admin','staff','supervisor']}},

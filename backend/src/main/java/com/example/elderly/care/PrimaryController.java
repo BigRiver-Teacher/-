@@ -19,7 +19,13 @@ public class PrimaryController {
     private final CareSettings settings;
 
     @GetMapping("/care/config")
-    public Result<CareSettings> settings(){return Result.success(settings);}
+    public Result<Map<String,Object>> settings(){
+        return Result.success(Map.of(
+            "enabled",settings.isEnabled(), "demo",settings.isDemo(),
+            "responseMinutes",settings.getResponseMinutes(), "lateMinutes",settings.getLateMinutes(),
+            "followHours",settings.getFollowHours(), "photoRetentionDays",settings.getPhotoRetentionDays(),
+            "medicalRetentionDays",settings.getMedicalRetentionDays()));
+    }
 
     @GetMapping("/care/residents")
     public Result<List<Map<String,Object>>> residents(){

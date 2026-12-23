@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount, onDeactivated, onActivated, watch } from 'vue'
 import request from '@/utils/request'
-const props = defineProps<{ id: number }>()
+const props = defineProps<{ id: number | string }>()
 const url = ref(''),
   error = ref(false)
 let version = 0

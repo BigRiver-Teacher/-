@@ -38,7 +38,8 @@ def run():
     api(1,'POST','/alert/create',dict(payload,endFrame=2),400)
     aid = api(1,'POST','/alert/create',payload)
     assert aid == api(1,'POST','/alert/create',payload)
-    assert aid != api(1,'POST','/alert/create',dict(payload,eventId=2))
+    second = api(1,'POST','/alert/create',dict(payload,eventId=2))
+    assert aid != second
     for who in (1,3):
         rows = api(who,'GET','/alert/list?level=high&size=100')['list']
         row = next(r for r in rows if str(r['id'])==str(aid))
@@ -48,10 +49,16 @@ def run():
     api(3,'GET',review,code=403)
     api(1,'POST',review,dict(result='FALSE_ALARM'),400)
     workflow = f'/alert/{aid}/workflow'
-    api(1,'POST',workflow,dict(action='ACCEPT'))
-    api(1,'POST',workflow,dict(action='FALSE_ALARM',note='主动坐下'))
+    api(1,'POST',workflow,dict(action='ACCEPT'),403)
+    api(3,'POST',workflow,dict(action='ACCEPT',expectedVersion=1))
+    api(1,'POST',workflow,dict(action='FALSE_ALARM',expectedVersion=1,note='主动坐下'))
     audit = api(1,'GET',review)
     assert audit[0]['reviewerId']==910001 and audit[0]['reason']=='主动坐下'
+    from check_alarm import step
+    step(aid,6,'APPROVE')
+    step(second,3,'ACCEPT')
+    step(second,3,'FALSE_ALARM')
+    step(second,6,'APPROVE')
     api(1,'POST','/space',dict(code=tag,name='测试居室'+tag[:4],building='测试楼',floor='1层',elderId=920001,
                                elderName='E2E 南昌老人',occupancyStatus='occupied',facilities=[],risks=[]))
     sid = next(r['id'] for r in api(1,'GET','/space/list?size=200')['list'] if r['code']==tag)

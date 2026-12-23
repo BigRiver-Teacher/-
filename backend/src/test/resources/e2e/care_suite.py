@@ -15,6 +15,10 @@ DB_PORT=int(os.getenv('ZX_TEST_DB_PORT','3306'))
 with socket.socket() as probe:
     probe.bind(('127.0.0.1',0))
     PORT=probe.getsockname()[1]
+    with socket.socket() as frontend_probe:
+        frontend_probe.bind(('127.0.0.1', 0))
+        FRONTEND_PORT = frontend_probe.getsockname()[1]
+FRONTEND_URL = f'http://127.0.0.1:{FRONTEND_PORT}'
 FOLDER=Path(tempfile.mkdtemp(prefix='zx-care-e2e-'))
 JAR=Path(os.getenv('ZX_TEST_JAR',BACKEND/'target/javapratice-0.0.2-SNAPSHOT.jar'))
 
@@ -54,7 +58,7 @@ def start(tag,enabled=True, *, fixture_gateway=False):
              DB_USERNAME=USER,SERVER_PORT=str(PORT),SERVER_ADDRESS='127.0.0.1',JWT_SECRET=secrets.token_hex(32),CARE_ENABLED=str(enabled).lower(),
              APP_UPLOAD_DIR=str(FOLDER/'uploads'),APP_PRIVATE_DIR=str(FOLDER/'private'),APP_BACKUP_DIR=str(FOLDER/'backups'))
     log=FOLDER/(tag+'.log')
-    command=['java','-Dfile.encoding=UTF-8']
+    command=['java','-Dfile.encoding=UTF-8', '-Dapp.cors.allowed-origins=' + FRONTEND_URL]
     if fixture_gateway:
         classes = JAR.parent/'test-classes'
         if not (classes/'com/example/elderly/service/notice/FixtureGateway.class').is_file():
@@ -75,6 +79,45 @@ def start(tag,enabled=True, *, fixture_gateway=False):
     raise RuntimeError('Backend did not start, see '+str(log))
 
 
+def browser_tests():
+    import requests
+    frontend = BACKEND.parent / 'frontend'
+    backend_url = f'http://127.0.0.1:{PORT}'
+    port = FRONTEND_PORT
+    url = FRONTEND_URL
+    archived = sql("SELECT alert_id FROM care_case WHERE state='ARCHIVED' ORDER BY id DESC LIMIT 1")
+    assert archived.isdigit()
+    env = dict(os.environ, CARE_ARCHIVED_ID=archived, BACKEND_ORIGIN=backend_url, FRONTEND_URL=url,
+               BACKEND_URL=backend_url, CARE_E2E_PASSWORD='123456', CARE_ISOLATED='1')
+    for key in ('DB_PASSWORD', 'CARE_MONITOR_KEY', 'JWT_SECRET'):
+        env.pop(key, None)
+    log = FOLDER / 'frontend.log'
+    # Own the Vite process directly so terminating the launcher also closes the port on Windows.
+    with log.open('wb') as output:
+        vite = subprocess.Popen(['node', 'node_modules/vite/bin/vite.js', '--host', '127.0.0.1',
+                                 '--port', str(port), '--strictPort'], cwd=frontend, env=env,
+                                stdout=output, stderr=subprocess.STDOUT)
+    try:
+        with requests.Session() as client:
+            client.trust_env = False
+            for _ in range(60):
+                if vite.poll() is not None:
+                    raise RuntimeError(f'Frontend exited, see {log}')
+                try:
+                    if client.get(url + '/login', timeout=2).ok:
+                        break
+                except requests.RequestException:
+                    pass
+                time.sleep(.5)
+            else:
+                raise RuntimeError(f'Frontend did not start, see {log}')
+        subprocess.run(['node', 'node_modules/@playwright/test/cli.js', 'test', 'e2e/care-layout.spec.ts',
+                        '--output', str(FOLDER / 'browser')], cwd=frontend, env=env, check=True)
+    finally:
+        vite.terminate()
+        vite.wait(timeout=20)
+
+
 def run():
     if not JAR.is_file():raise RuntimeError('Run mvn package before running the suite')
     with socket.socket() as probe:probe.bind(('127.0.0.1',PORT))
@@ -82,7 +125,7 @@ def run():
     from check_repairs import api,sessions
     import check_repairs
     check_repairs.BASE=f'http://127.0.0.1:{PORT}/api'
-    import check_alarm,check_risk,check_visits,check_work
+    import check_alarm,check_risk,check_visits,check_work,check_housework
     server=start('run')
     try:
         check_work.run();sid,attachment=check_repairs.run();check_alarm.run()
@@ -122,6 +165,9 @@ def run():
         assert sql('SELECT workflow_node IS NULL FROM alert WHERE id=2134326346115248100')=='1'
         assert sql('SELECT COUNT(*) FROM care_delivery WHERE delivered_at IS NULL')=='0'
         assert sql('SELECT COUNT(*) FROM notification WHERE user_id=910007 AND event_key IS NOT NULL')=='0'
+        check_housework.run()
+        if os.getenv('CARE_RUN_PLAYWRIGHT') == '1':
+            browser_tests()
         # Only temporary fixture records change. Verify both the current and original resident.
         sql(f"UPDATE space SET elder_id=920002 WHERE id={sid}")
         api(3,'GET',attachment,code=403)
@@ -151,7 +197,7 @@ def run():
             time.sleep(1)
         assert check_risk.refresh()==before
         assert sql('SELECT COUNT(*) FROM risk_review WHERE open_elder=920001')=='1'
-        assert sql(f"SELECT COUNT(*) FROM notification WHERE event_key='escalate:{aid}' AND user_id=910006")=='1'
+        assert sql(f"SELECT COUNT(*) FROM notification WHERE event_key='escalate:{aid}:1:RESPONSE' AND user_id=910006")=='1'
         assert sql(f"SELECT COUNT(*) FROM care_exception WHERE visit_id={vid} AND kind='LATE'")=='1'
         check_alarm.step(aid,6,'CONTACT');check_alarm.step(aid,3,'ACCEPT');check_alarm.step(aid,3,'FALSE_ALARM');check_alarm.step(aid,6,'APPROVE')
         assert check_risk.latest()['id']==before

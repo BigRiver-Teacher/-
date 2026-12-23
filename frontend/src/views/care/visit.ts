@@ -51,8 +51,22 @@ export type Item = {
   recorded_at: string
   photos?: { id: number }[]
   canCapture?: boolean
+  tasks?: Housework[]
+}
+export type Housework = {
+  id: number
+  name: string
+  started_at?: string
+  result?: string
+  note?: string
+  finished_at?: string
+  photos?: { photoId: string; phase: 'BEFORE' | 'AFTER'; captured_at: string }[]
 }
 export type Visit = {
+  assignment_version:number
+  batch_id?:string
+  caregiver_id:number
+  candidates?:{caregiver_id:number;name:string}[]
   id: number
   elder_id: number
   name: string

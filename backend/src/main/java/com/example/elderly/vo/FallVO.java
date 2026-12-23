@@ -39,4 +39,5 @@ import java.time.LocalDateTime;
     /** 处理措施 */
     @Schema(description = "备注")
     private String remark;
+    private String alertId;
 }

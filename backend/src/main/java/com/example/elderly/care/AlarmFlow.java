@@ -27,8 +27,27 @@ public class AlarmFlow implements WorkItem.Source {
     private static final Map<String,String> PUBLIC=Map.of("WAIT","已受理","VERIFY","核实中","HANDLE","应急处置中","REVIEW","已处置","FOLLOW","已处置","CLOSED","已完成");
     static String link(long id){return "/care/alerts?id="+id;}
     private void logAction(long id,Actor a,String action,String node,String note){
-        db.update("INSERT INTO alert_action_log(alert_id,actor_id,actor_name,action,node,note) VALUES(?,?,?,?,?,?)",
-            id,a==null?null:a.id(),a==null?"系统":a.name(),action,node,note);
+        String text=switch(action){
+            case "CREATE" -> switch(note){case "CAMERA","AI"->"居住区域检测到疑似跌倒，正在核实";case "SAMPLE"->"样例分析 · 疑似跌倒，正在核实";default->"已收到求助，正在联系值班人员";};
+            case "ACCEPT" -> a.name()+" 已接单";
+            case "DEPART" -> "陪护人员已出发";
+            case "ETA" -> "预计到达时间已更新";
+            case "ARRIVE" -> "陪护人员已到场";
+            case "TRANSFER","DECLINE" -> "正在重新安排陪护人员";
+            case "TAKEOVER" -> "主管正在跟进";
+            case "FALL" -> "现场已核实发生跌倒";
+            case "UNREACHABLE" -> "暂未取得联系，已请求协助核实";
+            case "HANDOVER" -> "已登记现场交接或安全结论";
+            case "RESOLVE" -> "现场处置已提交复核";
+            case "APPROVE" -> node.equals("CLOSED")?"经核实未发生跌倒":"复核完成，已安排回访";
+            case "FOLLOW" -> "已完成回访，应急已完成";
+            case "RETRY" -> "暂未取得联系，将再次回访";
+            default -> null;
+        };
+        db.update("""
+            INSERT INTO alert_action_log(alert_id,actor_id,actor_name,action,node,note,public_text,dispatch_version,eta)
+            SELECT id,?,?,?,?,?,?,dispatch_version,eta FROM alert WHERE id=?
+            """,a==null?null:a.id(),a==null?"系统":a.name(),action,node,note,text,id);
     }
     public void notifyAlert(long id) { notices.alertManagers(id); }
     public boolean enabled(){return settings.isEnabled();}
@@ -37,12 +56,19 @@ public class AlarmFlow implements WorkItem.Source {
     public void start(long id,long elder,String source,Long visitId){
         check(enabled(),"智慧照护流程未启用");
         var a=access.actor();access.require(a,elder);
-        long owner=number(access.primary(elder),"user_id");
+        start(id,elder,source,visitId,a);
+    }
+    void start(long id,long elder,String source,Long visitId,Actor a){
+        check(enabled(),"智慧照护流程未启用");
         var start=now();
+        var options=access.available(elder,start,start.plusSeconds(1));
+        long owner=options.stream().filter(r->number(r,"scheduled")==1 || number(r,"is_primary")==1)
+            .mapToLong(r->number(r,"user_id")).findFirst().orElse(0);
+        if(a!=null && a.worker() && visitId!=null)owner=a.id();
         state(db.update("""
             UPDATE alert SET workflow_node='WAIT',business_source=?,owner_user_id=?,initiator_id=?,visit_id=?,
-              response_due=?,level='high',create_time=? WHERE id=? AND elder_id=? AND workflow_node IS NULL AND is_deleted=0
-            """,source,owner==0?null:owner,a.id(),visitId,start.plusMinutes(settings.getResponseMinutes()),start,id,elder)==1);
+              dispatch_at=NOW(),response_due=?,level='high',create_time=? WHERE id=? AND elder_id=? AND workflow_node IS NULL AND is_deleted=0
+            """,source,owner==0?null:owner,a==null?null:a.id(),visitId,start.plusMinutes(settings.getResponseMinutes()),start,id,elder)==1);
         logAction(id,a,"CREATE","WAIT",source);
         if(owner!=0){
             notices.send(owner,"alarm:"+id,"紧急告警待接单",link(id));
@@ -52,64 +78,127 @@ public class AlarmFlow implements WorkItem.Source {
         notices.family(elder,"alarm-family:"+id,"紧急求助已受理",link(id));
     }
     private void escalate(long id,long elder,String node,String reason,boolean fallback){
-        if(db.update("UPDATE alert SET escalated_at=NOW() WHERE id=? AND escalated_at IS NULL",id)==1){
-            logAction(id,null,"ESCALATE",node,reason);
-            notices.managers(elder,"escalate:"+id,reason+"，请立即介入",link(id),fallback);
-        }
+        escalate(id,elder,node,reason,fallback,"OWNER");
+    }
+    private void escalate(long id,long elder,String node,String reason,boolean fallback,String stage){
+        long version=number(access.one("SELECT dispatch_version FROM alert WHERE id=? FOR UPDATE",id),"dispatch_version");
+        if(!access.find("SELECT 1 FROM care_escalation WHERE alert_id=? AND version=? AND stage=?",id,version,stage).isEmpty())return;
+        db.update("INSERT INTO care_escalation(alert_id,version,stage,reason) VALUES(?,?,?,?)",id,version,stage,reason);
+        db.update("UPDATE alert SET escalated_at=COALESCE(escalated_at,NOW()) WHERE id=?",id);
+        logAction(id,null,"ESCALATE",node,reason);
+        String key="escalate:"+id+(version==1 && stage.equals("OWNER")?"":":"+version+":"+stage);
+        notices.managers(elder,key,reason+"，请立即介入",link(id),fallback);
     }
     @Scheduled(fixedDelayString="${care.scan-ms:15000}")
     public void scan(){
         if(!enabled())return;
-        List<Long> candidates=db.queryForList("""
-            SELECT a.id FROM alert a LEFT JOIN care_primary p ON p.elder_id=a.elder_id
-            WHERE a.is_deleted=0 AND ((a.workflow_node NOT IN ('CLOSED','REVIEW') AND a.escalated_at IS NULL AND
-             ((a.workflow_node='WAIT' AND a.response_due<=NOW()) OR p.user_id IS NULL OR p.user_id<>a.owner_user_id))
-              OR (a.workflow_node='FOLLOW' AND a.follow_due<=NOW() AND a.follow_alerted IS NULL))
+        var candidates=db.queryForList("""
+            SELECT id FROM alert WHERE is_deleted=0 AND workflow_node<>'CLOSED' AND (
+             workflow_node='WAIT' OR eta<=NOW() OR escalated_at IS NOT NULL OR follow_due<=NOW()
+             OR NOT EXISTS(SELECT 1 FROM care_active_relation r WHERE r.elder_id=alert.elder_id AND r.user_id=alert.owner_user_id))
             """,Long.class);
-        for(Long id:candidates){
+        for(long id:candidates){
             try{tx.executeWithoutResult(s->{
                 var row=access.one("SELECT * FROM alert WHERE id=? AND is_deleted=0 FOR UPDATE",id);
-                long elder=number(row,"elder_id");String node=str(row,"workflow_node");
-                if(!Set.of("CLOSED","REVIEW").contains(node) && row.get("escalated_at")==null){
-                    boolean invalid=number(access.primary(elder),"user_id")!=number(row,"owner_user_id");
-                    if(invalid || (node.equals("WAIT") && !time(row,"response_due").isAfter(now())))
-                        escalate(id,elder,node,invalid?"主责关系失效":"接单超时",invalid);
+                long elder=number(row,"elder_id"),version=number(row,"dispatch_version");String node=str(row,"workflow_node");
+                if(node.equals("CLOSED"))return;
+                var at=now();
+                if(!node.equals("REVIEW") && access.find("SELECT 1 FROM care_active_relation WHERE elder_id=? AND user_id=?",elder,row.get("owner_user_id")).isEmpty())
+                    escalate(id,elder,node,"无有效响应人",true);
+                if(node.equals("WAIT")){
+                    if(!time(row,"response_due").isAfter(at))escalate(id,elder,node,"接单超时",false,"RESPONSE");
+                    else if(row.get("dispatch_at")!=null && time(row,"dispatch_at").plusSeconds(30).isBefore(at) && row.get("owner_user_id")!=null &&
+                        access.find("SELECT 1 FROM care_receipt WHERE alert_id=? AND version=? AND user_id=?",id,version,row.get("owner_user_id")).isEmpty())
+                        escalate(id,elder,node,"未收到页面回执，请人工联络",false,"OFFLINE");
                 }
-                if(node.equals("FOLLOW") && db.update("UPDATE alert SET follow_alerted=NOW() WHERE id=? AND follow_due<=NOW() AND follow_alerted IS NULL",id)==1){
+                if(row.get("eta")!=null && row.get("arrived_at")==null && !time(row,"eta").isAfter(at))
+                    escalate(id,elder,node,"预计时间已过，尚未确认到场",true,"ARRIVAL");
+                if(!access.find("SELECT 1 FROM care_escalation WHERE alert_id=? AND version=? AND handled_at IS NULL AND created<=?",id,version,at.minusMinutes(settings.getResponseMinutes())).isEmpty())
+                    escalate(id,elder,node,"主管尚未响应，已上报值班管理员",true,"ADMIN");
+                if(db.update("UPDATE alert SET follow_alerted=NOW() WHERE id=? AND follow_due<=NOW() AND follow_alerted IS NULL",id)==1){
                     notices.managers(elder,"overdue:"+id,"回访已超时",link(id),false);logAction(id,null,"OVERDUE",node,"超过回访期限");
                 }
             });}catch(Exception e){log.error("告警扫描失败，下轮重试 #{}",id,e);}
         }
     }
-    public record Command(String action,String note,String severity,String expectedNode,Long visitId) {}
+    public record Command(String action,String note,String severity,String expectedNode,Long visitId,
+        Integer expectedVersion,String requestId,Long ownerUserId,Integer etaMinutes,Boolean depart,LocalDateTime retryAt) {
+        public Command(String action,String note,String severity,String node,Long visit){this(action,note,severity,node,visit,null,null,null,null,null,null);}
+    }
 
     @Transactional
     public void act(long id,Command cmd){
         var a=access.actor();var row=access.one("SELECT * FROM alert WHERE id=? AND workflow_node IS NOT NULL AND is_deleted=0 FOR UPDATE",id);
         long elder=number(row,"elder_id"),owner=number(row,"owner_user_id");
         access.require(a,elder);
-        boolean worker=a.worker() && owner==a.id() && owner==number(access.primary(elder),"user_id");
+        boolean worker=a.worker() && owner==a.id();
         allow(worker||a.manager());
         String node=str(row,"workflow_node"), next=node, action=required(cmd.action(),24);
         String note=Objects.toString(cmd.note(),"").trim();check(note.length()<=1000,"说明最多1000字");
+        var request=new CareRequests(access,a.id(),cmd.requestId(),"alert:"+id);
+        if(request.begin(cmd)!=null)return;
+        long version=number(row,"dispatch_version");
+        state(cmd.expectedVersion()==null ? version<=1 : cmd.expectedVersion()==version);
         state(!node.equals("CLOSED") && (cmd.expectedNode()==null||node.equals(cmd.expectedNode())));
         var at=now();
-        if(node.equals("WAIT") && !time(row,"response_due").isAfter(at)) escalate(id,elder,node,"接单超时",false);
+        if(node.equals("WAIT") && !time(row,"response_due").isAfter(at)) escalate(id,elder,node,"接单超时",false,"RESPONSE");
         switch(action){
-            case "CONTACT","ARRIVE","ASSIST" -> {
-                required(note,1000);
-                if(action.equals("ARRIVE"))db.update("UPDATE alert SET arrived_at=COALESCE(arrived_at,?) WHERE id=?",at,id);
+            case "CONTACT","ASSIST" -> required(note,1000);
+            case "TAKEOVER" -> {
+                allow(a.privileged());required(note,500);
+                db.update("UPDATE alert SET transition_user=? WHERE id=?",a.id(),id);
+                db.update("UPDATE care_escalation SET handled_at=NOW(),handled_by=? WHERE alert_id=? AND version=? AND handled_at IS NULL",a.id(),id,version);
             }
-            case "ACCEPT" -> {
-                state(node.equals("WAIT")); next="VERIFY";
-                db.update("UPDATE alert SET responded_at=?,handler_id=?,handler=? WHERE id=?",at,a.id(),a.name(),id);
+            case "TRANSFER","DECLINE" -> {
+                boolean decline=action.equals("DECLINE");allow(decline?worker:a.privileged());
+                state(Set.of("WAIT","VERIFY","HANDLE").contains(node));
+                long target=decline?0:Objects.requireNonNullElse(cmd.ownerUserId(),0L);
+                if(!decline)check(target!=owner && access.available(elder,at,at.plusSeconds(1)).stream().anyMatch(x->number(x,"user_id")==target),"请选择本社区在岗且有服务关系的其他护工");
+                access.dispatch("ALERT",id,version+1,owner,target,a,note);
+                db.update("""
+                    UPDATE alert SET owner_user_id=?,dispatch_version=dispatch_version+1,dispatch_at=?,response_due=?,
+                    responded_at=NULL,departed_at=NULL,eta=NULL,arrived_at=NULL,handler=NULL,handler_id=NULL,escalated_at=NULL,
+                    handover_at=NULL,handover_note=NULL,transition_user=? WHERE id=?
+                    """,decline?null:target,at,at.plusMinutes(settings.getResponseMinutes()),decline?null:a.id(),id);
+                next="WAIT";
+                if(decline)escalate(id,elder,next,"护工请求改派",true);
+                else notices.send(target,"alarm:"+id+":"+(version+1),"紧急告警已改派给您",link(id));
+            }
+            case "ACCEPT","DEPART","ETA","ARRIVE" -> {
+                allow(worker);
+                boolean accept=action.equals("ACCEPT"),arrive=action.equals("ARRIVE") || (accept && Integer.valueOf(0).equals(cmd.etaMinutes()));
+                state((accept?node.equals("WAIT"):Set.of("VERIFY","HANDLE").contains(node)) && row.get("arrived_at")==null);
+                boolean depart=action.equals("DEPART") || (accept && Boolean.TRUE.equals(cmd.depart()));
+                state(!depart || row.get("departed_at")==null);
+                Integer mins=cmd.etaMinutes();
+                check(arrive || mins==null || mins>0 && mins<=1440,"预计到达须在1至1440分钟内");
+                var eta=arrive?null:mins!=null?at.plusMinutes(mins):action.equals("DEPART")?time(row,"eta"):null;
+                if(accept){
+                    next="VERIFY";
+                    db.update("UPDATE alert SET responded_at=?,handler_id=?,handler=?,transition_user=NULL WHERE id=?",at,a.id(),a.name(),id);
+                }
+                db.update("UPDATE alert SET eta=?,departed_at=COALESCE(departed_at,?),arrived_at=? WHERE id=?",eta,depart?at:null,arrive?at:null,id);
+                if(accept && (depart||arrive)){
+                    logAction(id,a,action,next,note);action=arrive?"ARRIVE":"DEPART";
+                }
+            }
+            case "HANDOVER" -> {
+                state(node.equals("HANDLE") && !"UNREACHABLE".equals(row.get("verified_as")));
+                check(row.get("arrived_at")!=null,"请先确认到场并记录现场核实结果");
+                db.update("UPDATE alert SET handover_at=?,handover_note=? WHERE id=?",at,required(note,1000),id);
+            }
+            case "RETRY" -> {
+                state(node.equals("FOLLOW"));required(note,500);
+                check(cmd.retryAt()!=null && cmd.retryAt().isAfter(at),"请指定下一次联系时间");
+                db.update("UPDATE alert SET follow_due=?,follow_alerted=NULL WHERE id=?",cmd.retryAt(),id);
+                db.update("UPDATE schedule_task SET task_date=? WHERE business_type='FOLLOW' AND business_id=?",cmd.retryAt(),id);
             }
             case "FALSE_ALARM","FALL","EMERGENCY","UNREACHABLE" -> {
-                state(node.equals("VERIFY"));required(note,1000);
+                state(node.equals("VERIFY") || node.equals("HANDLE") && "UNREACHABLE".equals(row.get("verified_as")) && !action.equals("UNREACHABLE"));required(note,1000);
                 boolean wrong=action.equals("FALSE_ALARM");next=wrong?"REVIEW":"HANDLE";
-                if(action.equals("FALL")) check(cmd.severity()!=null && Set.of("MILD","MODERATE","SEVERE").contains(cmd.severity()),"请选跌倒程度");
+                if(action.equals("FALL")) check(cmd.severity()!=null && Set.of("PENDING","MILD","MODERATE","SEVERE").contains(cmd.severity()),"请选跌倒程度");
                 if(action.equals("UNREACHABLE")){
-                    escalate(id,elder,node,"无法联系老人",true);
+                    escalate(id,elder,node,"无法联系老人",true,"CONTACT");
                     if(row.get("escalated_at")!=null) notices.managers(elder,"unreachable:"+id,"紧急联络失败，请协助",link(id),true);
                 }
                 db.update("UPDATE alert SET verified_as=?,severity=?,resolved_by=?,resolved_at=?,handle_note=? WHERE id=?",
@@ -117,14 +206,16 @@ public class AlarmFlow implements WorkItem.Source {
                 db.update("INSERT INTO alert_verification(alert_id,review_result,false_alarm_reason,reviewer_id) VALUES(?,?,?,?)",id,action,wrong?note:null,a.id());
             }
             case "RESOLVE" -> {
-                state(node.equals("HANDLE"));next="REVIEW";required(note,1000);
+                state(node.equals("HANDLE"));
+                check(!"UNREACHABLE".equals(row.get("verified_as")) && row.get("handover_at")!=null,"请先补充核实并记录交接或安全结论");
+                next="REVIEW";required(note,1000);
                 db.update("UPDATE alert SET resolved_at=?,resolved_by=?,handle_note=?,follow_due=? WHERE id=?",at,a.id(),note,at.plusHours(settings.getFollowHours()),id);
             }
             case "RETURN","APPROVE" -> {
                 allow(a.manager() && a.id()!=number(row,"resolved_by"));state(node.equals("REVIEW"));required(note,1000);
                 if(action.equals("RETURN")){
                     next="VERIFY";
-                    db.update("UPDATE alert SET verified_as=NULL,severity=NULL,resolved_at=NULL,resolved_by=NULL,follow_due=NULL WHERE id=?",id);
+                    db.update("UPDATE alert SET verified_as=NULL,severity=NULL,resolved_at=NULL,resolved_by=NULL,handover_at=NULL,handover_note=NULL,follow_due=NULL WHERE id=?",id);
                     notices.send(owner,"returned:"+id+":"+count(id),"告警退回，请重新核实",link(id));
                 }else{
                     String conclusion=str(row,"verified_as");
@@ -143,15 +234,21 @@ public class AlarmFlow implements WorkItem.Source {
                             INSERT INTO schedule_task(task_code,task_type,elder_id,elder_name,priority,task_status,trigger_reson,relate_alert_code,handler_id,assigned_user_id,task_date,business_type,business_id,initiator_id)
                             SELECT CONCAT('FOLLOW-',id),'FOLLOW',elder_id,elder_name,'important','pending','事件回访',CAST(id AS CHAR),owner_user_id,owner_user_id,follow_due,'FOLLOW',id,? FROM alert WHERE id=?
                             """,a.id(),id);
-                        if(owner==0 || owner!=number(access.primary(elder),"user_id"))notices.managers(elder,"follow:"+id,"无有效主责，请安排回访",link(id),true);
+                        if(owner==0)notices.managers(elder,"follow:"+id,"无有效主责，请安排回访",link(id),true);
                         else notices.send(owner,"follow:"+id,"请按时回访",link(id));
+                        var existingCase=access.find("SELECT id FROM care_case WHERE alert_id=?",id);
+                        if(existingCase.isEmpty()){
+                            long caseId=access.insert("INSERT INTO care_case(alert_id,elder_id,owner_id,advice_status,material_status,state) VALUES(?,?,?,'PENDING','PENDING','DRAFT')",id,elder,owner);
+                            db.update("INSERT INTO care_case_log(case_id,actor_id,actor_name,action,version,note,public_to_family) VALUES(?,?,?,?,0,?,1)",caseId,a.id(),a.name(),"OPEN","事件已进入后续照护跟进");
+                        }
                     }
                 }
             }
             case "FOLLOW" -> {
                 state(node.equals("FOLLOW"));required(note,500);next="CLOSED";
                 db.update("UPDATE alert SET followed_at=? WHERE id=?",at,id);
-                state(db.update("UPDATE schedule_task SET task_status='completed',complete_time=?,handler=?,handler_id=?,handle_result=? WHERE business_type='FOLLOW' AND business_id=? AND task_status='pending'",at,a.name(),a.id(),note,id)==1);
+                state(db.update("UPDATE schedule_task SET task_status='completed',complete_time=?,handler=?,handler_id=?,handle_result=? WHERE business_type='FOLLOW' AND business_id=? AND task_status='pending' AND is_deleted=0",at,a.name(),a.id(),note,id)==1);
+                db.update("UPDATE care_case_task t JOIN schedule_task s ON s.id=t.follow_id SET t.completed=?,t.result=? WHERE s.business_type='FOLLOW' AND s.business_id=? AND t.completed IS NULL",at,note,id);
             }
             case "LINK" -> {
                 check(cmd.visitId()!=null,"请指定上门服务");
@@ -169,6 +266,9 @@ public class AlarmFlow implements WorkItem.Source {
             if(closed)notices.family(elder,"closed:"+id,"紧急事件已完成",link(id));
         }
         logAction(id,a,action,next,note);
+        if(Set.of("ACCEPT","DEPART","ARRIVE","ETA","TRANSFER","HANDOVER","APPROVE").contains(action))
+            notices.family(elder,"progress:"+id+":"+count(id),"应急进度已更新",link(id));
+        request.finish("OK");
     }
     private int count(long id){return db.queryForObject("SELECT COUNT(*) FROM alert_action_log WHERE alert_id=?",Integer.class,id);}
 
@@ -176,11 +276,30 @@ public class AlarmFlow implements WorkItem.Source {
         var a=access.actor();var row=access.one("SELECT * FROM alert WHERE id=? AND workflow_node IS NOT NULL AND is_deleted=0",id);
         long elder=number(row,"elder_id");access.require(a,elder);
         String node=str(row,"workflow_node");
-        if(a.family())return Map.of("id",String.valueOf(id),"name",str(row,"elder_name"),"elderId",elder,"label",PUBLIC.get(node),"created",time(row,"create_time"));
+        var owner=access.find("SELECT real_name,phone FROM user WHERE id=? AND status='active' AND deleted=0",row.get("owner_user_id"));
+        row.put("ownerName",owner.get("real_name"));row.put("serverTime",now());row.put("demo",settings.isDemo());
+        row.put("canDispatch",a.privileged() && !node.equals("CLOSED"));
+        if(a.family()){
+            row.put("name",row.get("elder_name"));row.put("elderId",elder);row.put("label",PUBLIC.get(node));row.put("created",row.get("create_time"));
+            row.put("id",String.valueOf(id));
+            if(!node.equals("CLOSED"))row.put("ownerPhone",owner.get("phone"));
+            row.keySet().retainAll(Set.of("id","name","elderId","label","created","ownerName","ownerPhone","eta","arrived_at","responded_at","departed_at","serverTime","alert_time","demo"));
+            row.put("progress",db.queryForList("SELECT public_text,create_time FROM alert_action_log WHERE alert_id=? AND public_text IS NOT NULL ORDER BY id",id));
+            if(access.consent(elder,a.id(),"ADVICE") || access.consent(elder,a.id(),"MEDICAL") || access.consent(elder,a.id(),"CONFIRM"))
+                addCase(row,id);
+            return row;
+        }
         allow(a.manager() || (a.worker() && number(row,"owner_user_id")==a.id()));
         row.put("id",String.valueOf(id));row.put("label",LABEL.get(node));
         row.put("canReview",a.manager()&&number(row,"resolved_by")!=a.id());
-        row.put("canAct",a.manager()||a.id()==number(access.primary(elder),"user_id"));
+        row.put("canAct",true);
+        if(a.manager()){
+            row.put("candidates",access.available(elder,now(),now().plusSeconds(1)));
+            row.put("dispatches",db.queryForList("SELECT * FROM care_dispatch WHERE kind='ALERT' AND business_id=? ORDER BY version",id));
+            row.put("receipts",db.queryForList("SELECT version,user_id,received,opened FROM care_receipt WHERE alert_id=?",id));
+            row.put("escalations",db.queryForList("SELECT * FROM care_escalation WHERE alert_id=? ORDER BY created",id));
+        }
+        if(a.manager() || a.worker())addCase(row,id);
         if(Boolean.TRUE.equals(row.get("canAct")) && !node.equals("CLOSED")){
             row.put("contacts",db.queryForList("""
                 SELECT DISTINCT family_name AS name,relationship,phone FROM elder_family
@@ -189,6 +308,11 @@ public class AlarmFlow implements WorkItem.Source {
         }
         row.put("timeline",db.queryForList("SELECT actor_name,action,node,note,create_time FROM alert_action_log WHERE alert_id=? ORDER BY id",id));
         return row;
+    }
+
+    private void addCase(Map<String,Object> row,long id){
+        var summary=access.find("SELECT id,state,plan_version FROM care_case WHERE alert_id=? AND deleted=0",id);
+        if(!summary.isEmpty())row.put("case",summary);
     }
 
     @Override public void collect(Actor a,Set<Long> ids,List<WorkItem> items){
@@ -204,9 +328,9 @@ public class AlarmFlow implements WorkItem.Source {
             long elder=number(row,"elder_id"),owner=number(row,"owner_user_id");if(!ids.contains(elder))continue;
             if(a.worker()&&owner!=a.id())continue;
             String node=str(row,"workflow_node");boolean active=!node.equals("CLOSED");
-            boolean backup=owner==0||owner!=number(row,"primary_user")||row.get("escalated_at")!=null;
+            boolean backup=owner==0||row.get("escalated_at")!=null;
             boolean todo=active&&!a.family()&&(node.equals("REVIEW")?a.manager()&&number(row,"resolved_by")!=a.id():
-                (a.worker()&&owner==number(row,"primary_user")) || (a.manager()&&(backup||row.get("follow_alerted")!=null||number(row,"handler_id")==a.id())));
+                (a.worker()&&owner==a.id()) || (a.manager()&&(backup||row.get("follow_alerted")!=null||number(row,"handler_id")==a.id())));
             boolean follow=node.equals("FOLLOW");
             var due=follow?time(row,"follow_due"):node.equals("WAIT")?time(row,"response_due"):null;
             items.add(WorkItem.of("ALERT",row.get("id"),elder,str(row,"elder_name"),a.family()?"PROGRESS":node,

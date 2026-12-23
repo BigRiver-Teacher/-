@@ -129,7 +129,7 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler({SQLException.class, SQLSyntaxErrorException.class, DataAccessException.class})
     public ResponseEntity<Result<String>> handleSqlException(Exception e) {
-        log.error("数据库异常 {}", e.getClass().getSimpleName());
+        log.error("数据库异常 {}: {}", e.getClass().getSimpleName(), e.getMessage(), e);
         return ResponseEntity.status(500)
                 .body(Result.fail(ResultCodeEnum.INTERNAL_ERROR.getCode(), "数据库查询异常"));
     }

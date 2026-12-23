@@ -138,7 +138,7 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
         long elderId=parseId(dto.getElderId());
         String name=scope.requireElderName(elderId);
         if(!update(new LambdaUpdateWrapper<Device>().eq(Device::getId,device.getId()).isNull(Device::getBindElderId)
-                .set(Device::getBindElderId,elderId).set(Device::getBindElderName,name).set(Device::getBindTime,LocalDateTime.now())))
+                .setSql("binding_version=binding_version+1").set(Device::getBindElderId,elderId).set(Device::getBindElderName,name).set(Device::getBindTime,LocalDateTime.now())))
             throw new BusinessException(409,"设备已绑定，请刷新");
         audit.record("设备","BIND","设备 #"+device.getId()+" 关联档案 #"+elderId);
     }
@@ -151,7 +151,7 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
             throw new BusinessException(404,"设备不存在");
         }
         if(!update(new LambdaUpdateWrapper<Device>().eq(Device::getId,deviceId).isNotNull(Device::getBindElderId)
-                .set(Device::getBindElderId,null).set(Device::getBindElderName,null).set(Device::getBindTime,null)))
+                .setSql("binding_version=binding_version+1").set(Device::getBindElderId,null).set(Device::getBindElderName,null).set(Device::getBindTime,null)))
             throw new BusinessException(409,"设备绑定已变化，请刷新");
         audit.record("设备","UNBIND","设备 #"+deviceId);
     }

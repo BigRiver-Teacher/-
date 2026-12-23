@@ -22,7 +22,7 @@ class WorkflowTest {
     private void prepare(Actor actor,String node){
         when(access.actor()).thenReturn(actor);
         when(access.one(contains("FROM alert"),eq(9L))).thenReturn(Map.of("id",9L,"owner_user_id",3L,"elder_id",10L,"workflow_node",node,"resolved_by",6L,"response_due",now().plusMinutes(1)));
-        if(actor.worker() && actor.id()==3)when(access.primary(10L)).thenReturn(Map.of("user_id",3L));
+
     }
     private void expect(int code,String action){
         var err=assertThrows(BusinessException.class,()->flow().act(9,new AlarmFlow.Command(action,"测试","MILD",null,null)));

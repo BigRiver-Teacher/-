@@ -19,6 +19,7 @@
           <el-icon><Refresh /></el-icon>
           刷新
         </el-button>
+        <el-button v-if="selectedAlertId" type="primary" plain @click="openAlertCase()">返回本次事件</el-button>
         <ReportButton kind="fall" :rows="filteredList" :selected="selectedForExport">导出 Excel</ReportButton>
       </div>
     </div>
@@ -178,11 +179,12 @@
                 <el-icon><View /></el-icon>
                 查看详情
               </el-button>
-              <el-button size="small" type="warning" link @click="handleEdit(row)">
+              <el-button v-if="row.alertId" size="small" link type="primary" @click="openAlertCase(row.alertId)">本次事件</el-button>
+              <el-button v-if="!row.alertId" size="small" type="warning" link @click="handleEdit(row)">
                 <el-icon><Edit /></el-icon>
                 编辑
               </el-button>
-              <el-button size="small" type="danger" link @click="handleDelete(row)">
+              <el-button v-if="!row.alertId" size="small" type="danger" link @click="handleDelete(row)">
                 <el-icon><Delete /></el-icon>
                 删除
               </el-button>
@@ -336,7 +338,7 @@
       </div>
       <template #footer>
         <el-button @click="detailVisible = false">关闭</el-button>
-        <el-button
+        <el-button v-if="!detailData?.alertId"
           type="primary"
           @click="
             () => {
@@ -360,6 +362,7 @@ const selectedForExport=ref<(number|string)[]>([])
 import ElderPicker from '@/components/ElderPicker.vue'
 import { loadHistory, useElderHistory } from '@/composables/useElderHistory'
 import { ref, reactive, computed, watch, onMounted, onUnmounted, markRaw, nextTick } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as echarts from 'echarts'
 import {
@@ -379,6 +382,8 @@ import request from '@/utils/request'
 import { getFallList } from '@/api/fall'
 import { addFallRecord, updateFallRecord, deleteFallRecord } from '@/api/fallRecord'
 import { statusText } from '@/utils/statusText'
+const route = useRoute()
+const router = useRouter()
 
 // ===== 统计数据 =====
 const stats = reactive({
@@ -577,6 +582,9 @@ watch(filterForm, () => { currentPage.value = 1; updateStats(); nextTick(initCha
 // ===== 详情弹框 =====
 const detailVisible = ref(false)
 const detailData = ref(null)
+const selectedAlertId = computed(() => String(route.query.alertId || ''))
+function openAlertCase(id = selectedAlertId.value) { router.push({path:'/care/alerts',query:{id:String(id)}}) }
+watch(selectedAlertId, () => { currentPage.value = 1; selectedForExport.value = []; detailVisible.value = false; nextTick(initChart) })
 
 // ===== 新增/编辑弹框 =====
 const dialogVisible = ref(false)
@@ -607,6 +615,7 @@ const formRef = ref(null)
 // ===== 筛选数据 =====
 const filteredList = computed(() => {
   let list = [...fallList.value]
+  if (selectedAlertId.value) list = list.filter(item => String(item.alertId) === selectedAlertId.value)
 
   if (filterForm.name) {
     list = list.filter((item) => (item.name || '').includes(filterForm.name))

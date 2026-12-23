@@ -18,6 +18,7 @@
       </div>
     </div>
 
+    <MonitorPanel v-if="menuStore.careEnabled && role() === 'admin'" />
     <!-- ===== 统计卡片 ===== -->
     <div class="stats-grid">
       <div class="stat-card total"><div class="stat-icon"><el-icon><Connection /></el-icon></div>
@@ -147,6 +148,10 @@
 </template>
 
 <script setup lang="ts">
+import MonitorPanel from './care/MonitorPanel.vue'
+import { useMenuStore } from '@/stores/menuStore'
+import { role } from './care/api'
+const menuStore = useMenuStore()
 import request from '@/utils/request'
 import ElderPicker from '@/components/ElderPicker.vue'
 import { ref, reactive, onActivated } from 'vue'

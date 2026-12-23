@@ -30,7 +30,22 @@
     "GET /care/consents",
     "POST /care/consents CarePhotos.Consent",
     "POST /care/photos",
-    "GET /care/photos/{id}"
+    "GET /care/photos/{id}",
+    "GET /care/updates",
+    "POST /care/updates/receipts CareUpdates.Receipt",
+    "POST /care/visits/preview Housework.Batch",
+    "POST /care/visits/batch Housework.Batch",
+    "POST /care/visits/{id}/reassign Housework.Change",
+    "POST /care/visits/{id}/tasks/{task} Housework.Task",
+    "POST /care/visits/{id}/amendments VisitController.Note",
+    "POST /care/photos/prepare CarePhotos.Ticket",
+    "POST /care/photos/tickets CarePhotos.Ticket",
+    "GET /care/cases/{id}",
+    "POST /care/cases/{id}/actions CareCases.CaseCommand",
+    "POST /care/cases/{id}/materials",
+    "POST /care/cases/{id}/materials/{material}/review CareCases.CaseCommand",
+    "GET /care/cases/{id}/materials/{material}",
+    "POST /care/consents/family CarePhotos.Consent"
   ],
   "requestTypes": {
     "PrimaryController.Choice": "PrimaryChoice",
@@ -42,7 +57,13 @@
     "VisitService.Observation": "Observation",
     "VisitController.Note": "VisitNote",
     "VisitController.Feedback": "Feedback",
-    "CarePhotos.Consent": "ConsentChange"
+    "CarePhotos.Consent": "ConsentChange",
+    "CareUpdates.Receipt": "CareReceipt",
+    "Housework.Batch": "VisitBatch",
+    "Housework.Change": "VisitChange",
+    "Housework.Task": "HouseworkTask",
+    "CarePhotos.Ticket": "PhotoTicket",
+    "CareCases.CaseCommand": "CareCaseCommand"
   },
   "responses": {
     "WorkItem.WorkItem": "WorkItem",

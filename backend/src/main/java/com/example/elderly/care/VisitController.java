@@ -17,6 +17,7 @@ public class VisitController {
     private final CareAccess access;
     private final JdbcTemplate db;
     private final CarePhotos photos;
+    private final CareSettings settings;
     public record Note(String note){}
     public record Feedback(Integer rating,String feedback){}
 
@@ -82,8 +83,16 @@ public class VisitController {
         for(var item:items){
             String key=str(item,"item");
             if(a.worker())item.put("canCapture",active(v)&&photos.permitted(elder,0,key));
-            if(!a.family() || photos.permitted(elder,a.id(),key))
-                item.put("photos",db.queryForList("SELECT id,create_time FROM care_photo WHERE visit_id=? AND item=? AND is_deleted=0 ORDER BY id",id,key));
+            if(a.family() && !"DONE".equals(item.get("status")))item.remove("note");
+            boolean allowed=photos.visible(a,elder,key);
+            if(key.equals("CLEAN") && number(v,"proof_version")>=2){
+                var tasks=db.queryForList("SELECT id,name,started_at,result,note,finished_at FROM care_housework WHERE visit_id=? ORDER BY ordinal",id);
+                for(var t:tasks){
+                    if(a.family())t.remove("note");
+                    if(allowed)t.put("photos",db.queryForList("SELECT photo_id AS photoId,phase,captured_at,create_time FROM care_photo WHERE visit_id=? AND task_id=? AND replaced_by IS NULL AND is_deleted=0 ORDER BY id",id,t.get("id")));
+                }
+                item.put("tasks",tasks);
+            }else if(allowed)item.put("photos",db.queryForList("SELECT id,create_time FROM care_photo WHERE visit_id=? AND item=? AND is_deleted=0 AND task_id IS NULL ORDER BY id",id,key));
         }
         var obs=access.find("SELECT mental,food,sleep_quality AS sleep,mobility,mood,medication,discomfort,severity,note,create_time FROM care_observation WHERE visit_id=? AND is_deleted=0",id);
         if(a.family()){
@@ -92,12 +101,15 @@ public class VisitController {
             v.put("feedback",access.find("SELECT rating,feedback,confirmed_at,rated_at FROM care_feedback WHERE visit_id=? AND family_user_id=?",id,a.id()));
         }else{
             if(v.get("alert_id")!=null)v.put("alert_id",str(v,"alert_id"));
-            v.put("canExecute",a.worker() && a.id()==number(access.primary(elder),"user_id"));
+            v.put("canExecute",a.worker() && visits.validOwner(v));
+            if(a.privileged())v.put("candidates",access.available(elder,time(v,"starts"),time(v,"ends")));
+            v.put("amendments",db.queryForList("SELECT kind,note,created,actor_id FROM care_amendment WHERE visit_id=? ORDER BY id",id));
             v.put("exceptions",db.queryForList("SELECT * FROM care_exception WHERE visit_id=? AND is_deleted=0 ORDER BY id",id));
             v.put("checkins",db.queryForList("SELECT kind,reason,create_time FROM care_checkin WHERE visit_id=? ORDER BY id",id));
             v.put("feedbacks",db.queryForList("SELECT rating,feedback,confirmed_at FROM care_feedback WHERE visit_id=? AND is_deleted=0",id));
             v.put("risk",access.find("SELECT score,grade FROM risk_assessment WHERE elder_id=? AND is_deleted=0 ORDER BY id DESC LIMIT 1",elder));
         }
+        v.put("demo",settings.isDemo());
         v.put("name",e.get("name"));v.put("caregiver",c.get("name"));v.put("caregiverPhone",c.get("phone"));
         v.put("items",items);v.put("observation",obs);v.put("serverTime",now());
         return Result.success(v);

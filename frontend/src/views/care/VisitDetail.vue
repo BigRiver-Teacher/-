@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import type { VisitItem, VisitClock, Feedback, VisitNote, Observation } from './requests'
+import type { VisitChange, VisitItem, VisitClock, Feedback, VisitNote, Observation } from './requests'
 import { ref, computed, onMounted, onBeforeUnmount, onDeactivated, onActivated } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRouter } from 'vue-router'
-import { get, post, role, manager, epoch, stamp, clock, changed } from './api'
+import { get, post, role, manager, epoch, stamp, clock, changed, requestId } from './api'
 import {
   type Visit,
   type Item,
@@ -17,6 +17,7 @@ import {
   fields,
   severity,
   issues,
+  type Housework,
 } from './visit'
 import Capture from './Capture.vue'
 import PrivateImage from './PrivateImage.vue'
@@ -68,9 +69,12 @@ const observationChanged = () =>
   [...Object.keys(fields), 'severity', 'note'].some(
     (k) => (savedObservation[k] || '') !== (obs.value[k] || ''),
   )
+let generation = 0
 async function load(keep = false) {
+  const current = ++generation
   try {
     const data = await get<Visit>(family ? familyPath : base, { elderId: props.elderId })
+    if (generation !== current) return
     savedItems = data.items.map((i) => ({ ...i }))
     savedObservation = { ...data.observation }
     if (keep && v.value) {
@@ -87,6 +91,7 @@ async function load(keep = false) {
     elapsed.value = 0
     start = Date.now()
   } catch {
+    if (generation !== current) return
     failed.value = true
     v.value = undefined
   }
@@ -99,12 +104,24 @@ onMounted(() => {
   tick()
   void load()
 })
-onActivated(tick)
-onBeforeUnmount(() => clearInterval(timer))
-onDeactivated(() => clearInterval(timer))
+function syncVisit() {
+  if (!busy.value) void load(editing.value)
+}
+function stop() {
+  generation++
+  clearInterval(timer)
+  window.removeEventListener('care-visits-changed', syncVisit)
+}
+onActivated(() => {
+  tick()
+  window.addEventListener('care-visits-changed', syncVisit)
+  if (v.value) syncVisit()
+})
+onBeforeUnmount(stop)
+onDeactivated(stop)
 async function save(
   path: string,
-  body?: VisitItem | VisitClock | Feedback | VisitNote | Partial<Observation>,
+  body?: VisitChange | VisitItem | VisitClock | Feedback | VisitNote | Partial<Observation>,
   keep = true,
 ) {
   if (busy.value) return
@@ -118,6 +135,18 @@ async function save(
   } finally {
     busy.value = false
   }
+}
+const substitute=ref<number>()
+const remaining=ref(false)
+async function reassign(){
+  const caregiverId=substitute.value, expectedVersion=v.value?.assignment_version
+  if(!caregiverId || !expectedVersion || busy.value)return
+  const scope=remaining.value?'本次及同批后续未开始的预约':'本次预约'
+  const answer=await ElMessageBox.prompt('填写改派原因','改派'+scope,{inputValidator: value=>!!value?.trim() || '请填写原因'}).catch(()=>null)
+  if(!answer)return
+  await save(base+'/reassign',{caregiverId,expectedVersion,reason:answer.value.trim(),remaining:remaining.value,requestId:requestId()})
+  substitute.value=undefined
+  remaining.value=false
 }
 async function prompt(path: string, title: string) {
   const answer = await ElMessageBox.prompt(title, '处理说明', {
@@ -139,6 +168,18 @@ async function alarm() {
   router.push({ path: '/care/alerts', query: { id } })
 }
 const record = (i: Item) => save(base + '/items', { item: i.item, status: i.status, note: i.note })
+async function taskAction(task: Housework, result: string, note = '') {
+  if (busy.value) return
+  busy.value = true
+  try {
+    await post(base + '/tasks/' + task.id, { result, note, requestId: requestId() })
+    await load()
+    changed()
+    ElMessage.success(result === 'START' ? '已记录开始劳动' : '家务结果已保存')
+  } finally {
+    busy.value = false
+  }
+}
 async function submit() {
   if (busy.value) return
   if (!v.value || !validObservation(obs.value) || !v.value.items.every(validItem))
@@ -199,11 +240,18 @@ const grade: Record<string, string> = {
         >
       </div>
       <p>
-        主责护工　{{ v.caregiver }}
+        执行护工　{{ v.caregiver }}
         <a v-if="v.caregiverPhone" :href="'tel:' + v.caregiverPhone">联系护工</a>
       </p>
       <p>预约　{{ stamp(v.starts) }} 至 {{ stamp(v.ends) }} · {{ plan }} 分钟</p>
       <p v-if="!family">{{ v.address }}　{{ v.precautions }}</p>
+      <div class="care-tools" v-if="v.status==='PLANNED' && v.candidates?.length">
+        <el-select v-model="substitute" placeholder="选择代班护工" style="width:min(100%,230px)">
+          <el-option v-for="o in v.candidates" :key="o.caregiver_id" :value="o.caregiver_id" :label="o.name+' · #'+o.caregiver_id" :disabled="o.caregiver_id===v.caregiver_id" />
+        </el-select>
+        <el-checkbox v-if="v.batch_id" v-model="remaining">同时改派同批后续未开始的预约</el-checkbox>
+        <el-button :disabled="busy || !substitute" @click="reassign">改派</el-button>
+      </div>
       <p v-if="v.cancelled_reason">终止说明　{{ v.cancelled_reason }}</p>
       <div v-if="v.checkin_at" class="care-tools">
         <el-tag type="success">签到 {{ stamp(v.checkin_at) }}</el-tag
@@ -277,7 +325,7 @@ const grade: Record<string, string> = {
               >保存项目</el-button
             >
             <Capture
-              v-if="canPhotograph(v.status, i)"
+              v-if="!i.tasks?.length && canPhotograph(v.status, i)"
               :id="v.id"
               :item="i.item"
               @saved="load(true)"
@@ -286,6 +334,46 @@ const grade: Record<string, string> = {
         <p v-else>{{ results[i.status] || '待记录' }}　{{ i.note }}</p>
         <div v-if="i.photos?.length" class="care-tools">
           <PrivateImage v-for="p in i.photos" :id="p.id" :key="p.id" />
+        </div>
+        <div v-if="i.item === 'CLEAN' && i.tasks?.length" class="housework-list">
+          <article v-for="task in i.tasks" :key="task.id" class="housework-card">
+            <h4>{{ task.name }}</h4>
+            <div class="housework-photos">
+              <div v-for="phase in (['BEFORE', 'AFTER'] as const)" :key="phase">
+                <strong>{{ phase === 'BEFORE' ? '劳动前' : '劳动后' }}</strong>
+                <span>{{ task.photos?.filter(photo => photo.phase === phase).length || 0 }} 张</span>
+                <Capture
+                  v-if="editing && active && i.canCapture && (phase === 'BEFORE' ? !task.started_at : !!task.started_at) && task.result == null"
+                  :id="v.id"
+                  item="CLEAN"
+                  :task-id="task.id"
+                  :phase="phase"
+                  @saved="load()"
+                />
+              </div>
+            </div>
+            <div v-if="task.photos?.length" class="care-tools">
+              <span v-for="photo in task.photos" :key="photo.photoId" class="evidence-thumb">
+                {{ photo.phase === 'BEFORE' ? '前照' : '后照' }} · {{ stamp(photo.captured_at) }}
+                <PrivateImage :id="photo.photoId" />
+                <Capture v-if="editing && active && i.canCapture && !task.result && (photo.phase==='BEFORE' ? !task.started_at : !!task.started_at)" :id="v.id" item="CLEAN" :task-id="task.id" :phase="photo.phase" :replaces="photo.photoId" @saved="load(true)" />
+              </span>
+            </div>
+            <div v-if="editing && active && !task.result" class="care-tools">
+              <el-button
+                v-if="!task.started_at"
+                type="primary"
+                :disabled="!task.photos?.some(photo => photo.phase === 'BEFORE') || busy"
+                @click="taskAction(task, 'START')"
+              >开始劳动</el-button>
+              <template v-else>
+                <el-button type="success" :disabled="!task.photos?.some(photo => photo.phase === 'AFTER') || busy" @click="taskAction(task, 'DONE')">完成并保存</el-button>
+                <el-button :disabled="busy" @click="taskAction(task, 'PARTIAL', '部分完成，待主管复核')">部分完成</el-button>
+                <el-button :disabled="busy" @click="taskAction(task, 'MISSED', '本项未完成，待主管复核')">未完成</el-button>
+              </template>
+            </div>
+            <p v-else-if="task.result">{{ results[task.result] || task.result }} · {{ task.note }}</p>
+          </article>
         </div>
       </section>
     </div>
@@ -442,6 +530,37 @@ const grade: Record<string, string> = {
 }
 .care-panel > .el-input {
   margin-bottom: 12px;
+}
+.housework-list {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+.housework-card {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 10px;
+}
+.housework-card h4 {
+  margin: 0 0 12px;
+}
+.housework-photos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.housework-photos > div {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.evidence-thumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 a {
   color: var(--el-color-primary);

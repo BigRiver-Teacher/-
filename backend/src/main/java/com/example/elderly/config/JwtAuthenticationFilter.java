@@ -32,6 +32,8 @@ import java.io.IOException;
 @RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.example.elderly.care.CareSettings care;
     private final JwtUtil jwtUtil;
     private final ObjectMapper objectMapper;
 
@@ -61,6 +63,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
+        if (requestURI.startsWith("/internal/care/")) {
+            String key = request.getHeader("X-Care-Monitor");
+            if (care != null && care.isEnabled() && care.isMonitorEnabled() && care.getMonitorKey().length() >= 32
+                && key != null && java.security.MessageDigest.isEqual(key.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                    care.getMonitorKey().getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                && "POST".equals(request.getMethod()) && java.util.Set.of("/internal/care/camera-events", "/internal/care/heartbeat").contains(requestURI)) {
+                request.setAttribute("care.collector", Boolean.TRUE);
+                filterChain.doFilter(request,response);
+            } else writeUnauthorized(response,"采集服务未授权");
+            return;
+        }
         // 默认拒绝：缺少 / 格式错误的 Authorization 头一律 401
         String authHeader = request.getHeader("Authorization");
         if (authHeader == null || !authHeader.startsWith("Bearer ") || authHeader.length() <= 7) {

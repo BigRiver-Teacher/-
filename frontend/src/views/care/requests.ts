@@ -10,6 +10,12 @@ export interface WorkflowCommand {
   severity?: string
   expectedNode?: string
   visitId?: number
+  expectedVersion?: number
+  requestId?: string
+  ownerUserId?: number
+  etaMinutes?: number
+  depart?: boolean
+  retryAt?: string | null
 }
 export interface RiskNote {
   assessmentId: number
@@ -26,6 +32,57 @@ export interface VisitPlan {
   items: string[]
   precautions?: string
   alertId?: string | null
+  caregiverId?: number | null
+  tasks?: string[] | null
+  requestId?: string | null
+}
+export interface VisitBatch {
+  plans?: VisitPlan[]
+  requestId?: string
+}
+export interface VisitChange {
+  caregiverId: number
+  expectedVersion: number
+  reason: string
+  remaining: boolean
+  requestId?: string
+}
+export interface HouseworkTask {
+  result: string
+  note?: string
+  requestId?: string
+}
+export interface PhotoTicket {
+  visitId: number
+  taskId: number
+  phase: string
+  requestId: string
+}
+export interface CareReceipt {
+  id: number
+  version: number
+  clientId: string
+  opened: boolean
+}
+export interface CareCaseCommand {
+  action: string
+  note: string
+  expertUser?: number
+  due?: string
+  adviceId?: number
+  taskId?: number
+  taskKind?: string
+  title?: string
+  assignee?: number
+  taskDue?: string
+  version?: number
+  requestId?: string
+}
+export interface CaseUpload {
+  institution: string
+  visited: string
+  kind: string
+  file: File
 }
 export interface VisitClock {
   kind: 'IN' | 'OUT'

@@ -68,12 +68,23 @@ public class AuthServiceImpl implements AuthService {
         // 旧 MD5 账号在登录成功后自动升级为 BCrypt（无感迁移）
         if (!isBcrypt(user.getPassword())) {
             try {
-                if (userMapper.update(null,new LambdaUpdateWrapper<User>()
+                int upgraded = userMapper.update(null,new LambdaUpdateWrapper<User>()
                         .eq(User::getId,user.getId()).eq(User::getPassword,user.getPassword())
-                        .set(User::getPassword,passwordEncoder.encode(rawPwd))) != 1) return Result.fail(400,AUTH_FAIL);
-                log.info("[AuthService] 旧口令已升级为 BCrypt, userId={}", user.getId());
+                        .set(User::getPassword,passwordEncoder.encode(rawPwd)));
+                if (upgraded == 0) {
+                    // 两端可能同时首次登录。只接受仍有效且口令匹配的最新账号。
+                    User current = userMapper.selectById(user.getId());
+                    if (current == null || !UserStatusEnum.ACTIVE.getCode().equals(current.getStatus())
+                            || !username.equals(current.getPhone()) || !isPasswordMatched(rawPwd, current.getPassword())) {
+                        return Result.fail(400, AUTH_FAIL);
+                    }
+                    user = current;
+                } else {
+                    log.info("[AuthService] 旧口令已升级为 BCrypt, userId={}", user.getId());
+                }
             } catch (Exception e) {
-                log.warn("[AuthService] 口令升级失败(不影响登录): {}", e.getMessage());
+                log.warn("[AuthService] 口令升级或复核失败, userId={}", user.getId());
+                return Result.fail(500, "系统繁忙，请稍后重试");
             }
         }
 

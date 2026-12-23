@@ -17,6 +17,7 @@ export interface FallVO {
   handler?: string
   handleTime?: string
   remark?: string
+  alertId?: string
 }
 
 // ===== 跌倒记录列表（分页） =====

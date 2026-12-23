@@ -56,6 +56,7 @@ public class FallRecordController {
     private static FallVO toVO(FallRecord r) {
         FallVO vo = new FallVO();
         vo.setId(r.getId());
+        vo.setAlertId(r.getAlertId()==null?null:String.valueOf(r.getAlertId()));
         vo.setElderName(r.getElderName());
         vo.setDate(r.getFallTime());
         vo.setRecoveryDate(r.getRecoveryDate());

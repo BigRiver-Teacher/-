@@ -217,6 +217,13 @@
 
       <!-- 内容区域 -->
       <section class="content">
+        <el-alert v-if="careEnabled && offline" title="当前离线，最新状态待同步" type="warning" :closable="false" />
+        <div v-if="careEnabled && activeAlerts.length" class="care-alert-strip" :class="{ 'care-alert-waiting': waitingAlerts.length > 0 && !paused }" role="status" aria-live="polite">
+          <span class="care-alert-count">待接 {{ waitingAlerts.length }} · 处理中 {{ activeAlerts.length - waitingAlerts.length }}</span>
+          <span class="care-alert-label">{{ alertSummary }}</span>
+          <el-button type="danger" plain @click="openLatestAlert">查看告警</el-button>
+          <el-button v-if="waitingAlerts.length" link @click="paused = !paused">{{ paused ? '恢复动效' : '暂停动效' }}</el-button>
+        </div>
         <nav v-if="menuStore.mobileLinks.length || isElder" class="care-mobile" aria-label="智慧照护">
           <el-button
             v-for="item in menuStore.mobileLinks"
@@ -299,13 +306,13 @@ import {
   ArrowDown,
   RefreshLeft,
 } from '@element-plus/icons-vue'
-import {familySelection,residents,get,type Resident} from './care/api'
+import {familySelection,residents,get,post,changed,requestId,type Resident} from './care/api'
 import { restorePaths, savePaths } from '@/utils/tabSession'
 import WorkSummary from './care/WorkSummary.vue'
 import './care/care.css'
 import { RouterView, useRouter, useRoute } from 'vue-router'
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
-import { ElMessage, ElMessageBox, type MenuInstance } from 'element-plus'
+import { ElMessage, ElMessageBox, ElNotification, type MenuInstance } from 'element-plus'
 import { layoutPaths, type SidebarEntry } from '@/utils/adminSidebar'
 import request from '../utils/request'
 import { useMenuStore } from '@/stores/menuStore'
@@ -406,6 +413,95 @@ async function confirmSos(){
 
 // 菜单、快捷入口、面包屑与搜索共享当前角色的授权范围。
 const careEnabled=computed(()=>menuStore.careEnabled)
+type CareAlert = { id: string; elderId: number; name: string; version: number; waiting: boolean; sample: boolean; notify: boolean }
+const activeAlerts = ref<CareAlert[]>([])
+const waitingAlerts = computed(() => activeAlerts.value.filter(alert => alert.waiting))
+const alertSummary = computed(() => {
+  const alert = waitingAlerts.value[0] || activeAlerts.value[0]
+  return alert ? `${alert.name} · ${alert.sample ? '样例分析' : alert.waiting ? '疑似跌倒，等待接单' : '事件处理中'}` : ''
+})
+const offline = ref(!navigator.onLine)
+const paused = ref(false)
+const clientId = sessionStorage.getItem('care-client') || requestId()
+sessionStorage.setItem('care-client', clientId)
+const notices = new Map<string, ReturnType<typeof ElNotification>>()
+const receipts = new Set<string>()
+let lastRevision = ''
+let lastVisits = ''
+let disposed = false
+let careTimer: ReturnType<typeof setInterval> | undefined
+let careBusy = false
+function disconnected() {
+  offline.value = true
+}
+function receipt(alert: CareAlert, opened: boolean) {
+  const key = [alert.id, alert.version, opened].join(':')
+  if (receipts.has(key)) return
+  receipts.add(key)
+  void post('/care/updates/receipts', { id: alert.id, version: alert.version, clientId, opened })
+    .catch(() => receipts.delete(key))
+}
+function openAlert(alert: CareAlert) {
+  if (currentRole() === 'elder') familySelection.value = alert.elderId
+  return router.push({ path: '/care/alerts', query: { id: alert.id, elderId: alert.elderId } })
+}
+function recordOpen() {
+  const alert = activeAlerts.value.find(a => a.id === route.query.id)
+  if (route.path !== '/care/alerts' || !alert) return
+  receipt(alert, true)
+  notices.get(alert.id + ':' + alert.version)?.close()
+}
+watch(() => route.fullPath, recordOpen)
+function showAlerts(alerts: CareAlert[]) {
+  activeAlerts.value = alerts
+  const waiting = waitingAlerts.value.filter(a => a.notify)
+  const keys = new Set(waiting.map(a => a.id + ':' + a.version))
+  for (const [key, notice] of notices) {
+    if (!keys.has(key)) notice.close()
+  }
+  const storageKey = 'care-announced-' + owner.id
+  const previous = new Set((sessionStorage.getItem(storageKey) || '').split(','))
+  for (const alert of waiting) {
+    const key = alert.id + ':' + alert.version
+    receipt(alert, false)
+    if (previous.has(key)) continue
+    notices.set(key, ElNotification({
+      title: alert.sample ? '样例分析疑似跌倒' : '收到新的照护告警',
+      message: alert.name + ' 有待接事件 #' + alert.id,
+      type: 'error',
+      position: 'bottom-right',
+      duration: 6500,
+      onClick: () => openAlert(alert),
+      onClose: () => notices.delete(key),
+    }))
+  }
+  sessionStorage.setItem(storageKey, [...keys].join(','))
+  recordOpen()
+}
+async function refreshCareAlerts() {
+  if (!careEnabled.value || careBusy || document.visibilityState !== 'visible' || !navigator.onLine) return
+  careBusy = true
+  try {
+    const snapshot = await get<{ alerts: CareAlert[]; visits: unknown[]; scope: number[]; cases: unknown[] }>('/care/updates')
+    if (disposed || userStore.userInfo?.id !== owner.id) return
+    const revision = JSON.stringify([snapshot.alerts, snapshot.cases, snapshot.scope])
+    const visits = JSON.stringify([snapshot.visits, snapshot.scope])
+    if (offline.value || (lastRevision && revision !== lastRevision)) changed()
+    if (offline.value || (lastVisits && visits !== lastVisits)) window.dispatchEvent(new Event('care-visits-changed'))
+    lastRevision = revision
+    lastVisits = visits
+    offline.value = false
+    showAlerts(snapshot.alerts)
+  } catch {
+    offline.value = true
+  } finally {
+    careBusy = false
+  }
+}
+function openLatestAlert() {
+  const alert = waitingAlerts.value[0] || activeAlerts.value[0]
+  if (alert) void openAlert(alert)
+}
 
 const sidebarMenu = ref<MenuInstance>()
 const canEditSidebar=computed(()=>menuStore.defaults.some(item=>item.path==='/home/custom/sidebar'||item.children?.some(child=>child.path==='/home/custom/sidebar')))
@@ -600,12 +696,16 @@ onMounted(() => {
     if(!careEnabled.value){
       paths.value=paths.value.filter(path=>!path.startsWith('/care/'))
       if(route.path.startsWith('/care/'))router.replace(getProfilePath())
-    }
+    } else if (!disposed) void refreshCareAlerts()
   })
   refreshMail()
   window.addEventListener('care-changed',refreshMail)
   window.addEventListener('focus',updateCount)
   mailTimer=setInterval(updateCount,15000)
+  careTimer=setInterval(refreshCareAlerts,2000)
+  window.addEventListener('online', refreshCareAlerts)
+  window.addEventListener('offline', disconnected)
+  document.addEventListener('visibilitychange', refreshCareAlerts)
   document.addEventListener('click', handleClickOutside)
 })
 
@@ -614,6 +714,12 @@ onUnmounted(() => {
   clearInterval(mailTimer)
   window.removeEventListener('focus',updateCount)
   window.removeEventListener('care-changed',refreshMail)
+  clearInterval(careTimer)
+  disposed = true
+  for (const notice of notices.values()) notice.close()
+  window.removeEventListener('online', refreshCareAlerts)
+  window.removeEventListener('offline', disconnected)
+  document.removeEventListener('visibilitychange', refreshCareAlerts)
   document.removeEventListener('click', handleClickOutside)
 })
 </script>
@@ -1375,6 +1481,43 @@ onUnmounted(() => {
 .caregiver-summary {
   margin: 8px 4px 0;
 }
+.care-alert-strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  margin: 0 0 12px;
+  padding: 8px 14px;
+  border: 1px solid var(--el-color-danger-light-5);
+  border-radius: 10px;
+  background: var(--el-color-danger-light-9);
+  color: var(--el-color-danger-dark-2);
+}
+.care-alert-count {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.care-alert-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.care-alert-waiting {
+  animation: care-alert-pulse 1.8s ease-in-out infinite;
+}
+@keyframes care-alert-pulse {
+  50% {
+    box-shadow: inset 0 0 0 1px var(--el-color-danger-light-5);
+    background: var(--el-color-danger-light-8);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .care-alert-waiting {
+    animation: none;
+  }
+}
 .care-mobile,
 .mobile-toggle.el-button,
 .menu-mask {
@@ -1439,6 +1582,14 @@ onUnmounted(() => {
 
   .content {
     padding: 12px;
+  }
+  .care-alert-strip {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .care-alert-label {
+    order: 3;
+    flex-basis: 100%;
   }
 }
 @media (min-width: 540px) and (max-width: 768px) {

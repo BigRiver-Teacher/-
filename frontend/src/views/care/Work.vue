@@ -37,6 +37,7 @@ const filters: Record<string, string> = {
   EXPERT_APPLY: '专家排班',
   LEAVE: '护工申请',
   CONSULT: '专家咨询',
+  CASE: '后续照护档案',
 }
 const tabs = { todo: '待我处理', mine: '我发起的', related: '关于我的', done: '已处理的' }
 let offset = 0
@@ -72,6 +73,7 @@ watch([tab, type], () => {
 })
 watch(page, load)
 function open(row: WorkItem) {
+  if (row.type === 'CASE') return router.push('/care/cases/' + row.id)
   const paths: Record<string, string> = {
     VISIT: '/care/visits',
     ALERT: '/care/alerts',
