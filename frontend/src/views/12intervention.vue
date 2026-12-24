@@ -11,10 +11,9 @@
           <el-icon><Plus /></el-icon>
           新增方案
         </el-button>
-        <el-button type="success" plain @click="handleExport">
-          <el-icon><Download /></el-icon>
-          导出
-        </el-button>
+        <ReportButton kind="intervention" :rows="filteredList" :selected="selectedForExport"
+          >导出 Excel</ReportButton
+        >
         <el-button type="primary" plain @click="refreshData">
           <el-icon><Refresh /></el-icon>
           刷新
@@ -39,7 +38,7 @@
         </div>
         <div class="stat-info">
           <div class="stat-number">{{ stats.ongoing }}</div>
-          <div class="stat-label">进行中</div>
+          <div class="stat-label">执行中</div>
         </div>
       </div>
       <div class="stat-card completed">
@@ -58,6 +57,15 @@
         <div class="stat-info">
           <div class="stat-number">{{ stats.pendingReview }}</div>
           <div class="stat-label">待审核</div>
+        </div>
+      </div>
+      <div class="stat-card pending">
+        <div class="stat-icon">
+          <el-icon><VideoPause /></el-icon>
+        </div>
+        <div class="stat-info">
+          <div class="stat-number">{{ stats.paused }}</div>
+          <div class="stat-label">已暂停</div>
         </div>
       </div>
       <div class="stat-card rating">
@@ -98,6 +106,7 @@
           </el-form-item>
           <el-form-item label="干预类型">
             <el-select v-model="filterForm.type" placeholder="全部" clearable style="width: 130px">
+              <el-option label="全部" value="" />
               <el-option
                 v-for="item in typeOptions"
                 :key="item.value"
@@ -113,6 +122,7 @@
               clearable
               style="width: 120px"
             >
+              <el-option label="全部" value="" />
               <el-option
                 v-for="item in statusOptions"
                 :key="item.value"
@@ -128,6 +138,7 @@
               clearable
               style="width: 120px"
             >
+              <el-option label="全部" value="" />
               <el-option
                 v-for="item in priorityOptions"
                 :key="item.value"
@@ -170,10 +181,14 @@
           v-for="item in paginatedList"
           :key="item.code"
           class="intervention-card"
-          :class="item.status"
+          :class="statusKey(item.status)"
         >
           <!-- 卡片头部 -->
           <div class="card-top">
+            <label class="export-check" @click.stop
+              ><input type="checkbox" v-model="selectedForExport" :value="item.id" />
+              选中导出</label
+            >
             <div class="card-left">
               <div class="card-rating">
                 <el-rate
@@ -195,9 +210,6 @@
               <el-tag :type="getStatusType(item.status)" size="small">
                 {{ getStatusText(item.status) }}
               </el-tag>
-              <span v-if="item.status === 'ongoing'" class="card-week">
-                （第{{ item.currentWeek }}/{{ item.totalWeeks }}周）
-              </span>
             </div>
           </div>
 
@@ -206,7 +218,7 @@
             <div class="card-row">
               <span class="card-label">干预类型：</span>
               <el-tag :type="getTypeColor(item.type)" size="small">
-                {{ item.type }}
+                {{ getTypeText(item.type) }}
               </el-tag>
               <span class="card-label" style="margin-left: 20px">负责人：</span>
               <span class="card-value">{{ item.leader }}</span>
@@ -223,7 +235,7 @@
                   type="info"
                   style="margin-right: 4px"
                 >
-                  {{ elder }}
+                  {{ elderNameOf(elder) }}
                 </el-tag>
                 <span
                   v-if="!item.associatedElders || item.associatedElders.length === 0"
@@ -241,7 +253,7 @@
                 :stroke-width="8"
                 style="width: 200px"
               />
-              <span class="card-label" style="margin-left: 20px">开始：</span>
+              <span class="card-label" style="margin-left: 20px">计划开始：</span>
               <span class="card-value">{{ item.startDate }}</span>
               <span class="card-label" style="margin-left: 12px">预计完成：</span>
               <span class="card-value">{{ item.endDate }}</span>
@@ -258,66 +270,7 @@
               <el-icon><Document /></el-icon>
               执行记录
             </el-button>
-            <el-button
-              v-if="item.status === 'pending'"
-              size="small"
-              type="success"
-              link
-              @click="handleReview(item)"
-            >
-              <el-icon><Select /></el-icon>
-              审核
-            </el-button>
-            <el-button
-              v-if="item.status === 'pending'"
-              size="small"
-              type="warning"
-              link
-              @click="handleEdit(item)"
-            >
-              <el-icon><Edit /></el-icon>
-              编辑
-            </el-button>
-            <el-button
-              v-if="item.status === 'ongoing'"
-              size="small"
-              type="warning"
-              link
-              @click="handlePause(item)"
-            >
-              <el-icon><VideoPause /></el-icon>
-              暂停
-            </el-button>
-            <el-button
-              v-if="item.status === 'ongoing'"
-              size="small"
-              type="danger"
-              link
-              @click="handleTerminate(item)"
-            >
-              <el-icon><CircleClose /></el-icon>
-              终止
-            </el-button>
-            <el-button
-              v-if="item.status === 'ongoing'"
-              size="small"
-              type="success"
-              link
-              @click="handleComplete(item)"
-            >
-              <el-icon><Check /></el-icon>
-              完成
-            </el-button>
-            <el-button
-              v-if="item.status === 'draft'"
-              size="small"
-              type="danger"
-              link
-              @click="handleDelete(item)"
-            >
-              <el-icon><Delete /></el-icon>
-              删除
-            </el-button>
+            <PlanActions :status="item.status" :busy="busy" @action="act($event, item)" />
           </div>
         </div>
       </div>
@@ -358,7 +311,12 @@
     </div>
 
     <!-- ===== 查看详情弹框 ===== -->
-    <el-dialog v-model="detailVisible" title="方案详情" width="780px" :close-on-click-modal="false">
+    <el-dialog
+      v-model="detailVisible"
+      title="方案详情"
+      width="min(780px, 96vw)"
+      :close-on-click-modal="false"
+    >
       <div v-if="detailData" class="detail-content">
         <!-- 头部 -->
         <div class="detail-header">
@@ -406,7 +364,7 @@
             <div class="section-title">基本信息</div>
             <div class="detail-item">
               <span class="detail-label">干预类型</span>
-              <span class="detail-value">{{ detailData.type }}</span>
+              <span class="detail-value">{{ getTypeText(detailData.type) }}</span>
             </div>
             <div class="detail-item">
               <span class="detail-label">负责人</span>
@@ -422,7 +380,7 @@
             </div>
             <div class="detail-item">
               <span class="detail-label">执行频率</span>
-              <span class="detail-value">{{ detailData.frequency }}</span>
+              <span class="detail-value">{{ getFreqText(detailData.frequency) }}</span>
             </div>
             <div class="detail-item">
               <span class="detail-label">创建时间</span>
@@ -444,14 +402,14 @@
             </div>
             <div class="detail-item">
               <span class="detail-label">平均评分</span>
-              <span class="detail-value">{{ detailData.avgExecRating }} 星</span>
+              <span class="detail-value">{{ detailData.avgExecRating ?? '—' }}</span>
             </div>
             <div class="detail-item">
               <span class="detail-label">异常次数</span>
               <span class="detail-value">{{ detailData.abnormalCount || 0 }} 次</span>
             </div>
             <div class="detail-item">
-              <span class="detail-label">开始日期</span>
+              <span class="detail-label">计划开始</span>
               <span class="detail-value">{{ detailData.startDate }}</span>
             </div>
             <div class="detail-item">
@@ -462,6 +420,52 @@
         </div>
 
         <el-divider />
+
+        <div v-if="detailData.actualStartTime || detailData.pausedAt" class="detail-item">
+          <span v-if="detailData.actualStartTime"
+            >实际开始 {{ formatDateTime(detailData.actualStartTime) }}</span
+          >
+          <span v-if="detailData.pausedAt">暂停于 {{ formatDateTime(detailData.pausedAt) }}</span>
+        </div>
+        <div v-if="detailData.summary" class="detail-notes">
+          <div class="section-title">方案总结</div>
+          <p>{{ detailData.summary }}</p>
+          <p>
+            完成时间 {{ formatDateTime(detailData.completedAt) }} · 操作人 #{{
+              detailData.completedBy
+            }}
+          </p>
+        </div>
+        <div v-if="detailData.terminationReason" class="detail-notes">
+          <div class="section-title">终止原因</div>
+          <p>{{ detailData.terminationReason }}</p>
+          <p>
+            终止时间 {{ formatDateTime(detailData.terminatedAt) }} · 操作人 #{{
+              detailData.terminatedBy
+            }}
+          </p>
+        </div>
+        <div v-if="detailData.reviews?.length">
+          <div class="section-title">审核历史</div>
+          <el-table :data="detailData.reviews" size="small">
+            <el-table-column label="审核结果" width="90"
+              ><template #default="{ row }">{{
+                row.status === 'approved' ? '通过' : '驳回'
+              }}</template></el-table-column
+            >
+            <el-table-column label="审核人" width="140"
+              ><template #default="{ row }"
+                >{{ row.reviewerName }} #{{ row.reviewerId }}</template
+              ></el-table-column
+            >
+            <el-table-column label="审核时间" width="162"
+              ><template #default="{ row }">{{
+                formatDateTime(row.reviewedAt)
+              }}</template></el-table-column
+            >
+            <el-table-column label="意见" prop="reviewNote" />
+          </el-table>
+        </div>
 
         <!-- 关联老人 -->
         <div class="detail-elders">
@@ -474,7 +478,7 @@
               type="info"
               style="margin-right: 8px"
             >
-              {{ elder }}
+              {{ elderNameOf(elder) }}
             </el-tag>
             <span
               v-if="!detailData.associatedElders || detailData.associatedElders.length === 0"
@@ -517,157 +521,38 @@
 
         <!-- 底部操作 -->
         <div class="detail-actions">
-          <el-button
-            v-if="detailData.status === 'pending'"
-            type="success"
-            size="small"
-            @click="
-              () => {
-                detailVisible = false
-                handleReview(detailData)
-              }
-            "
+          <PlanActions
+            :status="detailData.status"
+            :busy="busy"
+            @action="act($event, detailData, true)"
+          />
+          <el-button size="small" link type="primary" @click="handleRecords(detailData)"
+            >执行记录</el-button
           >
-            <el-icon><Select /></el-icon>
-            审核
-          </el-button>
-          <el-button
-            v-if="detailData.status === 'pending' || detailData.status === 'draft'"
-            type="warning"
-            size="small"
-            @click="
-              () => {
-                detailVisible = false
-                handleEdit(detailData)
-              }
-            "
-          >
-            <el-icon><Edit /></el-icon>
-            编辑
-          </el-button>
-          <el-button
-            v-if="detailData.status === 'ongoing'"
-            type="warning"
-            size="small"
-            @click="
-              () => {
-                detailVisible = false
-                handlePause(detailData)
-              }
-            "
-          >
-            <el-icon><VideoPause /></el-icon>
-            暂停
-          </el-button>
-          <el-button
-            v-if="detailData.status === 'ongoing'"
-            type="danger"
-            size="small"
-            @click="
-              () => {
-                detailVisible = false
-                handleTerminate(detailData)
-              }
-            "
-          >
-            <el-icon><CircleClose /></el-icon>
-            终止
-          </el-button>
-          <el-button
-            v-if="detailData.status === 'ongoing'"
-            type="success"
-            size="small"
-            @click="
-              () => {
-                detailVisible = false
-                handleComplete(detailData)
-              }
-            "
-          >
-            <el-icon><Check /></el-icon>
-            完成
-          </el-button>
-          <el-button type="primary" size="small" @click="handleExportReport(detailData)">
-            <el-icon><Download /></el-icon>
-            导出报告
-          </el-button>
+          <ReportButton kind="plan" :rows="[detailData]">导出报告</ReportButton>
           <el-button @click="detailVisible = false">关闭</el-button>
         </div>
       </div>
     </el-dialog>
 
-    <!-- ===== 执行记录弹框 ===== -->
-    <el-dialog v-model="recordsVisible" title="执行记录" width="720px">
-      <div v-if="recordsData" class="records-content">
-        <div class="records-header">
-          <span class="records-title">{{ recordsData.name }}</span>
-          <el-tag :type="getStatusType(recordsData.status)" size="small">
-            {{ getStatusText(recordsData.status) }}
-          </el-tag>
-        </div>
-        <el-divider />
-        <div class="records-summary">
-          <span>总执行：{{ recordsData.totalCount }} 次</span>
-          <span>已完成：{{ recordsData.executedCount }} 次</span>
-          <span>完成率：{{ recordsData.progress }}%</span>
-          <span>平均评分：{{ recordsData.avgExecRating }} 星</span>
-        </div>
-        <el-table :data="recordsData.records" border style="width: 100%; margin-top: 12px">
-          <el-table-column prop="date" label="执行日期" width="120" align="center" />
-          <el-table-column prop="elderName" label="老人姓名" width="100" align="center" />
-          <el-table-column prop="executor" label="执行人" width="100" align="center" />
-          <el-table-column prop="status" label="执行状态" width="110" align="center">
-            <template #default="{ row }">
-              <el-tag :type="getExecStatusType(row.status)" size="small">
-                {{ row.status }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="rating" label="评分" width="100" align="center">
-            <template #default="{ row }">
-              <el-rate
-                v-model="row.rating"
-                disabled
-                show-score
-                text-color="#ff9900"
-                score-template="{value}"
-                style="display: inline-flex"
-              />
-            </template>
-          </el-table-column>
-          <el-table-column prop="note" label="备注" min-width="120">
-            <template #default="{ row }">
-              <span class="remark-text">{{ row.note || '-' }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="附件" width="80" align="center">
-            <template #default="{ row }">
-              <el-button
-                v-if="row.attachments && row.attachments.length > 0"
-                size="small"
-                type="primary"
-                link
-              >
-                {{ row.attachments.length }}个
-              </el-button>
-              <span v-else style="color: #ccc">无</span>
-            </template>
-          </el-table-column>
-        </el-table>
-      </div>
-      <template #footer>
-        <el-button @click="recordsVisible = false">关闭</el-button>
-      </template>
-    </el-dialog>
+    <ExecutionRecords ref="records" :elder-name-of="elderNameOf" @saved="reload" />
 
     <!-- ===== 新增/编辑弹框 ===== -->
     <el-dialog
       v-model="formDialogVisible"
       :title="formTitle"
-      width="620px"
+      width="min(620px, 96vw)"
+      :show-close="!busy"
+      :close-on-press-escape="!busy"
       :close-on-click-modal="false"
     >
-      <el-form ref="formRef" :model="formData" :rules="formRules" label-width="110px">
+      <el-form
+        ref="formRef"
+        :model="formData"
+        :disabled="busy"
+        :rules="formRules"
+        label-width="110px"
+      >
         <el-form-item label="方案名称" prop="name">
           <el-input v-model="formData.name" placeholder="请输入方案名称" />
         </el-form-item>
@@ -709,24 +594,27 @@
             </el-form-item>
           </el-col>
         </el-row>
-        <el-row :gutter="20">
-          <el-col :span="12">
-            <el-form-item label="执行周期(周)" prop="totalWeeks">
-              <el-input-number
-                v-model="formData.totalWeeks"
-                :min="1"
-                :max="52"
-                style="width: 100%"
-                controls-position="right"
-              />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="执行频率" prop="frequency">
-              <el-input v-model="formData.frequency" placeholder="如：每周4次" />
-            </el-form-item>
-          </el-col>
-        </el-row>
+        <el-form-item label="计划开始" prop="startDate">
+          <el-date-picker
+            v-model="formData.startDate"
+            type="datetime"
+            value-format="YYYY-MM-DDTHH:mm:ss"
+          />
+        </el-form-item>
+        <el-form-item label="计划结束" prop="endDate">
+          <el-date-picker
+            v-model="formData.endDate"
+            type="datetime"
+            value-format="YYYY-MM-DDTHH:mm:ss"
+          />
+        </el-form-item>
+        <el-form-item label="执行频率" prop="frequency">
+          <el-input
+            v-model.trim="formData.frequency"
+            maxlength="50"
+            placeholder="如每周4次、每日1次、每月2次"
+          />
+        </el-form-item>
         <el-form-item label="关联老人">
           <el-select
             v-model="formData.associatedElders"
@@ -738,7 +626,7 @@
             <el-option
               v-for="item in elderOptions"
               :key="item.value"
-              :label="item.label"
+              :label="item.label + ' #' + item.value"
               :value="item.value"
             />
           </el-select>
@@ -769,12 +657,12 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="formDialogVisible = false">取消</el-button>
-        <el-button v-if="isEdit" type="warning" plain @click="submitForm('draft')"
-          >保存草稿</el-button
-        >
-        <el-button type="primary" @click="submitForm('pending')">
-          {{ isEdit ? '提交审核' : '创建并提交审核' }}
+        <el-button :disabled="busy" @click="formDialogVisible = false">取消</el-button>
+        <el-button :disabled="busy" @click="savePlan(false)">{{
+          isEdit ? '保存修改' : '保存草稿'
+        }}</el-button>
+        <el-button type="primary" :loading="busy" @click="savePlan(true)">
+          {{ isEdit ? '保存并提交审核' : '创建并提交审核' }}
         </el-button>
       </template>
     </el-dialog>
@@ -783,7 +671,9 @@
     <el-dialog
       v-model="reviewDialogVisible"
       title="审核方案"
-      width="480px"
+      width="min(480px, 96vw)"
+      :show-close="!busy"
+      :close-on-press-escape="!busy"
       :close-on-click-modal="false"
     >
       <div v-if="reviewData" class="review-content">
@@ -802,106 +692,72 @@
           </div>
         </div>
         <el-divider />
-        <el-form label-width="80px">
-          <el-form-item label="审核意见" required>
+        <el-form label-width="80px" :disabled="busy">
+          <el-form-item label="审核意见" :required="reviewForm.status === 'rejected'">
             <el-input
-              v-model="reviewForm.comment"
+              v-model.trim="reviewForm.reviewNote"
+              maxlength="1000"
               type="textarea"
               :rows="3"
               placeholder="请输入审核意见..."
             />
           </el-form-item>
           <el-form-item label="审核结果" required>
-            <el-radio-group v-model="reviewForm.result">
-              <el-radio label="approved">通过</el-radio>
-              <el-radio label="rejected">驳回</el-radio>
+            <el-radio-group v-model="reviewForm.status">
+              <el-radio value="approved">通过</el-radio>
+              <el-radio value="rejected">驳回</el-radio>
             </el-radio-group>
           </el-form-item>
         </el-form>
       </div>
       <template #footer>
-        <el-button @click="reviewDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitReview">确认审核</el-button>
+        <el-button :disabled="busy" @click="reviewDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="busy" @click="submitReview">确认审核</el-button>
       </template>
     </el-dialog>
 
-    <!-- ===== 添加执行记录弹框 ===== -->
     <el-dialog
-      v-model="execDialogVisible"
-      title="添加执行记录"
-      width="520px"
+      v-model="finishVisible"
+      :title="finishMode === 'complete' ? '完成方案' : '终止方案'"
+      width="min(520px, 96vw)"
       :close-on-click-modal="false"
+      :show-close="!busy"
+      :close-on-press-escape="!busy"
     >
-      <el-form ref="execFormRef" :model="execForm" :rules="execRules" label-width="100px">
-        <el-form-item label="方案名称">
-          <span>{{ execTarget?.name }}</span>
-        </el-form-item>
-        <el-form-item label="老人姓名" prop="elderName">
-          <el-select v-model="execForm.elderName" placeholder="请选择老人" style="width: 100%">
-            <el-option
-              v-for="item in elderOptions"
-              :key="item.value"
-              :label="item.label"
-              :value="item.value"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="执行人" prop="executor">
-          <el-input v-model="execForm.executor" placeholder="请输入执行人" />
-        </el-form-item>
-        <el-form-item label="执行状态" prop="status">
-          <el-select v-model="execForm.status" placeholder="请选择" style="width: 100%">
-            <el-option label="正常" value="正常" />
-            <el-option label="部分执行" value="部分执行" />
-            <el-option label="未执行" value="未执行" />
-            <el-option label="异常" value="异常" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="评分" prop="rating">
-          <el-rate
-            v-model="execForm.rating"
-            show-text
-            :texts="['1星', '2星', '3星', '4星', '5星']"
+      <el-form label-width="100px" :disabled="busy">
+        <el-form-item :label="finishMode === 'complete' ? '方案总结' : '终止原因'" required>
+          <el-input
+            v-model.trim="finishText"
+            type="textarea"
+            :rows="4"
+            maxlength="1000"
+            :placeholder="finishMode === 'complete' ? '请输入方案总结' : '请输入终止原因'"
           />
         </el-form-item>
-        <el-form-item label="备注">
-          <el-input v-model="execForm.note" type="textarea" :rows="2" placeholder="请输入备注" />
-        </el-form-item>
-        <el-form-item label="附件">
-          <el-upload
-            action="#"
-            :auto-upload="false"
-            :limit="5"
-            multiple
-            accept=".pdf,.jpg,.jpeg,.png,.mp4,.doc,.docx"
-          >
-            <el-button size="small">
-              <el-icon><Upload /></el-icon>
-              上传附件
-            </el-button>
-            <template #tip>
-              <div style="font-size: 12px; color: #999; margin-top: 4px">
-                支持 PDF、图片、视频格式，单个不超过10MB，最多5个
-              </div>
-            </template>
-          </el-upload>
+        <el-form-item v-if="finishMode === 'complete'" label="总体评分" required>
+          <el-rate v-model="finishRating" show-score />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="execDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitExec">确认添加</el-button>
+        <el-button :disabled="busy" @click="finishVisible = false">取消</el-button>
+        <el-button
+          :type="finishMode === 'complete' ? 'primary' : 'danger'"
+          :loading="busy"
+          @click="finishPlan"
+        >
+          {{ finishMode === 'complete' ? '确认完成' : '确认终止' }}
+        </el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ref, reactive, onMounted, watch, nextTick } from 'vue'
+import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import {
   Tools,
   Plus,
-  Download,
   Refresh,
   Filter,
   Search,
@@ -912,282 +768,142 @@ import {
   StarFilled,
   List,
   View,
-  Edit,
-  Delete,
-  Select,
   VideoPause,
-  CircleClose,
-  Check,
-  Upload,
-  Warning as WarningIcon,
 } from '@element-plus/icons-vue'
+import ReportButton from '@/components/ReportButton.vue'
+import PlanActions from '@/components/intervention/PlanActions.vue'
+import ExecutionRecords from '@/components/intervention/ExecutionRecords.vue'
+import { mapIntervention, useInterventionData } from '@/composables/useInterventionData'
 import {
-  getInterventionList,
+  createIntervention,
   getInterventionById,
-  getInterventionRecords,
   updateIntervention,
   deleteIntervention,
   reviewIntervention,
-  pauseIntervention,
+  transitionIntervention,
   terminateIntervention,
   completeIntervention,
-  addInterventionRecord,
+  type ReviewDTO,
 } from '@/api/intervention'
+import { statusText } from '@/utils/statusText'
+import { formatDateTime } from '@/utils/serializedFields'
 
-// ===== 统计数据 =====
-const stats = reactive({
-  total: 0,
-  ongoing: 0,
-  completed: 0,
-  pendingReview: 0,
-  avgRating: 0,
-})
+const selectedForExport = ref<(number | string)[]>([])
+const records = ref<InstanceType<typeof ExecutionRecords>>()
+const busy = ref(false)
+const {
+  stats,
+  elderOptions,
+  filterForm,
+  currentPage,
+  pageSize,
+  filteredList,
+  total,
+  paginatedList,
+  loadElderOptions,
+  elderNameOf,
+  loadData,
+} = useInterventionData()
 
-// ===== 数据来源：后端 API（GET /intervention/list） =====
+// 列表数据、统计、筛选和分页由 useInterventionData 管理。
 
-// ===== 数据列表 =====
-const interventionList = ref([])
-
-// ===== 筛选条件 =====
-const filterForm = reactive({
-  name: '',
-  type: '',
-  status: '',
-  priority: '',
-  elderName: '',
-})
-
+// 干预类型：库里存的是英文常量（大写 + 下划线），label 走中文。
+// 新增类型时这里和 seed_data.sql 要同步，否则筛选下拉点不到。
 const typeOptions = [
-  { label: '全部', value: '' },
-  { label: '运动康复', value: '运动康复' },
-  { label: '营养干预', value: '营养干预' },
-  { label: '心理疏导', value: '心理疏导' },
-  { label: '用药管理', value: '用药管理' },
-  { label: '日常护理', value: '日常护理' },
-  { label: '综合干预', value: '综合干预' },
+  { label: '跌倒预防', value: 'FALL_PREVENTION' },
+  { label: '认知训练', value: 'COGNITIVE_TRAINING' },
+  { label: '慢性病管理', value: 'CHRONIC_DISEASE' },
 ]
 
+// 状态：以 InterventionStatusEnum 的 code 为准（小写），后端业务写入的也是小写
 const statusOptions = [
-  { label: '全部', value: '' },
   { label: '草稿', value: 'draft' },
   { label: '待审核', value: 'pending' },
   { label: '已通过', value: 'approved' },
   { label: '执行中', value: 'ongoing' },
+  { label: '已暂停', value: 'paused' },
   { label: '已完成', value: 'completed' },
   { label: '已终止', value: 'terminated' },
 ]
 
 const priorityOptions = [
-  { label: '全部', value: '' },
   { label: '紧急', value: 'urgent' },
   { label: '重要', value: 'important' },
   { label: '普通', value: 'normal' },
 ]
 
-// ===== 老人选项 =====
-const elderOptions = ref([
-  { label: '张桂花', value: '张桂花' },
-  { label: '李建国', value: '李建国' },
-  { label: '王秀英', value: '王秀英' },
-  { label: '刘德明', value: '刘德明' },
-  { label: '陈素芬', value: '陈素芬' },
-  { label: '赵志强', value: '赵志强' },
-  { label: '孙美兰', value: '孙美兰' },
-  { label: '周永康', value: '周永康' },
-  { label: '吴玉珍', value: '吴玉珍' },
-  { label: '郑国平', value: '郑国平' },
-  { label: '钱素琴', value: '钱素琴' },
-  { label: '冯建华', value: '冯建华' },
-])
-
-// ===== 分页 =====
-const currentPage = ref(1)
-const pageSize = ref(5)
-
 // ===== 详情弹框 =====
 const detailVisible = ref(false)
-const detailData = ref(null)
-
-// ===== 执行记录弹框 =====
-const recordsVisible = ref(false)
-const recordsData = ref(null)
-
-// ===== 表单弹框 =====
+type Plan = ReturnType<typeof mapIntervention>
+const detailData = ref<Plan>()
 const formDialogVisible = ref(false)
 const formTitle = ref('新增方案')
 const isEdit = ref(false)
-const editItem = ref(null)
-const formRef = ref(null)
-
+const editId = ref<number>()
+const formRef = ref<FormInstance>()
 const formData = reactive({
   name: '',
   type: '',
   priority: 'normal',
   leader: '',
   targetGroup: '',
-  totalWeeks: 4,
+  startDate: '',
+  endDate: '',
   frequency: '',
-  associatedElders: [],
+  associatedElders: [] as number[],
   goalsText: '',
   measuresText: '',
   notes: '',
 })
-
 const formRules = {
   name: [{ required: true, message: '请输入方案名称', trigger: 'blur' }],
   type: [{ required: true, message: '请选择干预类型', trigger: 'change' }],
   leader: [{ required: true, message: '请输入负责人', trigger: 'blur' }],
-  targetGroup: [{ required: true, message: '请输入适用对象', trigger: 'blur' }],
-  totalWeeks: [{ required: true, message: '请输入执行周期', trigger: 'blur' }],
   frequency: [{ required: true, message: '请输入执行频率', trigger: 'blur' }],
-  goalsText: [{ required: true, message: '请输入干预目标', trigger: 'blur' }],
-  measuresText: [{ required: true, message: '请输入具体措施', trigger: 'blur' }],
+  startDate: [{ required: true, message: '请选择计划开始时间' }],
+  endDate: [{ required: true, message: '请选择计划结束时间' }],
 }
-
-// ===== 审核弹框 =====
 const reviewDialogVisible = ref(false)
-const reviewData = ref(null)
-const reviewForm = reactive({
-  comment: '',
-  result: 'approved',
-})
-
-// ===== 执行记录弹框 =====
-const execDialogVisible = ref(false)
-const execTarget = ref(null)
-const execFormRef = ref(null)
-
-const execForm = reactive({
-  elderName: '',
-  executor: '',
-  status: '正常',
-  rating: 4,
-  note: '',
-})
-
-const execRules = {
-  elderName: [{ required: true, message: '请选择老人', trigger: 'change' }],
-  executor: [{ required: true, message: '请输入执行人', trigger: 'blur' }],
-  status: [{ required: true, message: '请选择执行状态', trigger: 'change' }],
-  rating: [{ required: true, message: '请选择评分', trigger: 'change' }],
-}
-
-// ===== 字段解析 / 格式化 =====
-function parseJsonArray(value) {
-  if (Array.isArray(value)) return value
-  if (typeof value === 'string' && value) {
-    try {
-      const parsed = JSON.parse(value)
-      return Array.isArray(parsed) ? parsed : []
-    } catch {
-      return []
-    }
-  }
-  return []
-}
-
-function formatDateTime(value) {
-  if (!value) return ''
-  return String(value).replace('T', ' ')
-}
-
-function mapIntervention(item) {
-  return {
-    ...item,
-    associatedElders: parseJsonArray(item.associatedElders),
-    goals: parseJsonArray(item.goals),
-    measures: parseJsonArray(item.measures),
-    records: Array.isArray(item.records) ? item.records : [],
-    startDate: formatDateTime(item.startDate),
-    endDate: formatDateTime(item.endDate),
-    createTime: formatDateTime(item.createTime),
-  }
-}
-
-// ===== 加载数据 =====
-async function loadData() {
-  try {
-    const res = await getInterventionList({ page: 1, size: 1000 })
-    const data = res.data.data
-    interventionList.value = (data.list || []).map(mapIntervention)
-    updateStats()
-  } catch {
-    // 错误已由响应拦截器统一提示
-  }
-}
-
-// ===== 更新统计数据 =====
-function updateStats() {
-  const list = interventionList.value
-  stats.total = list.length
-  stats.ongoing = list.filter((item) => item.status === 'ongoing').length
-  stats.completed = list.filter((item) => item.status === 'completed').length
-  stats.pendingReview = list.filter((item) => item.status === 'pending').length
-  const rated = list.filter((item) => item.rating > 0)
-  stats.avgRating =
-    rated.length > 0
-      ? parseFloat((rated.reduce((sum, item) => sum + item.rating, 0) / rated.length).toFixed(1))
-      : 0
-}
-
-// ===== 筛选数据 =====
-const filteredList = computed(() => {
-  let list = [...interventionList.value]
-
-  if (filterForm.name) {
-    list = list.filter((item) => item.name.includes(filterForm.name))
-  }
-  if (filterForm.type) {
-    list = list.filter((item) => item.type === filterForm.type)
-  }
-  if (filterForm.status) {
-    list = list.filter((item) => item.status === filterForm.status)
-  }
-  if (filterForm.priority) {
-    list = list.filter((item) => item.priority === filterForm.priority)
-  }
-  if (filterForm.elderName) {
-    list = list.filter(
-      (item) =>
-        item.associatedElders &&
-        item.associatedElders.some((elder) => elder.includes(filterForm.elderName)),
-    )
-  }
-
-  return list
-})
-
-const total = computed(() => filteredList.value.length)
-
-const paginatedList = computed(() => {
-  const start = (currentPage.value - 1) * pageSize.value
-  const end = start + pageSize.value
-  return filteredList.value.slice(start, end)
-})
+const reviewData = ref<Plan>()
+const reviewForm = reactive<ReviewDTO>({ reviewNote: '', status: 'approved' })
+const finishVisible = ref(false)
+const finishMode = ref<'complete' | 'terminate'>('complete')
+const finishText = ref('')
+const finishRating = ref(0)
+const finishId = ref(0)
 
 // ===== 工具函数 =====
+// 枚举归一化：库里 type 是大写常量、status/priority 以后端枚举 code（小写）为准，
+// 但历史数据大小写混杂过一轮，统一在这里收口，避免再出现「选了查不到」。
+function norm(v: any): string {
+  return String(v ?? '').trim()
+}
+
+/** 状态比较：忽略大小写，模板里不要再写 item.status === 'xxx' */
+function statusIs(value: any, expected: string): boolean {
+  return norm(value).toLowerCase() === expected
+}
+
+/** 卡片样式 class 依赖小写状态名（CSS 里是 .ongoing / .completed） */
+function statusKey(value: any): string {
+  return norm(value).toLowerCase()
+}
+
 function getStatusType(status) {
   const map = {
     draft: 'info',
     pending: 'warning',
     approved: 'primary',
     ongoing: 'success',
+    paused: 'warning',
     completed: 'success',
     terminated: 'danger',
   }
-  return map[status] || 'info'
+  return map[statusKey(status)] || 'info'
 }
 
 function getStatusText(status) {
-  const map = {
-    draft: '草稿',
-    pending: '待审核',
-    approved: '已通过',
-    ongoing: '执行中',
-    completed: '已完成',
-    terminated: '已终止',
-  }
-  return map[status] || status
+  return statusText(status, 'interventionStatus')
 }
 
 function getPriorityType(priority) {
@@ -1196,28 +912,29 @@ function getPriorityType(priority) {
     important: 'warning',
     normal: 'info',
   }
-  return map[priority] || 'info'
+  return map[statusKey(priority)] || 'info'
 }
 
 function getPriorityText(priority) {
-  const map = {
-    urgent: '紧急',
-    important: '重要',
-    normal: '普通',
-  }
-  return map[priority] || priority
+  return statusText(priority, 'priority')
+}
+
+function getTypeText(type) {
+  return statusText(type, 'interventionType')
 }
 
 function getTypeColor(type) {
   const map = {
-    运动康复: 'primary',
-    营养干预: 'success',
-    心理疏导: 'info',
-    用药管理: 'warning',
-    日常护理: 'info',
-    综合干预: 'danger',
+    FALL_PREVENTION: 'primary',
+    COGNITIVE_TRAINING: 'success',
+    CHRONIC_DISEASE: 'warning',
   }
-  return map[type] || 'info'
+  return map[norm(type).toUpperCase()] || 'info'
+}
+
+function getFreqText(frequency) {
+  const label = statusText(frequency, 'interventionFrequency')
+  return label === '其他' ? frequency : label
 }
 
 function getProgressColor(progress) {
@@ -1226,505 +943,249 @@ function getProgressColor(progress) {
   return '#409eff'
 }
 
-function getExecStatusType(status) {
-  const map = {
-    正常: 'success',
-    部分执行: 'warning',
-    未执行: 'info',
-    异常: 'danger',
-  }
-  return map[status] || 'info'
-}
-
-// ===== 自动生成编号 =====
-function generateCode() {
-  const date = new Date()
-  const dateStr =
-    date.getFullYear() +
-    String(date.getMonth() + 1).padStart(2, '0') +
-    String(date.getDate()).padStart(2, '0')
-  const existing = interventionList.value.filter((item) => item.code.startsWith(`IP${dateStr}`))
-  const seq = String(existing.length + 1).padStart(3, '0')
-  return `IP${dateStr}${seq}`
-}
-
-// ===== 操作函数 =====
-async function handleView(item) {
-  // 优先从详情接口获取最新数据，失败时兜底使用列表数据
-  let base = item
-  try {
-    const res = await getInterventionById(item.id)
-    if (res.data.data) {
-      base = mapIntervention(res.data.data)
-    }
-  } catch {
-    // 使用列表数据兜底
-  }
-
-  // 更新步骤状态
-  const statusMap = {
-    draft: 0,
-    pending: 1,
-    approved: 2,
-    ongoing: 3,
-    completed: 4,
-    terminated: 5,
-  }
-  const stepIndex = statusMap[base.status] || 0
-
-  // 更新步骤状态
-  const steps = [
-    { key: '1', title: '草稿', time: base.createTime, status: 'wait' },
-    { key: '2', title: '待审核', time: '', status: 'wait' },
-    { key: '3', title: '已通过', time: '', status: 'wait' },
-    { key: '4', title: '执行中', time: '', status: 'wait' },
-    { key: '5', title: '已完成', time: '', status: 'wait' },
-    { key: '6', title: '已终止', time: '', status: 'wait' },
-  ]
-
-  // 设置已完成步骤
-  for (let i = 0; i <= stepIndex && i < steps.length; i++) {
-    steps[i].status = 'finish'
-    if (i === stepIndex && base.status === 'ongoing') {
-      steps[i].status = 'process'
-    }
-  }
-
-  // 为步骤设置时间
-  if (base.status === 'draft') {
-    steps[0].time = base.createTime
-  } else if (base.status === 'pending') {
-    steps[0].time = base.createTime
-    // 模拟审核提交时间
-    steps[1].time = new Date(new Date(base.createTime).getTime() + 5 * 24 * 60 * 60 * 1000)
-      .toISOString()
-      .split('T')[0]
-  } else if (base.status === 'approved') {
-    steps[0].time = base.createTime
-    steps[1].time = new Date(new Date(base.createTime).getTime() + 2 * 24 * 60 * 60 * 1000)
-      .toISOString()
-      .split('T')[0]
-    steps[2].time = new Date(new Date(base.createTime).getTime() + 4 * 24 * 60 * 60 * 1000)
-      .toISOString()
-      .split('T')[0]
-  } else if (base.status === 'ongoing' || base.status === 'completed') {
-    steps[0].time = base.createTime
-    steps[1].time = new Date(new Date(base.createTime).getTime() + 2 * 24 * 60 * 60 * 1000)
-      .toISOString()
-      .split('T')[0]
-    steps[2].time = new Date(new Date(base.createTime).getTime() + 4 * 24 * 60 * 60 * 1000)
-      .toISOString()
-      .split('T')[0]
-    steps[3].time = base.startDate
-    if (base.status === 'completed') {
-      steps[4].time = base.endDate
-    }
-  }
-
-  const displayItem = {
-    ...base,
-    stepIndex: stepIndex,
-    steps: steps,
-  }
-
-  detailData.value = displayItem
-  detailVisible.value = true
-}
-
-async function handleRecords(item) {
-  let records = Array.isArray(item.records) ? item.records : []
-  try {
-    const res = await getInterventionRecords(item.id)
-    const data = res.data.data
-    if (data && Array.isArray(data.list)) {
-      records = data.list
-    }
-  } catch {
-    // 使用列表携带的记录兜底
-  }
-  recordsData.value = {
-    ...item,
-    records: records.map((record) => ({
-      ...record,
-      date: formatDateTime(record.executeDate || record.date || record.createTime),
-      note: record.note || record.remark || '',
-    })),
-  }
-  recordsVisible.value = true
-}
-
-function handleAdd() {
-  isEdit.value = false
-  editItem.value = null
-  formTitle.value = '新增方案'
-  Object.assign(formData, {
-    name: '',
-    type: '',
-    priority: 'normal',
-    leader: '',
-    targetGroup: '',
-    totalWeeks: 4,
-    frequency: '',
-    associatedElders: [],
-    goalsText: '',
-    measuresText: '',
-    notes: '',
-  })
-  formRef.value?.resetFields()
-  formDialogVisible.value = true
-}
-
-function handleEdit(item) {
-  isEdit.value = true
-  editItem.value = item
-  formTitle.value = '编辑方案'
-  Object.assign(formData, {
-    name: item.name,
-    type: item.type,
-    priority: item.priority,
-    leader: item.leader,
-    targetGroup: item.targetGroup,
-    totalWeeks: item.totalWeeks,
-    frequency: item.frequency,
-    associatedElders: [...(item.associatedElders || [])],
-    goalsText: item.goals ? item.goals.join('\n') : '',
-    measuresText: item.measures ? item.measures.join('\n') : '',
-    notes: item.notes || '',
-  })
-  formDialogVisible.value = true
-}
-
-function handleDelete(item) {
-  ElMessageBox.confirm(`确定要删除方案 "${item.name}" 吗？此操作不可恢复！`, '删除确认', {
-    confirmButtonText: '确定删除',
-    cancelButtonText: '取消',
-    type: 'warning',
-  })
-    .then(async () => {
-      if (item.id) {
-        await deleteIntervention(item.id)
-      }
-      const index = interventionList.value.findIndex((i) => i.code === item.code)
-      if (index > -1) {
-        interventionList.value.splice(index, 1)
-        ElMessage.success('删除成功')
-        updateStats()
-        if (currentPage.value > Math.ceil(total.value / pageSize.value)) {
-          currentPage.value = 1
-        }
-      }
-    })
-    .catch(() => {})
-}
-
-function handleReview(item) {
-  reviewData.value = item
-  reviewForm.comment = ''
-  reviewForm.result = 'approved'
-  reviewDialogVisible.value = true
-}
-
-function handlePause(item) {
-  ElMessageBox.confirm(`确定要暂停方案 "${item.name}" 的执行吗？`, '暂停确认', {
-    confirmButtonText: '确定暂停',
-    cancelButtonText: '取消',
-    type: 'warning',
-  })
-    .then(async () => {
-      if (item.id) {
-        await pauseIntervention(item.id)
-      }
-      const index = interventionList.value.findIndex((i) => i.code === item.code)
-      if (index > -1) {
-        interventionList.value[index].status = 'pending'
-        ElMessage.success('方案已暂停')
-        updateStats()
-      }
-    })
-    .catch(() => {})
-}
-
-function handleTerminate(item) {
-  ElMessageBox.confirm(`确定要终止方案 "${item.name}" 吗？此操作不可恢复！`, '终止确认', {
-    confirmButtonText: '确定终止',
-    cancelButtonText: '取消',
-    type: 'warning',
-  })
-    .then(async () => {
-      if (item.id) {
-        await terminateIntervention(item.id)
-      }
-      const index = interventionList.value.findIndex((i) => i.code === item.code)
-      if (index > -1) {
-        interventionList.value[index].status = 'terminated'
-        ElMessage.success('方案已终止')
-        updateStats()
-      }
-    })
-    .catch(() => {})
-}
-
-function handleComplete(item) {
-  ElMessageBox.confirm(`确定要将方案 "${item.name}" 标记为已完成吗？`, '完成确认', {
-    confirmButtonText: '确定完成',
-    cancelButtonText: '取消',
-    type: 'success',
-  })
-    .then(async () => {
-      if (item.id) {
-        await completeIntervention(item.id)
-      }
-      const index = interventionList.value.findIndex((i) => i.code === item.code)
-      if (index > -1) {
-        interventionList.value[index].status = 'completed'
-        interventionList.value[index].progress = 100
-        ElMessage.success('方案已完成')
-        updateStats()
-      }
-    })
-    .catch(() => {})
-}
-
-function handleAddExecRecord(item) {
-  execTarget.value = item
-  Object.assign(execForm, {
-    elderName:
-      item.associatedElders && item.associatedElders.length > 0 ? item.associatedElders[0] : '',
-    executor: '',
-    status: '正常',
-    rating: 4,
-    note: '',
-  })
-  execFormRef.value?.resetFields()
-  execDialogVisible.value = true
-}
-
-function handleExportReport(item) {
-  ElMessage.success(`正在导出 "${item.name}" 报告...`)
-}
-
-function handleExport() {
-  ElMessage.success('导出成功')
-}
-
 function resetFilter() {
-  filterForm.name = ''
-  filterForm.type = ''
-  filterForm.status = ''
-  filterForm.priority = ''
-  filterForm.elderName = ''
+  Object.assign(filterForm, { name: '', type: '', priority: '', elderName: '', status: '' })
   currentPage.value = 1
 }
-
 async function refreshData() {
+  await Promise.all([loadElderOptions(), loadData()])
+}
+async function reload() {
+  selectedForExport.value = []
   await loadData()
-  ElMessage.success('数据已刷新')
+  if (detailVisible.value && detailData.value) await handleView(detailData.value)
+}
+async function handleView(item: Plan) {
+  try {
+    const base = mapIntervention((await getInterventionById(item.id)).data.data)
+    const terminated = base.status === 'terminated'
+    const steps = [
+      { key: 'draft', title: '草稿', time: base.createTime },
+      { key: 'pending', title: '待审核', time: '' },
+      {
+        key: 'approved',
+        title: '已通过',
+        time:
+          base.reviews?.[0]?.status === 'approved'
+            ? formatDateTime(base.reviews[0].reviewedAt)
+            : '',
+      },
+    ]
+    if (!terminated || base.actualStartTime)
+      steps.push({ key: 'ongoing', title: '执行中', time: formatDateTime(base.actualStartTime) })
+    if (base.status === 'paused')
+      steps.push({ key: 'paused', title: '已暂停', time: formatDateTime(base.pausedAt) })
+    steps.push(
+      terminated
+        ? { key: 'terminated', title: '已终止', time: formatDateTime(base.terminatedAt) }
+        : { key: 'completed', title: '已完成', time: formatDateTime(base.completedAt) },
+    )
+    const index = steps.findIndex((step) => step.key === base.status)
+    detailData.value = {
+      ...base,
+      stepIndex: index,
+      steps: steps.map((step, i) => ({
+        ...step,
+        status:
+          i < index
+            ? 'success'
+            : i > index
+              ? 'wait'
+              : terminated
+                ? 'error'
+                : step.key === 'completed'
+                  ? 'success'
+                  : 'process',
+      })),
+    }
+    detailVisible.value = true
+  } catch {
+    /* 由拦截器提示详情加载失败。 */
+  }
+}
+async function handleRecords(item: Plan, add = false) {
+  try {
+    await records.value?.open(item.id, add)
+  } catch {
+    /* 由拦截器提示。 */
+  }
+}
+function handleAdd() {
+  openForm()
+}
+function openForm(item?: Plan) {
+  isEdit.value = !!item
+  editId.value = item?.id
+  formTitle.value = item ? '编辑草稿' : '新增方案'
+  const now = new Date()
+  const day = (n: number) =>
+    new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() + n))
+      .toISOString()
+      .slice(0, 10)
+  Object.assign(formData, {
+    name: item?.name ?? '',
+    type: item?.type ?? '',
+    priority: item?.priority ?? 'normal',
+    leader: item?.leader ?? '',
+    targetGroup: item?.targetGroup ?? '',
+    frequency: item ? item.frequency : '每周3次',
+    startDate: item ? item.startDate.replace(' ', 'T') : day(0) + 'T00:00:00',
+    endDate: item ? item.endDate.replace(' ', 'T') : day(27) + 'T23:59:59',
+    associatedElders:
+      item?.associatedElders.map(
+        (id: number) => elderOptions.value.find((e) => String(e.value) === String(id))?.value ?? id,
+      ) ?? [],
+    goalsText: item?.goals.join('\n') ?? '',
+    measuresText: item?.measures.join('\n') ?? '',
+    notes: item?.notes ?? '',
+  })
+  formDialogVisible.value = true
+  nextTick(() => formRef.value?.clearValidate())
 }
 
-// ===== 提交表单 =====
-async function submitForm(targetStatus) {
-  const valid = await formRef.value?.validate().catch(() => false)
-  if (!valid) return
-
-  // 处理目标列表
-  const goals = formData.goalsText.split('\n').filter((line) => line.trim())
-  const measures = formData.measuresText.split('\n').filter((line) => line.trim())
-
-  if (goals.length === 0) {
-    ElMessage.warning('请至少输入一个干预目标')
-    return
-  }
-  if (measures.length === 0) {
-    ElMessage.warning('请至少输入一个具体措施')
-    return
-  }
-
-  const baseData = {
-    name: formData.name,
-    type: formData.type,
-    priority: formData.priority,
-    leader: formData.leader,
-    targetGroup: formData.targetGroup,
-    totalWeeks: formData.totalWeeks,
-    currentWeek: 0,
-    frequency: formData.frequency,
-    associatedElders: [...formData.associatedElders],
-    goals: goals,
-    measures: measures,
-    notes: formData.notes,
-    rating: 0,
-    avgExecRating: 0,
-    progress: 0,
-    executedCount: 0,
-    totalCount: 0,
-    abnormalCount: 0,
-    startDate: '',
-    endDate: '',
-    records: [],
-  }
-
+async function write(task: () => Promise<void>) {
+  if (busy.value) return
+  busy.value = true
   try {
-    if (isEdit.value && editItem.value) {
-      if (editItem.value.id) {
-        await updateIntervention(editItem.value.id, {
-          ...baseData,
-          status: targetStatus === 'pending' ? 'pending' : 'draft',
-        })
-      }
-      const index = interventionList.value.findIndex((i) => i.code === editItem.value.code)
-      if (index > -1) {
-        const updated = {
-          ...interventionList.value[index],
-          ...baseData,
-          code: editItem.value.code,
-          createTime: interventionList.value[index].createTime,
-        }
-        if (targetStatus === 'pending') {
-          updated.status = 'pending'
-        } else {
-          updated.status = 'draft'
-        }
-        interventionList.value[index] = updated
-        ElMessage.success('更新成功')
-      }
+    await task()
+    ElMessage.success('操作成功')
+    await reload()
+  } catch {
+    /* 请求拦截器提示失败。各表单仅在写入成功后关闭。 */
+  } finally {
+    busy.value = false
+  }
+}
+async function savePlan(submit: boolean) {
+  if (!(await formRef.value?.validate().catch(() => false))) return
+  const { goalsText, measuresText, ...data } = formData
+  if (data.startDate > data.endDate) return ElMessage.warning('请核对计划起止时间')
+  if (submit && !data.associatedElders.length) return ElMessage.warning('请先关联老人档案')
+  const lines = (v: string) =>
+    v
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  const days =
+    (Date.parse(data.endDate.slice(0, 10)) - Date.parse(data.startDate.slice(0, 10))) / 86400000 + 1
+  const payload = {
+    ...data,
+    totalWeeks: Math.ceil(days / 7),
+    goals: lines(goalsText),
+    measures: lines(measuresText),
+  }
+  await write(async () => {
+    if (isEdit.value && editId.value) {
+      await updateIntervention(editId.value, payload)
+      if (submit) await transitionIntervention(editId.value, 'submit')
     } else {
-      // 后端未提供新增接口，维持本地创建
-      const code = generateCode()
-      const newItem = {
-        ...baseData,
-        code: code,
-        status: targetStatus === 'pending' ? 'pending' : 'draft',
-        createTime: new Date().toLocaleString('zh-CN'),
-        startDate: '',
-        endDate: '',
-        totalCount: 0,
-      }
-      interventionList.value.unshift(newItem)
-      ElMessage.success('方案创建成功')
-    }
-
-    formDialogVisible.value = false
-    updateStats()
-    if (currentPage.value > Math.ceil(total.value / pageSize.value)) {
+      await createIntervention({ ...payload, submitForReview: submit })
       currentPage.value = 1
     }
-  } catch {
-    // 错误已由响应拦截器统一提示
-  }
+    formDialogVisible.value = false
+  })
 }
-
-// ===== 提交审核 =====
-async function submitReview() {
-  if (!reviewForm.comment) {
-    ElMessage.warning('请输入审核意见')
+async function act(action: string, item: Plan, fromDetail = false) {
+  if (busy.value) return
+  if (fromDetail) detailVisible.value = false
+  if (action === 'edit') return openForm(item)
+  if (action === 'add') return handleRecords(item, true)
+  if (action === 'review') {
+    reviewData.value = item
+    Object.assign(reviewForm, { status: 'approved', reviewNote: '' })
+    reviewDialogVisible.value = true
     return
   }
-
-  try {
-    const target = reviewData.value
-    if (target && target.id) {
-      await reviewIntervention(target.id, {
-        result: reviewForm.result,
-        comment: reviewForm.comment,
+  if (action === 'complete' || action === 'terminate') {
+    finishMode.value = action
+    finishId.value = item.id
+    finishRating.value = 0
+    finishText.value = ''
+    finishVisible.value = true
+    return
+  }
+  if (action === 'delete') {
+    if (
+      !(await ElMessageBox.confirm('确认删除该草稿？审核历史会保留。', '删除草稿', {
+        type: 'warning',
       })
-    }
-
-    const index = interventionList.value.findIndex((i) => i.code === target.code)
-    if (index > -1) {
-      if (reviewForm.result === 'approved') {
-        const today = new Date().toISOString().split('T')[0]
-        const endDate = new Date()
-        endDate.setDate(endDate.getDate() + interventionList.value[index].totalWeeks * 7)
-        interventionList.value[index].status = 'approved'
-        interventionList.value[index].startDate = today
-        interventionList.value[index].endDate = endDate.toISOString().split('T')[0]
-        ElMessage.success('审核通过，方案已批准执行')
-      } else {
-        interventionList.value[index].status = 'draft'
-        ElMessage.warning('审核驳回，方案已退回草稿状态')
-      }
-    }
-    reviewDialogVisible.value = false
-    updateStats()
-  } catch {
-    // 错误已由响应拦截器统一提示
+        .then(() => true)
+        .catch(() => false))
+    )
+      return
+    await write(async () => {
+      await deleteIntervention(item.id)
+    })
+  } else if (
+    action === 'submit' ||
+    action === 'start' ||
+    action === 'pause' ||
+    action === 'resume'
+  ) {
+    await write(async () => {
+      await transitionIntervention(item.id, action)
+    })
   }
 }
-
-// ===== 提交执行记录 =====
-async function submitExec() {
-  const valid = await execFormRef.value?.validate().catch(() => false)
-  if (!valid) return
-
-  try {
-    const target = execTarget.value
-    if (target && target.id) {
-      await addInterventionRecord({
-        interventionId: target.id,
-        elderName: execForm.elderName,
-        executor: execForm.executor,
-        status: execForm.status,
-        rating: execForm.rating,
-        note: execForm.note,
-      })
-    }
-
-    const index = interventionList.value.findIndex((i) => i.code === target.code)
-    if (index > -1) {
-      const record = {
-        date: new Date().toISOString().split('T')[0],
-        elderName: execForm.elderName,
-        executor: execForm.executor,
-        status: execForm.status,
-        rating: execForm.rating,
-        note: execForm.note,
-        attachments: [],
-      }
-
-      if (!interventionList.value[index].records) {
-        interventionList.value[index].records = []
-      }
-      interventionList.value[index].records.unshift(record)
-
-      // 更新统计数据
-      const records = interventionList.value[index].records
-      const total = records.length
-      const completed = records.filter((r) => r.status === '正常').length
-      const progress = Math.min(
-        Math.round((completed / (interventionList.value[index].totalWeeks * 2)) * 100),
-        100,
-      )
-      const avgRating = records.reduce((sum, r) => sum + r.rating, 0) / total
-
-      interventionList.value[index].executedCount = total
-      interventionList.value[index].totalCount = interventionList.value[index].totalWeeks * 2
-      interventionList.value[index].progress = Math.min(progress, 100)
-      interventionList.value[index].avgExecRating = parseFloat(avgRating.toFixed(1))
-
-      // 如果进度达到100%，自动标记为已完成
-      if (
-        interventionList.value[index].progress >= 100 &&
-        interventionList.value[index].status === 'ongoing'
-      ) {
-        interventionList.value[index].status = 'completed'
-      }
-
-      ElMessage.success('执行记录添加成功')
-      execDialogVisible.value = false
-      updateStats()
-    }
-  } catch {
-    // 错误已由响应拦截器统一提示
-  }
+function submitReview() {
+  if (reviewForm.status === 'rejected' && !reviewForm.reviewNote)
+    return ElMessage.warning('请填写驳回原因')
+  return write(async () => {
+    await reviewIntervention(reviewData.value.id, reviewForm)
+    reviewDialogVisible.value = false
+  })
+}
+function finishPlan() {
+  const complete = finishMode.value === 'complete'
+  if (!finishText.value || (complete && !finishRating.value))
+    return ElMessage.warning(complete ? '请填写总结及总体评分' : '请填写终止原因')
+  return write(async () => {
+    if (complete) await completeIntervention(finishId.value, finishText.value, finishRating.value)
+    else await terminateIntervention(finishId.value, finishText.value)
+    finishVisible.value = false
+  })
 }
 
 // ===== 生命周期 =====
-onMounted(() => {
-  loadData()
+onMounted(async () => {
+  // 先拿老人列表，列表渲染时才能把 associatedElders 里的 id 换成姓名
+  await loadElderOptions()
+  await loadData()
 })
+watch(
+  filterForm,
+  () => {
+    selectedForExport.value = []
+  },
+  { deep: true },
+)
 </script>
 
 <style scoped>
+.card-bottom,
+.detail-actions {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.detail-notes,
+.detail-value,
+.card-value {
+  overflow-wrap: anywhere;
+}
+.detail-content .section-title {
+  margin-top: 14px;
+}
+.export-check {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  gap: 4px;
+  font-size: 13px;
+  color: #486480;
+  cursor: pointer;
+  margin: 4px 10px 6px 0;
+}
 .intervention-page {
   padding: 20px;
   background-color: #f0f2f5;
@@ -1763,7 +1224,7 @@ onMounted(() => {
 /* ===== 统计卡片 ===== */
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   gap: 16px;
   margin-bottom: 20px;
 }
@@ -2243,7 +1704,7 @@ onMounted(() => {
 }
 
 /* ===== 响应式 ===== */
-@media (max-width: 1200px) {
+@media (max-width: 1450px) {
   .stats-grid {
     grid-template-columns: repeat(3, 1fr);
   }

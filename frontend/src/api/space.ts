@@ -27,7 +27,9 @@ export interface SpaceVO {
 }
 
 // ===== 检查记录（SpaceInspection） =====
+export interface InspectionFile { id: number; phase: string; name: string; mime: string }
 export interface InspectionRecordVO {
+  attachments?: InspectionFile[]
   id: number
   spaceId: number
   date: string
@@ -44,16 +46,18 @@ export interface SpaceQueryDTO {
   page?: number
   size?: number
   building?: string
-  floor?: number
+  floor?: string
   occupancyStatus?: string
   safetyRating?: string
   elderName?: string
 }
 
 export interface SpaceUpdateDTO {
+  elderId?: number
+  code?: string
   name?: string
   building?: string
-  floor?: number
+  floor?: string
   layout?: string
   area?: number
   occupancyStatus?: string
@@ -61,11 +65,21 @@ export interface SpaceUpdateDTO {
   facilities?: string[]
   risks?: string[]
   status?: string
+  safetyRating?: string
   remark?: string
 }
 
+export interface SpaceCreateDTO extends SpaceUpdateDTO {
+  name: string
+  building: string
+  floor: string
+}
+
 export interface InspectionSaveDTO {
+  requestId?: string
   spaceId: number
+  /** 检查日期 yyyy-MM-dd，缺省后端按当天记录 */
+  date?: string
   type?: string
   inspector: string
   result: string
@@ -86,6 +100,11 @@ export function getSpaceById(id: number) {
   )
 }
 
+// ===== 新增空间 =====
+export function createSpace(data: SpaceCreateDTO) {
+  return request.post<Result<void>>('/space', data)
+}
+
 // ===== 更新空间 =====
 export function updateSpace(id: number, data: SpaceUpdateDTO) {
   return request.put<Result<SpaceVO>>(`/space/${id}`, data)
@@ -97,6 +116,19 @@ export function deleteSpace(id: number) {
 }
 
 // ===== 添加检查记录 =====
-export function addInspection(data: InspectionSaveDTO) {
-  return request.post<Result<void>>('/space/inspection', data)
+export function addInspection(data: InspectionSaveDTO, before: File[] = [], after: File[] = []) {
+  if (!before.length && !after.length) return request.post<Result<SpaceVO>>('/space/inspection', data)
+  const body = new FormData()
+  body.append('record',new Blob([JSON.stringify(data)],{ type:'application/json' }))
+  before.forEach(f=>body.append('before', f))
+  after.forEach(f=>body.append('after', f))
+  return request.post<Result<SpaceVO>>('/space/inspection', body)
+}
+export function appendInspectionFiles(id: number, phase: string, files: File[]) {
+  const body = new FormData()
+  files.forEach(f=>body.append('files',f))
+  return request.post<Result<void>>('/space/inspection/'+id+'/files',body,{params:{phase}})
+}
+export function inspectionFile(id:number) {
+  return request.get<Blob>('/space/inspection/files/'+id, {responseType:'blob'})
 }

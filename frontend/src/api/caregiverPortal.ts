@@ -57,3 +57,22 @@ export function getMyElders() {
 export function getMyTasks() {
   return request.get<Result<CaregiverTask[]>>('/caregiver/portal/tasks')
 }
+
+export interface CaregiverShift {
+  id: number
+  caregiverId: number
+  caregiverName: string
+  community: string
+  workDate: string
+  shift: string
+  startTime: string | null
+  endTime: string | null
+  note: string | null
+}
+
+/** 我的排班（默认本周），用于工作台周视图 */
+export function getMySchedule(start?: string, end?: string) {
+  return request.get<Result<CaregiverShift[]>>('/caregiver/portal/schedule', {
+    params: { start, end },
+  })
+}

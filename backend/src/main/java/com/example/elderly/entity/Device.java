@@ -12,6 +12,7 @@ import java.time.LocalDateTime;
 @Data
 public class Device {
     @Schema(description = "主键ID")
+    @com.baomidou.mybatisplus.annotation.TableId(type=com.baomidou.mybatisplus.annotation.IdType.AUTO)
     private Long id;
     @Schema(description = "设备序列号")
     private String deviceSn;

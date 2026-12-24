@@ -11,7 +11,6 @@ import java.util.List;
 @Mapper
 public interface ElderCaregiverMapper extends BaseMapper<ElderCaregiver> {
 
-    @Select("SELECT DISTINCT elder_id FROM elder_caregiver WHERE is_deleted = 0 AND caregiver_id = " +
-            "(SELECT id FROM caregiver WHERE user_id = #{userId} LIMIT 1)")
+    @Select("SELECT DISTINCT r.elder_id FROM care_active_relation r JOIN care_resident e ON r.elder_id=e.id AND r.community=e.community WHERE r.user_id=#{userId}")
     List<Long> selectElderIdsByCaregiverUserId(@Param("userId") Long userId);
 }

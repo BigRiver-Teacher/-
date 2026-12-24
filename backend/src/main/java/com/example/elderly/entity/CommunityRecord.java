@@ -8,8 +8,10 @@ import java.time.LocalDateTime;
 @Schema(description = "社区联动记录表")
 @Data
 public class CommunityRecord extends BaseEntity {
-    @Schema(description = "主键ID")
-    private Long id;
+    // 历史台账存在 19 位 ID，前端必须按字符串原样回传。主键策略继承 BaseEntity.AUTO。
+    @Override
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
+    public Long getId() { return super.getId(); }
     @Schema(description = "记录编号")
     private String code;
     @Schema(description = "老人姓名")

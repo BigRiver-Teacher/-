@@ -30,6 +30,16 @@ import java.time.LocalDateTime;
     private String treatment;
     @Schema(description = "恢复状态")
     private String recoverStatus;
+    @Schema(description = "恢复日期")
+    private java.time.LocalDate recoveryDate;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private boolean recoveryDateProvided;
+
+    @com.fasterxml.jackson.annotation.JsonSetter("recoveryDate")
+    public void setRecoveryDate(java.time.LocalDate value) {
+        recoveryDate = value;
+        recoveryDateProvided = true;
+    }
     @Schema(description = "处理人姓名")
     private String handler;
 }

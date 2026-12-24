@@ -16,6 +16,8 @@ public class PushLog extends BaseEntity {
     private String elderName;
     @Schema(description = "家属电话")
     private String familyPhone;
+    private Long recipientUser;
+    private Long recipientElder;
     @Schema(description = "推送渠道: SMS/WECHAT/APP/PUSH")
     private String channel;
     @Schema(description = "推送场景")
@@ -33,6 +35,9 @@ public class PushLog extends BaseEntity {
     private Integer retryCount;
     @Schema(description = "响应结果")
     private String response;
+    private String firstFailure;
+    private LocalDateTime dueAt;
+    private String providerRequestId;
     @Schema(description = "重试历史")
     private String retryHistory;
 }

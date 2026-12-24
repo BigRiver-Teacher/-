@@ -94,7 +94,6 @@
         <span class="config-desc">拖拽左侧手柄调整顺序，配置卡片的显示、列宽和颜色</span>
       </div>
 
-      <!-- ★★★ 新增：使用 vuedraggable 包裹自定义表格，替换原 el-table ★★★ -->
       <div class="draggable-table">
         <!-- 表头 -->
         <div class="dt-header">
@@ -113,7 +112,6 @@
           handle=".drag-handle"
           ghost-class="dt-ghost"
           :animation="200"
-          @change="onCardOrderChange"
         >
           <template #item="{ element }">
             <div class="dt-row">
@@ -126,7 +124,6 @@
                   size="small"
                   placeholder="请输入卡片名称"
                   style="width: 160px"
-                  @change="onCardFieldChange"
                 />
               </span>
               <span class="dt-cell dt-icon">
@@ -138,19 +135,10 @@
                 </el-tag>
               </span>
               <span class="dt-cell dt-visible">
-                <el-switch
-                  v-model="element.visible"
-                  size="small"
-                  @change="onCardFieldChange"
-                />
+                <el-switch v-model="element.visible" size="small" />
               </span>
               <span class="dt-cell dt-colspan">
-                <el-select
-                  v-model="element.colspan"
-                  size="small"
-                  style="width: 100px"
-                  @change="onCardFieldChange"
-                >
+                <el-select v-model="element.colspan" size="small" style="width: 100px">
                   <el-option label="1列" :value="1" />
                   <el-option label="2列" :value="2" />
                   <el-option label="3列" :value="3" />
@@ -160,19 +148,13 @@
               <span class="dt-cell dt-color">
                 <div class="color-picker-wrapper">
                   <div class="color-dot" :style="{ background: element.color }"></div>
-                  <el-color-picker
-                    v-model="element.color"
-                    size="small"
-                    show-alpha
-                    @change="onCardFieldChange"
-                  />
+                  <el-color-picker v-model="element.color" size="small" show-alpha />
                 </div>
               </span>
             </div>
           </template>
         </draggable>
       </div>
-      <!-- ★★★ 拖拽表格结束 ★★★ -->
     </div>
 
     <!-- ===== 预览区域 ===== -->
@@ -181,19 +163,20 @@
         <span class="preview-title">实时预览</span>
         <span class="preview-desc">以下为配置后的看板效果</span>
       </div>
-      <!-- ★★★ 修改：使用 TransitionGroup 实现卡片平滑过渡 ★★★ -->
       <TransitionGroup name="preview-card" tag="div" class="preview-grid-container">
         <div
           v-for="card in visibleCards"
           :key="card.id"
           class="preview-card"
-          :style="{ gridColumn: `span ${card.colspan}` }"
+          :style="{ '--card-width': card.colspan }"
         >
           <div class="preview-card-icon" :style="{ background: card.color }">
             <el-icon :size="24"><component :is="card.icon" /></el-icon>
           </div>
           <div class="preview-card-info">
-            <div class="preview-card-number">{{ card.previewValue }}</div>
+            <div class="preview-card-number">
+              {{ live.managementStats.find((item) => item.id === card.id)?.value ?? '--' }}
+            </div>
             <div class="preview-card-label">{{ card.name }}</div>
           </div>
         </div>
@@ -203,11 +186,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useStatsStore } from '@/stores/statsStore'
 import { useDashboardStore } from '@/stores/dashboard'
-import { getDashboardConfig, saveDashboardConfig, resetDashboardConfig } from '@/api/custom'
-// ★★★ 新增：导入 vuedraggable ★★★
+import { saveDashboardConfig, resetDashboardConfig } from '@/api/custom'
 import draggable from 'vuedraggable'
 import {
   Grid,
@@ -229,195 +212,68 @@ import {
 // ===== 使用 Store =====
 const dashboardStore = useDashboardStore()
 
-// ===== 统计数据 =====
-const stats = reactive({
-  total: 0,
-  visible: 0,
-  hidden: 0,
-  presetCount: 0,
-})
-
-// ===== 当前预设 =====
-const currentPreset = ref('standard')
-
 // ===== 布局预设 =====
 const presets = ref([
-  { id: 'standard', name: '标准布局', desc: '4列统计卡片', layout: 'standard', count: 4 },
-  { id: 'compact', name: '紧凑布局', desc: '2列统计卡片', layout: 'compact', count: 2 },
-  { id: 'data', name: '数据优先', desc: '6列统计卡片', layout: 'data', count: 6 },
-  { id: 'simple', name: '简洁布局', desc: '3列统计卡片', layout: 'simple', count: 3 },
+  { id: 'standard', name: '标准布局', desc: '4张统计卡片', layout: 'standard', count: 4 },
+  { id: 'compact', name: '紧凑布局', desc: '2张双列卡片', layout: 'compact', count: 2 },
+  { id: 'data', name: '数据优先', desc: '6张统计卡片', layout: 'data', count: 6 },
+  { id: 'simple', name: '简洁布局', desc: '3张统计卡片', layout: 'simple', count: 3 },
 ])
 
-// ★★★ 修改：cardList 改为可写 computed，支持 vuedraggable 的 v-model ★★★
-const cardList = computed({
-  get: () => dashboardStore.cards,
-  set: (val) => {
-    // vuedraggable 拖拽后会调用此 setter，将新顺序写入 store
-    dashboardStore.cards = val
-    dashboardStore.saveConfig()
-    updateStats()
-  },
-})
-
-// ===== 可见卡片 =====
+const cardList = ref(dashboardStore.cards.map((card) => ({ ...card })))
+const live = useStatsStore()
 const visibleCards = computed(() => {
   return cardList.value.filter((card) => card.visible)
 })
 
-// ===== 更新统计数据 =====
-function updateStats() {
-  const list = cardList.value
-  stats.total = list.length
-  stats.visible = list.filter((item) => item.visible).length
-  stats.hidden = list.filter((item) => !item.visible).length
-  stats.presetCount = presets.value.length
-}
+const stats = computed(() => ({
+  total: cardList.value.length,
+  visible: visibleCards.value.length,
+  hidden: cardList.value.length - visibleCards.value.length,
+  presetCount: presets.value.length,
+}))
+const currentPreset = computed(
+  () =>
+    presets.value.find((preset) =>
+      cardList.value.every(
+        (card, i) =>
+          card.visible === i < preset.count &&
+          (!card.visible || card.colspan === (preset.id === 'compact' ? 2 : 1)),
+      ),
+    )?.id,
+)
 
-// ★★★ 新增：拖拽排序变化回调 ★★★
-function onCardOrderChange() {
-  // cardList 的 setter 已通过 v-model 自动触发，此处做额外处理
-  updateStats()
-}
-
-// ★★★ 新增：卡片字段变更（开关、列宽、颜色等）统一回调 ★★★
-function onCardFieldChange() {
-  dashboardStore.saveConfig()
-  updateStats()
-}
-
-// ===== 卡片操作（调用Store方法） =====
-function toggleVisible(row) {
-  dashboardStore.toggleVisible(row.id)
-  updateStats()
-}
-
-function setColspan(row, value) {
-  dashboardStore.setColspan(row.id, value)
-  updateStats()
-}
-
-function setColor(row, color) {
-  dashboardStore.updateCard(row.id, { color: color })
-}
-
-function setName(row, name) {
-  dashboardStore.updateCard(row.id, { name: name })
-}
-
-// ===== 应用预设 =====
-function applyPreset(id) {
-  currentPreset.value = id
+function applyPreset(id: string) {
   const preset = presets.value.find((p) => p.id === id)
-  const colMap = { standard: 1, compact: 2, data: 1, simple: 1 }
-  const visibleMap = { standard: 4, compact: 2, data: 6, simple: 3 }
-
-  cardList.value.forEach((card, index) => {
-    dashboardStore.updateCard(card.id, {
-      colspan: colMap[id] || 1,
-      visible: index < visibleMap[id],
-    })
+  if (!preset) return
+  cardList.value.forEach((card, i) => {
+    card.visible = i < preset.count
+    card.colspan = id === 'compact' ? 2 : 1
   })
-  updateStats()
-  ElMessage.success(`已切换到 ${preset.name}`)
 }
-
-// ===== 从后端加载看板配置（失败返回 false，由调用方回退） =====
-async function loadConfigFromApi(): Promise<boolean> {
-  try {
-    const res = await getDashboardConfig()
-    const data = res.data.data
-    if (!data || !Array.isArray(data.cards)) {
-      return false
-    }
-    // 字段映射：后端卡片无 value 字段，用 previewValue 兜底
-    dashboardStore.cards = data.cards.map((card) => ({
-      id: String(card.id),
-      name: card.name ?? '',
-      icon: card.icon || 'Grid',
-      type: card.type || '统计',
-      visible: card.visible !== false,
-      colspan: card.colspan || 1,
-      color: card.color || '#409eff',
-      previewValue: card.previewValue ?? 0,
-      value: card.previewValue ?? 0,
-    }))
-    return true
-  } catch (e) {
-    return false
-  }
+function populate() {
+  cardList.value = dashboardStore.cards.map((c) => ({ ...c }))
 }
-
-// ===== 组装后端保存所需的数据结构 =====
-function buildDashboardPayload() {
-  return {
-    cards: dashboardStore.cards.map((card) => ({
-      id: card.id,
-      name: card.name,
-      icon: card.icon,
-      type: card.type,
-      visible: card.visible,
-      colspan: card.colspan,
-      color: card.color,
-      previewValue: card.previewValue,
-    })),
-  }
-}
-
-// ===== 保存配置（PUT 到后端，并同步 localStorage 缓存） =====
 async function saveConfig() {
-  try {
-    await saveDashboardConfig(buildDashboardPayload())
-    dashboardStore.saveConfig()
-    ElMessage.success('看板配置已保存')
-  } catch {
-    ElMessage.error('保存失败，请稍后重试')
-  }
+  if (cardList.value.some((c) => !c.name.trim() || !c.color))
+    return ElMessage.warning('请填写卡片名称和颜色')
+  await saveDashboardConfig({ cards: cardList.value })
+  dashboardStore.apply(cardList.value)
+  populate()
+  ElMessage.success('看板已保存')
 }
-
-// ===== 恢复默认（POST 后端重置，失败时回退本地默认） =====
-function resetDefault() {
-  ElMessageBox.confirm('确定要恢复看板到默认配置吗？', '恢复默认确认', {
-    confirmButtonText: '确定恢复',
-    cancelButtonText: '取消',
-    type: 'warning',
-  })
-    .then(async () => {
-      let restored = false
-      try {
-        await resetDashboardConfig()
-        restored = await loadConfigFromApi()
-      } catch {
-        restored = false
-      }
-      if (!restored) {
-        dashboardStore.resetDefault()
-      }
-      updateStats()
-      ElMessage.success('已恢复默认配置')
-    })
-    .catch(() => {})
+async function resetDefault() {
+  if (!(await ElMessageBox.confirm('恢复默认卡片和布局？', '恢复默认').catch(() => false))) return
+  await resetDashboardConfig()
+  dashboardStore.apply()
+  populate()
+  ElMessage.success('已恢复默认看板')
 }
-
-// ===== 刷新（优先加载后端配置） =====
 async function refreshData() {
-  const ok = await loadConfigFromApi()
-  if (ok) {
-    ElMessage.success('数据已刷新')
-  } else {
-    dashboardStore.loadConfig()
-    ElMessage.warning('加载后端配置失败，已使用本地配置')
-  }
-  updateStats()
+  const [loaded] = await Promise.all([dashboardStore.loadConfig(), live.fetchManagementStats()])
+  if (loaded) populate()
 }
-
-// ===== 生命周期 =====
-onMounted(async () => {
-  const ok = await loadConfigFromApi()
-  if (!ok) {
-    dashboardStore.loadConfig()
-  }
-  updateStats()
-})
+onMounted(refreshData)
 </script>
 
 <style scoped>
@@ -649,7 +505,6 @@ onMounted(async () => {
   color: #999;
 }
 
-/* ★★★ 新增：vuedraggable 自定义表格样式 ★★★ */
 .draggable-table {
   border: 1px solid #ebeef5;
   border-radius: 8px;
@@ -793,6 +648,7 @@ onMounted(async () => {
 }
 
 .preview-card {
+  grid-column: span min(var(--card-width), var(--columns, 4));
   display: flex;
   align-items: center;
   background: #f8f9fa;
@@ -807,7 +663,6 @@ onMounted(async () => {
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
 }
 
-/* ★★★ 新增：TransitionGroup 卡片过渡动画 ★★★ */
 .preview-card-enter-active,
 .preview-card-leave-active {
   transition: all 0.4s ease;
@@ -856,6 +711,7 @@ onMounted(async () => {
     grid-template-columns: repeat(2, 1fr);
   }
   .preview-grid-container {
+    --columns: 2;
     grid-template-columns: repeat(2, 1fr);
   }
 }
@@ -880,6 +736,7 @@ onMounted(async () => {
   }
 
   .preview-grid-container {
+    --columns: 1;
     grid-template-columns: 1fr;
   }
 

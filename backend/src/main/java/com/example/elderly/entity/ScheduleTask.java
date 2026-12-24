@@ -36,10 +36,15 @@ public class ScheduleTask extends BaseEntity {
     private String handler;
     @Schema(description = "处理人账号ID(user.id)")
     private Long handlerId;
+    @Schema(description = "原指派账号，处理后保留")
+    private Long assignedUserId;
     @Schema(description = "完成时间")
     private LocalDateTime completeTime;
     @Schema(description = "备注")
     private String note;
     @Schema(description = "任务日期")
     private LocalDateTime taskDate;
+    private String businessType;
+    private Long businessId;
+    private Long initiatorId;
 }

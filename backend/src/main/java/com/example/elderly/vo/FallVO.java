@@ -20,6 +20,8 @@ import java.time.LocalDateTime;
     private LocalDateTime date;
     @Schema(description = "发生位置")
     private String location;
+    private String injuryPart;
+    private String treatment;
     @Schema(description = "原因分析")
     private String cause;
     @Schema(description = "严重程度")
@@ -30,10 +32,12 @@ import java.time.LocalDateTime;
     @Schema(description = "老人ID")
     private Long elderId;
     @Schema(description = "处理人姓名")
+    private java.time.LocalDate recoveryDate;
     private String handler;
     @Schema(description = "处理时间")
     private LocalDateTime handleTime;
     /** 处理措施 */
     @Schema(description = "备注")
     private String remark;
+    private String alertId;
 }

@@ -7,16 +7,19 @@
         日常康养日程
       </h2>
       <div class="header-actions">
-        <el-button type="success" plain @click="handleExport">
-          <el-icon><Download /></el-icon>
-          导出日程
+        <el-button type="primary" @click="dispatchVisible = true">
+          <el-icon><Plus /></el-icon>
+          下发任务
         </el-button>
+        <ReportButton kind="schedule" :schedule="criteria" :selected="selectedForExport">导出日程</ReportButton>
         <el-button type="primary" plain @click="refreshData">
           <el-icon><Refresh /></el-icon>
           刷新
         </el-button>
       </div>
     </div>
+
+    <TaskDispatchDialog v-model="dispatchVisible" @success="showDispatched" />
 
     <!-- ===== 统计卡片 ===== -->
     <div class="stats-grid">
@@ -25,8 +28,8 @@
           <el-icon><Calendar /></el-icon>
         </div>
         <div class="stat-info">
-          <div class="stat-number">{{ stats.today }}</div>
-          <div class="stat-label">今日任务</div>
+          <div class="stat-number">{{ stats.total }}</div>
+          <div class="stat-label">匹配任务</div>
         </div>
       </div>
       <div class="stat-card urgent">
@@ -44,7 +47,7 @@
         </div>
         <div class="stat-info">
           <div class="stat-number">{{ stats.pending }}</div>
-          <div class="stat-label">待执行</div>
+          <div class="stat-label">待执行及执行中</div>
         </div>
       </div>
       <div class="stat-card completed">
@@ -60,7 +63,7 @@
 
     <!-- ===== 日期导航 ===== -->
     <div class="date-nav">
-      <div class="date-nav-left">
+      <div v-if="!showAll" class="date-nav-left">
         <el-button size="small" @click="prevDay">
           <el-icon><ArrowLeft /></el-icon>
           前一天
@@ -71,14 +74,16 @@
           <el-icon><ArrowRight /></el-icon>
         </el-button>
       </div>
-      <div class="date-nav-center">
+      <div v-if="!showAll" class="date-nav-center">
         <span class="current-date">{{ currentDateDisplay }}</span>
         <span class="weekday">{{ currentWeekday }}</span>
       </div>
+      <el-date-picker v-else v-model="range" type="daterange" value-format="YYYY-MM-DD"
+        start-placeholder="开始日期" end-placeholder="结束日期" range-separator="至" style="max-width: 340px" />
       <div class="date-nav-right">
         <el-button size="small" type="primary" plain @click="showAllTasks">
           <el-icon><List /></el-icon>
-          查看全部任务
+          {{ showAll ? '返回单日' : '查看全部任务' }}
         </el-button>
       </div>
     </div>
@@ -143,7 +148,7 @@
     </div>
 
     <!-- ===== 任务列表 ===== -->
-    <div class="task-section">
+    <div class="task-section" v-loading="loading">
       <div class="task-header">
         <div class="task-title">
           <el-icon><List /></el-icon>
@@ -153,7 +158,7 @@
       </div>
 
       <!-- 空状态 -->
-      <div v-if="filteredList.length === 0" class="empty-state">
+      <div v-if="taskList.length === 0" class="empty-state">
         <el-empty description="暂无任务" />
       </div>
 
@@ -168,7 +173,7 @@
             </span>
             <span class="group-count">{{ urgentTasks.length }}</span>
           </div>
-          <div v-for="task in urgentTasks" :key="task.code" class="task-card urgent">
+          <div v-for="task in urgentTasks" :key="task.id" class="task-card urgent"><label class="export-check" @click.stop><input type="checkbox" v-model="selectedForExport" :value="task.id"/> 选中导出</label>
             <div class="task-left">
               <div class="task-icon urgent">
                 <el-icon><Warning /></el-icon>
@@ -189,7 +194,8 @@
               <div class="task-row">
                 <span class="task-time">
                   <el-icon><Clock /></el-icon>
-                  {{ task.createTime }}
+                  {{ task.taskDate || '未安排时间' }}
+                  <el-tag v-if="task.overdue" size="small" type="danger">已逾期</el-tag>
                 </span>
                 <span v-if="task.relatedAlert" class="task-related">
                   关联告警：{{ task.relatedAlert }}
@@ -201,12 +207,12 @@
             </div>
             <div class="task-right">
               <el-button
-                v-if="task.status === 'pending'"
+                v-if="['pending', 'processing'].includes(task.status)"
                 size="small"
                 type="primary"
                 @click="handleProcess(task)"
               >
-                处理
+                {{ task.businessType ? '处置流程' : '处理' }}
               </el-button>
               <el-button size="small" type="info" link @click="handleView(task)">
                 <el-icon><View /></el-icon>
@@ -221,11 +227,11 @@
           <div class="group-header">
             <span class="group-title pending">
               <el-icon><Clock /></el-icon>
-              待执行
+              待执行及执行中
             </span>
             <span class="group-count">{{ pendingTasks.length }}</span>
           </div>
-          <div v-for="task in pendingTasks" :key="task.code" class="task-card">
+          <div v-for="task in pendingTasks" :key="task.id" class="task-card"><label class="export-check" @click.stop><input type="checkbox" v-model="selectedForExport" :value="task.id"/> 选中导出</label>
             <div class="task-left">
               <div class="task-icon pending">
                 <el-icon><Clock /></el-icon>
@@ -248,7 +254,8 @@
               <div class="task-row">
                 <span class="task-time">
                   <el-icon><Clock /></el-icon>
-                  {{ task.createTime }}
+                  {{ task.taskDate || '未安排时间' }}
+                  <el-tag v-if="task.overdue" size="small" type="danger">已逾期</el-tag>
                 </span>
                 <span v-if="task.relatedAlert" class="task-related">
                   关联告警：{{ task.relatedAlert }}
@@ -260,12 +267,12 @@
             </div>
             <div class="task-right">
               <el-button
-                v-if="task.status === 'pending'"
+                v-if="['pending', 'processing'].includes(task.status)"
                 size="small"
                 type="primary"
                 @click="handleProcess(task)"
               >
-                处理
+                {{ task.businessType ? '处置流程' : '处理' }}
               </el-button>
               <el-button size="small" type="info" link @click="handleView(task)">
                 <el-icon><View /></el-icon>
@@ -280,11 +287,11 @@
           <div class="group-header">
             <span class="group-title completed">
               <el-icon><CircleCheck /></el-icon>
-              已完成
+              已完成及已取消
             </span>
             <span class="group-count">{{ completedTasks.length }}</span>
           </div>
-          <div v-for="task in completedTasks" :key="task.code" class="task-card completed">
+          <div v-for="task in completedTasks" :key="task.id" class="task-card completed"><label class="export-check" @click.stop><input type="checkbox" v-model="selectedForExport" :value="task.id"/> 选中导出</label>
             <div class="task-left">
               <div class="task-icon completed">
                 <el-icon><CircleCheck /></el-icon>
@@ -304,7 +311,8 @@
               <div class="task-row">
                 <span class="task-time">
                   <el-icon><Clock /></el-icon>
-                  {{ task.createTime }}
+                  {{ task.taskDate || '未安排时间' }}
+                  <el-tag v-if="task.overdue" size="small" type="danger">已逾期</el-tag>
                 </span>
                 <span v-if="task.completeTime" class="task-complete-time">
                   完成时间：{{ task.completeTime }}
@@ -508,6 +516,10 @@
             <span class="detail-value">{{ detailTask.triggerReason }}</span>
           </div>
           <div class="detail-item">
+            <span class="detail-label">执行时间</span>
+            <span class="detail-value">{{ detailTask.taskDate }}</span>
+          </div>
+          <div class="detail-item">
             <span class="detail-label">创建时间</span>
             <span class="detail-value">{{ detailTask.createTime }}</span>
           </div>
@@ -544,7 +556,7 @@
       <template #footer>
         <el-button @click="detailVisible = false">关闭</el-button>
         <el-button
-          v-if="detailTask?.status === 'pending'"
+          v-if="detailTask && ['pending', 'processing'].includes(detailTask.status)"
           type="primary"
           @click="
             () => {
@@ -561,7 +573,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import ReportButton from '@/components/ReportButton.vue'
+const selectedForExport=ref<(number|string)[]>([])
+
+import { ref, reactive, computed, watch, nextTick, onActivated, onDeactivated } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   Calendar,
@@ -577,16 +592,27 @@ import {
   ArrowLeft,
   ArrowRight,
   Edit,
+  Plus,
 } from '@element-plus/icons-vue'
-import { getScheduleTasks, getScheduleTaskById, processScheduleTask } from '@/api/schedule'
+import { useRouter } from 'vue-router'
+import { TASK_TYPES } from '@/utils/scheduleTypes'
+import { getScheduleStats, getScheduleTasks, getScheduleTaskById, processScheduleTask } from '@/api/schedule'
+import { statusText } from '@/utils/statusText'
+import TaskDispatchDialog from '@/components/TaskDispatchDialog.vue'
+
+// ===== 任务下发 =====
+const dispatchVisible = ref(false)
 
 // ===== 当前日期 =====
 const currentDate = ref(new Date())
 const showAll = ref(false)
+const range = ref<string[] | null>(null)
+const loading = ref(false)
+const router = useRouter()
 
 // ===== 统计数据 =====
 const stats = reactive({
-  today: 0,
+  total: 0,
   urgent: 0,
   pending: 0,
   completed: 0,
@@ -606,6 +632,8 @@ const filterForm = reactive({
 
 const typeOptions = [
   { label: '全部', value: '' },
+  ...TASK_TYPES,
+  { label: '告警回访', value: 'FOLLOW' },
   { label: '数据复核', value: '数据复核' },
   { label: '设备巡检', value: '设备巡检' },
   { label: '设备佩戴检查', value: '设备佩戴检查' },
@@ -656,16 +684,6 @@ const currentWeekday = computed(() => {
   return weekdays[currentDate.value.getDay()]
 })
 
-const dateStr = computed(() => {
-  const d = currentDate.value
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-})
-
-// ===== 获取当天任务 =====
-const todayTasks = computed(() => {
-  return taskList.value.filter((task) => task.createTime.startsWith(dateStr.value))
-})
-
 // ===== 字段映射 =====
 function formatDateTime(value) {
   if (!value) return ''
@@ -676,11 +694,12 @@ function mapTask(item) {
   return {
     id: item.id,
     code: item.taskCode,
-    taskType: item.taskType,
+    businessType: item.businessType,
+    taskType: typeOptions.find(t => t.value === item.taskType)?.label || item.taskType,
     elderName: item.elderName || '',
     location: item.location || '',
-    priority: item.priority,
-    status: item.taskStatus,
+    priority: item.priority?.toLowerCase(),
+    status: item.taskStatus?.toLowerCase(),
     triggerReason: item.triggerReson,
     createTime: formatDateTime(item.createTime),
     relatedAlert: item.relateAlertCode || '',
@@ -689,77 +708,70 @@ function mapTask(item) {
     handler: item.handler || '',
     completeTime: formatDateTime(item.completeTime),
     note: item.note || '',
-    taskDate: item.taskDate,
+    taskDate: formatDateTime(item.taskDate),
+    overdue: !!item.taskDate && ['processing', 'pending'].includes(item.taskStatus?.toLowerCase()) &&
+      new Date(item.taskDate).getTime() < Date.now(),
   }
 }
 
-// ===== 加载数据（按日期） =====
+const total = computed(() => stats.total)
+const criteria = computed(() => ({
+  ...(showAll.value ? { startDate: range.value?.[0], endDate: range.value?.[1] } : { date: currentDateDisplay.value }),
+  taskType: filterForm.taskType || undefined,
+  taskStatus: filterForm.status || undefined,
+  elderName: filterForm.elderName.trim() || undefined,
+}))
+let requestId = 0
 async function loadData() {
+  const current = ++requestId
+  loading.value = true
   try {
-    const res = await getScheduleTasks({ date: dateStr.value, page: 1, size: 1000 })
-    const data = res.data.data
-    taskList.value = (data.list || []).map(mapTask)
-    updateStats()
+    const [rows, summary] = await Promise.all([
+      getScheduleTasks({ ...criteria.value, page: currentPage.value, size: pageSize.value }),
+      getScheduleStats(criteria.value),
+    ])
+    if (current !== requestId) return false
+    Object.assign(stats, summary.data.data)
+    taskList.value = rows.data.data.list.map(mapTask)
+    currentPage.value = Math.min(currentPage.value, Math.max(1, Math.ceil(stats.total / pageSize.value)))
+    return true
   } catch {
-    // 错误已由响应拦截器统一提示
+    if (current === requestId) {
+      taskList.value = []
+      Object.assign(stats, { total: 0, pending: 0, urgent: 0, completed: 0 })
+    }
+    return false
+  } finally {
+    if (current === requestId) loading.value = false
   }
 }
-
-// ===== 更新统计数据 =====
-function updateStats() {
-  const list = todayTasks.value
-  stats.today = list.length
-  stats.urgent = list.filter(
-    (item) =>
-      item.priority === 'urgent' && item.status !== 'completed' && item.status !== 'cancelled',
-  ).length
-  stats.pending = list.filter(
-    (item) => item.status === 'pending' || item.status === 'processing',
-  ).length
-  stats.completed = list.filter((item) => item.status === 'completed').length
-}
-
-// ===== 筛选数据 =====
-const filteredList = computed(() => {
-  let list = [...todayTasks.value]
-
-  if (filterForm.taskType) {
-    list = list.filter((item) => item.taskType === filterForm.taskType)
-  }
-  if (filterForm.status) {
-    list = list.filter((item) => item.status === filterForm.status)
-  }
-  if (filterForm.elderName) {
-    list = list.filter((item) => item.elderName && item.elderName.includes(filterForm.elderName))
-  }
-
-  return list
+let timer: ReturnType<typeof setTimeout>
+watch(criteria,()=>{selectedForExport.value=[]})
+watch([criteria, pageSize], () => { currentPage.value = 1 }, { flush: 'sync' })
+watch([criteria, currentPage, pageSize], () => {
+  ++requestId
+  clearTimeout(timer)
+  timer = setTimeout(loadData, 180)
 })
-
-const total = computed(() => filteredList.value.length)
-
-const paginatedList = computed(() => {
-  const start = (currentPage.value - 1) * pageSize.value
-  const end = start + pageSize.value
-  return filteredList.value.slice(start, end)
-})
+onActivated(loadData)
+onDeactivated(() => { clearTimeout(timer); ++requestId })
 
 // ===== 按状态分组 =====
 const urgentTasks = computed(() => {
-  return paginatedList.value.filter(
+  return taskList.value.filter(
     (task) =>
       task.priority === 'urgent' && task.status !== 'completed' && task.status !== 'cancelled',
   )
 })
 
 const pendingTasks = computed(() => {
-  return paginatedList.value.filter(
-    (task) => task.status === 'pending' && task.priority !== 'urgent',
+  return taskList.value.filter(
+    (task) => ['pending', 'processing'].includes(task.status) && task.priority !== 'urgent',
   )
 })
 
 const completedTasks = computed(() => {
-  return paginatedList.value.filter(
+  return taskList.value.filter(
     (task) => task.status === 'completed' || task.status === 'cancelled',
   )
 })
@@ -769,7 +781,6 @@ function prevDay() {
   const d = new Date(currentDate.value)
   d.setDate(d.getDate() - 1)
   currentDate.value = d
-  loadData()
   currentPage.value = 1
 }
 
@@ -777,14 +788,21 @@ function nextDay() {
   const d = new Date(currentDate.value)
   d.setDate(d.getDate() + 1)
   currentDate.value = d
-  loadData()
   currentPage.value = 1
 }
 
 function today() {
   currentDate.value = new Date()
-  loadData()
   currentPage.value = 1
+}
+
+async function showDispatched(date: string) {
+  showAll.value = false
+  resetFilter()
+  currentDate.value = new Date(date + 'T00:00:00')
+  await nextTick()
+  clearTimeout(timer)
+  await loadData()
 }
 
 function showAllTasks() {
@@ -803,13 +821,7 @@ function getStatusType(status) {
 }
 
 function getStatusText(status) {
-  const map = {
-    pending: '待执行',
-    processing: '执行中',
-    completed: '已完成',
-    cancelled: '已取消',
-  }
-  return map[status] || status
+  return statusText(status, 'taskStatus')
 }
 
 function getPriorityType(priority) {
@@ -822,12 +834,7 @@ function getPriorityType(priority) {
 }
 
 function getPriorityText(priority) {
-  const map = {
-    urgent: '紧急',
-    important: '重要',
-    normal: '普通',
-  }
-  return map[priority] || priority
+  return statusText(priority, 'priority')
 }
 
 // ===== 操作函数 =====
@@ -846,6 +853,12 @@ async function handleView(task) {
 }
 
 function handleProcess(task) {
+  if (task.businessType) {
+    if (task.businessType === 'FOLLOW' && task.relatedAlert) {
+      return router.push({ path: '/care/alerts', query: { id: task.relatedAlert } })
+    }
+    return ElMessage.warning('请进入对应的业务流程处理')
+  }
   processTask.value = task
   processForm.result = ''
   processForm.note = ''
@@ -853,11 +866,9 @@ function handleProcess(task) {
   processDialogVisible.value = true
 }
 
-function handleExport() {
-  ElMessage.success('日程导出成功')
-}
 
 function resetFilter() {
+  range.value = null
   filterForm.taskType = ''
   filterForm.status = ''
   filterForm.elderName = ''
@@ -865,8 +876,7 @@ function resetFilter() {
 }
 
 async function refreshData() {
-  await loadData()
-  ElMessage.success('数据已刷新')
+  if (await loadData()) ElMessage.success('数据已刷新')
 }
 
 // ===== 提交处理 =====
@@ -876,41 +886,23 @@ async function submitProcess() {
 
   try {
     const target = processTask.value
-    if (target && target.id) {
-      await processScheduleTask(target.id, {
-        taskStatus: 'completed',
-        handleResult: processForm.result,
-        handler: '管理员',
-        note: processForm.note,
-      })
-    }
-
-    const index = taskList.value.findIndex(
-      (t) => t.code === target.code && t.createTime === target.createTime,
-    )
-
-    if (index > -1) {
-      taskList.value[index].status = 'completed'
-      taskList.value[index].result = processForm.result
-      taskList.value[index].handler = '管理员'
-      taskList.value[index].completeTime = new Date().toLocaleString('zh-CN')
-      taskList.value[index].note = processForm.note || taskList.value[index].note
-
-      ElMessage.success('任务处理完成')
-      processDialogVisible.value = false
-      updateStats()
-    }
+    if (!target?.id || target.businessType) return
+    await processScheduleTask(target.id, {
+      taskStatus: 'completed', handleResult: processForm.result, handler: '', note: processForm.note,
+    })
+    processDialogVisible.value = false
+    ElMessage.success('任务处理完成')
+    window.dispatchEvent(new Event('care-changed'))
+    await loadData()
   } catch {
     // 错误已由响应拦截器统一提示
   }
 }
 
-onMounted(() => {
-  loadData()
-})
 </script>
 
 <style scoped>
+.export-check{display:inline-flex;align-items:center;white-space:nowrap;gap:4px;font-size:13px;color:#486480;cursor:pointer;margin:4px 10px 6px 0}
 .schedule-page {
   padding: 20px;
   background-color: #f0f2f5;

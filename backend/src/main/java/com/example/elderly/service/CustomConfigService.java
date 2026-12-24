@@ -14,7 +14,7 @@ public interface CustomConfigService {
     void saveDashboardConfig(DashboardConfigDTO dto);
     void resetDashboard();
 
-    MobileConfigDTO getMobileConfig();
-    void saveMobileConfig(MobileConfigDTO dto);
-    void resetMobile();
+    MobileConfigDTO getMobileConfig(String role);
+    void saveMobileConfig(String role,MobileConfigDTO dto);
+    void resetMobile(String role);
 }

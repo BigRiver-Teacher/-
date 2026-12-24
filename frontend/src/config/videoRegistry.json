@@ -4,13 +4,13 @@
   "slots": {
     "monitor-1": {
       "label": "监控1-演示",
-      "path": "frontend/public/videos/video1.mp4",
-      "updatedAt": "2026-11-16T11:31:26.590Z"
+      "path": "frontend/public/videos/video2.mp4",
+      "updatedAt": "2026-12-13T07:40:00.000Z"
     },
     "monitor-2": {
       "label": "监控2",
-      "path": "",
-      "updatedAt": "2026-11-16T11:31:20.198Z"
+      "path": "frontend/public/videos/video3.mp4",
+      "updatedAt": "2026-12-13T07:40:00.000Z"
     }
   }
 }

@@ -15,10 +15,7 @@
           <el-icon><Refresh /></el-icon>
           刷新
         </el-button>
-        <el-button type="success" plain>
-          <el-icon><Download /></el-icon>
-          导出
-        </el-button>
+        <ReportButton kind="caregiver" :rows="filteredList" :selected="selectedForExport">导出 Excel</ReportButton>
       </div>
     </div>
 
@@ -60,6 +57,7 @@
           <div class="stat-label">男性</div>
         </div>
       </div>
+      <div class="stat-card"><div class="stat-info"><div class="stat-number">{{stats.unknown}}</div><div class="stat-label">性别未知</div></div></div>
     </div>
 
     <!-- ===== 筛选区域 ===== -->
@@ -140,12 +138,14 @@
         </div>
       </div>
 
-      <el-table :data="paginatedList" stripe style="width: 100%" row-key="id" border>
+      <el-table :data="paginatedList" :key="JSON.stringify(filterForm)" stripe style="width: 100%" row-key="id" border @selection-change="rows=>selectedForExport=rows.map(r=>r.id)">
+        <el-table-column type="selection" reserve-selection width="44"/>
         <el-table-column prop="name" label="姓名" width="100" align="center" />
+        <el-table-column label="性别" width="70" align="center"><template #default="{row}">{{genderText(row.gender)}}</template></el-table-column>
         <el-table-column prop="age" label="年龄" width="80" align="center" />
         <el-table-column prop="position" label="职位" width="140" align="center">
           <template #default="{ row }">
-            <el-tag :type="getPositionType(row.position)" size="small">{{ row.position }}</el-tag>
+            <el-tag :type="getPositionType(row.position)" size="small">{{ statusText(row.position, 'caregiverPosition') }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="phone" label="电话号码" width="150" align="center" />
@@ -156,8 +156,8 @@
         </el-table-column>
         <el-table-column prop="status" label="状态" width="100" align="center">
           <template #default="{ row }">
-            <el-tag :type="row.status === '在职' ? 'success' : 'danger'" size="small">
-              {{ row.status }}
+            <el-tag :type="statusText(row.status, 'caregiverStatus') === '离职' ? 'danger' : 'success'" size="small">
+              {{ statusText(row.status, 'caregiverStatus') }}
             </el-tag>
           </template>
         </el-table-column>
@@ -223,6 +223,7 @@
         <el-form-item label="姓名" prop="name">
           <el-input v-model="formData.name" placeholder="请输入姓名" />
         </el-form-item>
+        <el-form-item label="性别"><el-radio-group v-model="formData.gender"><el-radio v-for="v in ['MALE','FEMALE','UNKNOWN']" :key="v" :value="v">{{genderText(v)}}</el-radio></el-radio-group></el-form-item>
         <el-form-item label="年龄" prop="age">
           <el-input-number
             v-model="formData.age"
@@ -245,7 +246,7 @@
           <el-input v-model="formData.phone" placeholder="请输入电话号码" />
         </el-form-item>
         <el-form-item label="地址" prop="address">
-          <el-input v-model="formData.address" placeholder="请输入地址" />
+          <AddressInput v-model="formData.address" placeholder="请输入地址，或点击右侧地图选址" />
         </el-form-item>
         <el-form-item label="状态" prop="status">
           <el-select v-model="formData.status" placeholder="请选择状态" style="width: 100%">
@@ -263,7 +264,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import ReportButton from '@/components/ReportButton.vue'
+const selectedForExport=ref<(number|string)[]>([])
+
+import request from '@/utils/request'
+import { ref, reactive, computed, onMounted,watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   UserFilled,
@@ -281,13 +286,15 @@ import {
   Phone,
 } from '@element-plus/icons-vue'
 import { getCaregiverList, addCaregiver, updateCaregiver, deleteCaregiver } from '@/api/caregiver'
+import { statusText } from '@/utils/statusText'
+import AddressInput from '@/components/AddressInput.vue'
 
 // ===== 统计数据 =====
 const stats = reactive({
   total: 0,
   active: 0,
   female: 0,
-  male: 0,
+  male: 0,unknown:0,
 })
 
 // ===== 数据列表 =====
@@ -330,9 +337,14 @@ const STATUS_CODE_MAP = {
 // ===== 初始化数据（从后端加载） =====
 async function initData() {
   try {
-    const res = await getCaregiverList({ page: 1, size: 10000 })
-    const data = res.data.data
-    caregiverList.value = (data?.list || []).map((item) => ({
+    const rows=[]
+    for(let page=1;;page++){
+      const {data}=await getCaregiverList({page,size:300})
+      rows.push(...data.data.list)
+      if(!data.data.list.length||rows.length>=data.data.total)break
+    }
+    caregiverList.value = rows.map((item) => ({
+      gender:'UNKNOWN',
       ...item,
       position: POSITION_TEXT_MAP[item.position] || item.position,
       status: STATUS_TEXT_MAP[item.status] || item.status,
@@ -344,14 +356,13 @@ async function initData() {
 }
 
 // ===== 更新统计数据 =====
-function updateStats() {
-  const list = caregiverList.value
-  stats.total = list.length
-  stats.active = list.filter((item) => item.status === '在职').length
-  stats.female = list.filter(
-    (item) => item.name.endsWith('丽') || item.name.endsWith('芳') || item.name.endsWith('红'),
-  ).length
-  stats.male = stats.total - stats.female
+function genderText(value){return value==='MALE'?'男':value==='FEMALE'?'女':'未知'}
+let revision=0
+async function updateStats(){
+  const n=++revision
+  const params={...filterForm,status:STATUS_CODE_MAP[filterForm.status],position:POSITION_CODE_MAP[filterForm.position]}
+  const {data}=await request.get('/caregiver/stats',{params})
+  if(n===revision)Object.assign(stats,data.data)
 }
 
 // ===== 筛选条件 =====
@@ -388,6 +399,7 @@ const isEdit = ref(false)
 const editId = ref(null)
 
 const formData = reactive({
+  gender:'UNKNOWN',
   name: '',
   age: undefined as number | undefined,
   position: '',
@@ -414,7 +426,7 @@ const filteredList = computed(() => {
     list = list.filter((item) => item.name.includes(filterForm.name))
   }
   if (filterForm.phone) {
-    list = list.filter((item) => item.phone.includes(filterForm.phone))
+    list = list.filter((item) => item.phone?.includes(filterForm.phone))
   }
   if (filterForm.position) {
     list = list.filter((item) => item.position === filterForm.position)
@@ -426,6 +438,7 @@ const filteredList = computed(() => {
   return list
 })
 
+watch(filterForm,()=>{currentPage.value=1;updateStats()})
 const total = computed(() => filteredList.value.length)
 
 const paginatedList = computed(() => {
@@ -453,7 +466,7 @@ function handleAdd() {
   dialogTitle.value = '添加陪护人员'
   Object.assign(formData, {
     name: '',
-    age: '',
+    age: '',gender:'UNKNOWN',
     position: '',
     phone: '',
     address: '',
@@ -467,7 +480,7 @@ function handleEdit(row) {
   isEdit.value = true
   editId.value = row.id
   dialogTitle.value = '编辑陪护人员'
-  Object.assign(formData, row)
+  Object.assign(formData, row,{gender:row.gender||'UNKNOWN'})
   dialogVisible.value = true
 }
 
@@ -505,7 +518,7 @@ async function submitForm() {
 
     const payload = {
       name: formData.name,
-      age: Number(formData.age),
+      age: Number(formData.age),gender:formData.gender||'UNKNOWN',
       position: POSITION_CODE_MAP[formData.position] || formData.position,
       phone: formData.phone,
       address: formData.address,
@@ -532,6 +545,7 @@ async function submitForm() {
 onMounted(() => {
   initData()
 })
+watch(filterForm,()=>{selectedForExport.value=[]},{deep:true})
 </script>
 
 <style scoped>
@@ -572,7 +586,7 @@ onMounted(() => {
 /* ===== 统计卡片 ===== */
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 16px;
   margin-bottom: 20px;
 }

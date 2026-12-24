@@ -17,14 +17,33 @@ import java.util.stream.Collectors;
 
 @Service
 public class NotificationServiceImpl implements NotificationService {
-    @Resource
-    private NotificationMapper notificationMapper;
+    @Resource private NotificationMapper notificationMapper;
+    @Resource private org.springframework.jdbc.core.JdbcTemplate db;
+
+    @Override
+    @org.springframework.transaction.annotation.Transactional
+    public int publish(com.example.elderly.dto.NotificationPublishDTO dto, Long senderId) {
+        if (!List.of("all","family","admin","staff","caregiver","expert","supervisor","elder").contains(dto.getTarget())
+                || !List.of("system","warning","notice").contains(dto.getType()))
+            throw new com.example.elderly.common.exception.BusinessException(400,"通知范围或类型无效");
+        String type=switch(dto.getType()){case "warning" -> "ALERT";case "notice" -> "REMINDER";default -> "SYSTEM";};
+        int count=db.update("""
+            INSERT INTO notification(user_id,title,content,type,`read`,create_time)
+            SELECT id,?,?,?,0,NOW() FROM user WHERE deleted=0 AND status='active'
+            AND role IN ('admin','staff','expert','supervisor','caregiver','elder')
+            AND (?='all' OR role=? OR (?='family' AND role='elder' AND id IN
+              (SELECT family_user_id FROM elder_family WHERE is_deleted=0)))
+            """,dto.getTitle(),dto.getContent(),type,dto.getTarget(),dto.getTarget(),dto.getTarget());
+        db.update("INSERT INTO notification_publication(publisher_id,title,kind,target,recipients,result) VALUES(?,?,?,?,?,?)",
+                senderId,dto.getTitle(),dto.getType(),dto.getTarget(),count,count>0?"SENT":"EMPTY");
+        return count;
+    }
     @Override
     public PageVO<NotificationVO> listNotification(Long userId, Integer pageNum, Integer pageSize) {
         Page<Notification> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<Notification> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(Notification::getUserId,userId)
-                .orderByDesc(Notification::getCreateTime);
+                .orderByDesc(Notification::getCreateTime).orderByDesc(Notification::getId);
         Page<Notification> dataPage = notificationMapper.selectPage(page, wrapper);
         List<NotificationVO> voList = dataPage.getRecords().stream().map(item -> {
             NotificationVO vo = new NotificationVO();

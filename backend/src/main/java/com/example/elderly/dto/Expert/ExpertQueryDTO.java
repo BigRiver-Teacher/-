@@ -1,12 +1,12 @@
 package com.example.elderly.dto.Expert;
 
-import com.baomidou.mybatisplus.extension.plugins.pagination.PageDTO;
+import com.example.elderly.dto.PageQueryDTO;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 @Data
 @Schema(description = "专家查询条件")
-    public class ExpertQueryDTO extends PageDTO {
+    public class ExpertQueryDTO extends PageQueryDTO {
     @Schema(description = "姓名")
     private String name;
     @Schema(description = "职称")

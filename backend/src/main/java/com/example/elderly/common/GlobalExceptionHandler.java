@@ -11,6 +11,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -86,7 +87,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<Result<String>> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
         String name = e.getName() == null ? "参数" : e.getName();
-        log.warn("参数类型不匹配: {}={}", name, e.getValue());
+        log.warn("参数类型不匹配: {}", name);
         Result<String> result = Result.fail(400, "参数 " + name + " 格式不正确");
         return ResponseEntity.status(400).body(result);
     }
@@ -103,6 +104,24 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(400).body(result);
     }
 
+    /**
+     * 上传文件超过大小限制 — HTTP 400
+     * 由 spring.servlet.multipart.max-file-size 触发，需在 RuntimeException 兜底前优先匹配，
+     * 否则会返回 500「服务器内部错误」，用户无法判断是文件过大。
+     */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<Result<String>> handleMaxUploadSize(MaxUploadSizeExceededException e) {
+        log.warn("上传文件超过大小限制: {}", e.getMessage());
+        Result<String> result = Result.fail(400, "上传文件超过大小限制，请压缩后重试");
+        return ResponseEntity.status(400).body(result);
+    }
+
+    @ExceptionHandler({org.springframework.http.converter.HttpMessageNotReadableException.class,
+            org.springframework.web.multipart.support.MissingServletRequestPartException.class})
+    public ResponseEntity<Result<String>> handleInvalidBody(Exception ignored) {
+        return ResponseEntity.badRequest().body(Result.fail(400, "请求参数缺失或格式不正确，请检查日期、编号和必填项"));
+    }
+
     // ==================== 数据库异常 ====================
 
     /**
@@ -110,7 +129,7 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler({SQLException.class, SQLSyntaxErrorException.class, DataAccessException.class})
     public ResponseEntity<Result<String>> handleSqlException(Exception e) {
-        log.error("数据库异常: {}", e.getMessage(), e);
+        log.error("数据库异常 {}: {}", e.getClass().getSimpleName(), e.getMessage(), e);
         return ResponseEntity.status(500)
                 .body(Result.fail(ResultCodeEnum.INTERNAL_ERROR.getCode(), "数据库查询异常"));
     }
@@ -183,6 +202,7 @@ public class GlobalExceptionHandler {
             case 401 -> 401;
             case 403 -> 403;
             case 404 -> 404;
+            case 409 -> 409;
             case 429 -> 429;   // 验证码发送限流
             case 500 -> 500;
             default  -> 500;

@@ -48,6 +48,8 @@ def draw_skeleton(
     confidence_threshold: float = 0.3,
     thickness: int = 2,
     point_radius: int = 4,
+    bbox: tuple[float, float, float, float] | None = None,
+    max_edge_ratio: float = 0.8,
 ) -> np.ndarray:
     """Draw skeleton on frame from COCO keypoints.
 
@@ -58,6 +60,11 @@ def draw_skeleton(
         confidence_threshold: Minimum confidence to draw a keypoint/connection.
         thickness: Line thickness.
         point_radius: Radius of keypoint circles.
+        bbox: Optional person box. When given, bone segments longer than
+            ``max_edge_ratio`` times the box diagonal are dropped — a single
+            low-confidence keypoint that slipped to another body otherwise
+            draws a long "crossover" line between two people.
+        max_edge_ratio: Max allowed bone length as a fraction of box diagonal.
 
     Returns:
         The frame with skeleton drawn.
@@ -65,12 +72,27 @@ def draw_skeleton(
     if keypoints is None or len(keypoints) == 0:
         return frame
 
+    max_edge = None
+    if bbox is not None:
+        try:
+            bw = float(bbox[2]) - float(bbox[0])
+            bh = float(bbox[3]) - float(bbox[1])
+            if bw > 0 and bh > 0:
+                max_edge = (bw * bw + bh * bh) ** 0.5 * max_edge_ratio
+        except (TypeError, ValueError, IndexError):
+            max_edge = None
+
     # Draw connections
     for i, j in COCO_SKELETON:
         if i >= len(keypoints) or j >= len(keypoints):
             continue
         if keypoints[i][2] < confidence_threshold or keypoints[j][2] < confidence_threshold:
             continue
+        if max_edge is not None:
+            dx = float(keypoints[i][0]) - float(keypoints[j][0])
+            dy = float(keypoints[i][1]) - float(keypoints[j][1])
+            if (dx * dx + dy * dy) ** 0.5 > max_edge:
+                continue
         pt1 = (int(keypoints[i][0]), int(keypoints[i][1]))
         pt2 = (int(keypoints[j][0]), int(keypoints[j][1]))
         cv2.line(frame, pt1, pt2, color, thickness)

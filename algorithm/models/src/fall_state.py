@@ -9,10 +9,18 @@ FALL_STATES = {"falling", "fallen"}
 
 @dataclass(frozen=True)
 class FallStateDecision:
-    """The label that is safe to display for one current observation."""
+    """The label that is safe to display for one current observation.
+
+    The counters are copied out read-only so the HUD can explain the gate
+    without duplicating or mutating its counting rules.
+    """
 
     display_state: str
     is_confirmed: bool
+    confirmation_count: int = 0
+    confirmation_required: int = 3
+    release_count: int = 0
+    release_required: int = 3
 
 
 @dataclass
@@ -48,9 +56,15 @@ class FallStateGate:
             if state.normal_frames >= self.release_frames:
                 state.confirmed = False
 
-        if state.confirmed and is_fall:
-            return FallStateDecision(raw_state, True)
-        return FallStateDecision("normal", state.confirmed)
+        display_state = raw_state if (state.confirmed and is_fall) else "normal"
+        return FallStateDecision(
+            display_state=display_state,
+            is_confirmed=state.confirmed,
+            confirmation_count=state.fall_frames,
+            confirmation_required=self.confirmation_frames,
+            release_count=state.normal_frames,
+            release_required=self.release_frames,
+        )
 
     def discard_missing(self, visible_person_ids: set[int]) -> None:
         """Forget local state whenever a logical person is no longer visible."""

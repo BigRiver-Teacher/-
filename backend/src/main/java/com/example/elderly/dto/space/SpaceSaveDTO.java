@@ -13,6 +13,8 @@ import java.util.List;
 public class SpaceSaveDTO {
     @Schema(description = "ID，编辑传，新增不传")
     private Long id;
+    @Schema(description = "空间编号，如 A-101；不传则后端生成")
+    private String code;
     @NotBlank(message = "空间名称不能为空")
     @Schema(description = "空间名称")
     private String name;
@@ -28,6 +30,8 @@ public class SpaceSaveDTO {
     private Double area;
     @Schema(description = "入住状态 occupied/vacant")
     private String occupancyStatus;
+    @Schema(description = "入住老人姓名")
+    private String elderName;
     @Schema(description = "入住老人ID")
     private Long elderId;
     @Schema(description = "入住时间")

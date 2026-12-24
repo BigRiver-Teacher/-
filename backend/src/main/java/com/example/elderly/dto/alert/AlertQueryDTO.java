@@ -10,6 +10,7 @@ import java.time.LocalDateTime;
     public class AlertQueryDTO extends PageQueryDTO {
     @Schema(description = "告警类型")
     private String alertType;
+    private boolean archived;
     @Schema(description = "告警级别")
     private String level;
     @Schema(description = "执行状态")

@@ -8,6 +8,10 @@
     table-title="服务对象列表"
   >
     <template #header-actions>
+      <el-button type="primary" @click="openCreate">
+        <el-icon><Plus /></el-icon>
+        新建档案
+      </el-button>
       <el-button plain @click="loadList">
         <el-icon><Refresh /></el-icon>
         刷新
@@ -43,6 +47,67 @@
     </template>
 
     <template #dialogs>
+      <!-- 新建健康档案：专家可自主为服务对象建档 -->
+      <el-dialog v-model="createVisible" title="新建老人健康档案" width="620px" :close-on-click-modal="false">
+        <el-form label-width="90px">
+          <el-row :gutter="12">
+            <el-col :span="12">
+              <el-form-item label="姓名" required>
+                <el-input v-model="createForm.name" placeholder="请输入老人姓名" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
+              <el-form-item label="性别">
+                <el-select v-model="createForm.gender" style="width: 100%">
+                  <el-option label="男" value="MALE" />
+                  <el-option label="女" value="FEMALE" />
+                </el-select>
+              </el-form-item>
+            </el-col>
+          </el-row>
+          <el-row :gutter="12">
+            <el-col :span="12">
+              <el-form-item label="年龄">
+                <el-input-number v-model="createForm.age" :min="50" :max="120" style="width: 100%" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
+              <el-form-item label="手机号">
+                <el-input v-model="createForm.phone" placeholder="选填" />
+              </el-form-item>
+            </el-col>
+          </el-row>
+          <el-row :gutter="12">
+            <el-col :span="12">
+              <el-form-item label="民族">
+                <el-input v-model="createForm.ethnicity" placeholder="选填" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
+              <el-form-item label="居住类型">
+                <el-select v-model="createForm.residenceType" style="width: 100%">
+                  <el-option label="长期居住" value="PERMANENT" />
+                  <el-option label="临时居住" value="TEMPORARY" />
+                </el-select>
+              </el-form-item>
+            </el-col>
+          </el-row>
+          <el-form-item label="身份证号">
+            <el-input v-model="createForm.idCard" placeholder="选填" />
+          </el-form-item>
+          <el-form-item label="家庭住址">
+            <AddressInput v-model="createForm.address" placeholder="选填，或点击右侧地图选址" />
+          </el-form-item>
+          <el-form-item label="备注">
+            <el-input v-model="createForm.remark" type="textarea" :rows="2" placeholder="既往病史、过敏史等" />
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="createVisible = false">取消</el-button>
+          <el-button type="primary" :loading="submitting" @click="submitCreate">保存档案</el-button>
+        </template>
+      </el-dialog>
+
       <el-dialog v-model="detailVisible" title="老人详情" width="720px">
         <el-tabs v-model="activeTab">
           <el-tab-pane label="基本信息" name="base">
@@ -64,7 +129,9 @@
               <el-table-column prop="recordTime" label="时间" width="150">
                 <template #default="{ row }">{{ fmt(row.recordTime) }}</template>
               </el-table-column>
-              <el-table-column prop="noteType" label="类型" width="100" />
+              <el-table-column label="类型" width="100">
+                <template #default="{ row }">{{ statusText(row.noteType, 'healthNoteType') }}</template>
+              </el-table-column>
               <el-table-column prop="recorder" label="记录人" width="100" />
               <el-table-column prop="content" label="内容" show-overflow-tooltip />
             </el-table>
@@ -79,6 +146,9 @@
               <el-table-column prop="cause" label="原因" show-overflow-tooltip />
             </el-table>
           </el-tab-pane>
+          <el-tab-pane label="用药与日程" name="plan">
+            <ElderPlanBoard :elder-id="detail.id ? Number(detail.id) : null" :elder-name="detail.name" />
+          </el-tab-pane>
         </el-tabs>
       </el-dialog>
     </template>
@@ -87,11 +157,16 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { Refresh } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { Plus, Refresh } from '@element-plus/icons-vue'
 import ListManagePage from '@/components/ListManagePage.vue'
-import { getElderList, type ElderVO } from '@/api/elder'
+import ElderPlanBoard from '@/components/ElderPlanBoard.vue'
+import AddressInput from '@/components/AddressInput.vue'
+import { getElderList, addElder, type ElderVO } from '@/api/elder'
 import { getHealthNoteList, type HealthNote } from '@/api/healthNote'
 import { getFallList, type FallVO } from '@/api/fall'
+import { statusText as dictText } from '@/utils/statusText'
+import { statusText } from '@/utils/statusText'
 
 const elderList = ref<ElderVO[]>([])
 const loading = ref(false)
@@ -103,8 +178,66 @@ const activeTab = ref('base')
 const healthNotes = ref<HealthNote[]>([])
 const fallRecords = ref<FallVO[]>([])
 
-const genderText = (g?: string) => ({ MALE: '男', FEMALE: '女' }[g as string] || g || '-')
-const residenceText = (r?: string) => ({ PERMANENT: '长期居住', TEMPORARY: '临时居住' }[r as string] || r || '-')
+const createVisible = ref(false)
+const submitting = ref(false)
+const createForm = ref({
+  name: '',
+  gender: 'MALE',
+  age: 70,
+  phone: '',
+  ethnicity: '汉族',
+  residenceType: 'PERMANENT',
+  idCard: '',
+  address: '',
+  remark: '',
+})
+
+function openCreate() {
+  createForm.value = {
+    name: '',
+    gender: 'MALE',
+    age: 70,
+    phone: '',
+    ethnicity: '汉族',
+    residenceType: 'PERMANENT',
+    idCard: '',
+    address: '',
+    remark: '',
+  }
+  createVisible.value = true
+}
+
+async function submitCreate() {
+  const f = createForm.value
+  if (!f.name.trim()) {
+    ElMessage.warning('请填写老人姓名')
+    return
+  }
+  submitting.value = true
+  try {
+    await addElder({
+      name: f.name.trim(),
+      gender: f.gender,
+      age: f.age,
+      phone: f.phone,
+      ethnicity: f.ethnicity,
+      residenceType: f.residenceType,
+      idCard: f.idCard,
+      address: f.address,
+      remark: f.remark,
+    })
+    ElMessage.success('档案已创建')
+    createVisible.value = false
+    await loadList()
+  } catch (e: any) {
+    ElMessage.error(e?.message || '保存失败，请稍后重试')
+  } finally {
+    submitting.value = false
+  }
+}
+
+const genderText = (g?: string) => dictText(g, 'gender')
+const residenceText = (r?: string) => dictText(r, 'residenceType')
 const fmt = (t?: string) => (t ? String(t).replace('T', ' ').slice(0, 16) : '-')
 const fmtDate = (t?: string) => (t ? String(t).slice(0, 10) : '-')
 

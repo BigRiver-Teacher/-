@@ -9,6 +9,7 @@ import java.time.LocalDateTime;
 @Data
 @Schema(description = "健康档案查询条件")
     public class HealthNoteQueryDTO extends PageQueryDTO {
+    private Long elderId;
     @Schema(description = "老人姓名")
     private String elderName;
     @Schema(description = "备注类型")

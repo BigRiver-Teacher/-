@@ -29,5 +29,6 @@ import java.time.LocalDateTime;
     @Schema(description = "恢复状态")
     private String recoverStatus;
     @Schema(description = "处理人姓名")
+    private java.time.LocalDate recoveryDate;
     private String handler;
 }

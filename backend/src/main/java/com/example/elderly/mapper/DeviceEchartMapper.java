@@ -20,15 +20,15 @@ public interface DeviceEchartMapper {
     List<EchartPieDTO> selectOnlineTrendRaw();
 
     @Select("SELECT DATE_FORMAT(alert_time,'%m-%d') name, COUNT(1) value FROM alert " +
-            "WHERE alert_time >= DATE_SUB(CURDATE(), INTERVAL 6 DAY) GROUP BY DATE_FORMAT(alert_time,'%m-%d') ORDER BY MAX(alert_time)")
+            "WHERE is_deleted=0 AND archived_at IS NULL AND alert_time >= DATE_SUB(CURDATE(), INTERVAL 6 DAY) GROUP BY DATE_FORMAT(alert_time,'%m-%d') ORDER BY MAX(alert_time)")
     List<EchartPieDTO> selectAlertTrendRaw();
 
-    @Select("SELECT alert_type name, COUNT(1) value FROM alert GROUP BY alert_type")
+    @Select("SELECT alert_type name, COUNT(1) value FROM alert WHERE is_deleted=0 AND archived_at IS NULL GROUP BY alert_type")
     List<EchartPieDTO> selectFaultRaw();
 
     @Select("SELECT COUNT(1) FROM device WHERE bind_elder_id IS NOT NULL")
     Integer selectBoundDeviceCount();
 
-    @Select("SELECT COUNT(1) FROM alert WHERE alert_time >= CURDATE() AND is_deleted = 0")
+    @Select("SELECT COUNT(1) FROM alert WHERE alert_time >= CURDATE() AND alert_time < CURDATE()+INTERVAL 1 DAY AND is_deleted=0 AND archived_at IS NULL")
     Integer selectTodayAlertCount();
 }

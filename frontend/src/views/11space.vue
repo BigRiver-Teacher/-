@@ -11,10 +11,7 @@
           <el-icon><Plus /></el-icon>
           添加空间
         </el-button>
-        <el-button type="success" plain @click="handleExport">
-          <el-icon><Download /></el-icon>
-          导出报表
-        </el-button>
+        <ReportButton kind="space" :rows="filteredList" :selected="selectedForExport">导出 Excel</ReportButton>
         <el-button type="primary" plain @click="refreshData">
           <el-icon><Refresh /></el-icon>
           刷新
@@ -165,6 +162,7 @@
       <div v-else class="card-list">
         <div v-for="item in paginatedList" :key="item.code" class="space-card" :class="item.status">
           <div class="card-left">
+            <label class="export-check" @click.stop><input type="checkbox" v-model="selectedForExport" :value="item.id"/> 选中导出</label>
             <div class="card-icon" :class="getSafetyRatingClass(item.safetyRating)">
               {{ item.safetyRating }}
             </div>
@@ -185,7 +183,7 @@
             <div class="card-row">
               <span class="card-detail">
                 <el-icon><OfficeBuilding /></el-icon>
-                {{ item.building }} {{ item.floor }}层
+                {{ item.building }} {{ String(item.floor).replace(/层$/, '') }}层
               </span>
               <span class="card-detail">
                 <el-icon><HomeFilled /></el-icon>
@@ -239,7 +237,7 @@
               <span class="card-detail">
                 {{ item.lastInspection || '暂无' }}
                 <span v-if="item.lastInspectionResult" class="card-sub">
-                  结果：{{ item.lastInspectionResult }}
+                  结果：{{ statusText(item.lastInspectionResult,'inspectionResult') }}
                 </span>
               </span>
               <span class="card-label" style="margin-left: 20px">下次检查：</span>
@@ -338,7 +336,7 @@
             </div>
             <div class="detail-item">
               <span class="detail-label">楼层</span>
-              <span class="detail-value">{{ detailData.floor }} 层</span>
+              <span class="detail-value">{{ String(detailData.floor).replace(/层$/, '') }} 层</span>
             </div>
             <div class="detail-item">
               <span class="detail-label">户型</span>
@@ -402,10 +400,12 @@
                 class="inspection-record"
               >
                 <span class="inspection-date">{{ record.date }}</span>
-                <el-tag :type="record.result === '合格' ? 'success' : 'danger'" size="small">
-                  {{ record.result }}
+                <el-tag :type="statusText(record.result, 'inspectionResult') === '合格' ? 'success' : 'danger'" size="small">
+                  {{ statusText(record.result, 'inspectionResult') }}
                 </el-tag>
                 <span class="inspection-person">{{ record.inspector }}</span>
+                <span>{{ record.issue }}</span>
+                <InspectionFiles :record="record" @refresh="handleView(detailData)" />
               </div>
             </div>
             <span v-else style="color: #ccc">暂无检查记录</span>
@@ -455,12 +455,12 @@
         <el-row :gutter="20">
           <el-col :span="12">
             <el-form-item label="楼栋" prop="building">
-              <el-select v-model="formData.building" placeholder="请选择楼栋" style="width: 100%">
+              <el-select v-model="formData.building" placeholder="请选择楼栋" style="width: 100%" @change="refreshCode">
                 <el-option
-                  v-for="item in buildingOptions"
-                  :key="item.value"
-                  :label="item.label"
-                  :value="item.value"
+                  v-for="item in buildingChoices"
+                  :key="item"
+                  :label="item"
+                  :value="item"
                 />
               </el-select>
             </el-form-item>
@@ -473,6 +473,7 @@
                 :max="30"
                 style="width: 100%"
                 controls-position="right"
+                @change="refreshCode"
               />
             </el-form-item>
           </el-col>
@@ -507,12 +508,12 @@
           </el-radio-group>
         </el-form-item>
         <el-form-item v-if="formData.occupancyStatus === 'occupied'" label="入住老人">
-          <el-select v-model="formData.elderName" placeholder="请选择入住老人" style="width: 100%">
+          <el-select v-model="chosenId" filterable placeholder="请选择入住老人" style="width: 100%">
             <el-option
               v-for="item in elderOptions"
-              :key="item.value"
-              :label="item.label"
-              :value="item.value"
+              :key="item.id"
+              :label="item.name + ' · #' + item.id"
+              :value="item.id"
             />
           </el-select>
         </el-form-item>
@@ -583,9 +584,9 @@
             placeholder="请选择检查结果"
             style="width: 100%"
           >
-            <el-option label="合格" value="合格" />
-            <el-option label="不合格" value="不合格" />
-            <el-option label="需整改" value="需整改" />
+            <el-option label="合格" value="PASS" />
+            <el-option label="不合格" value="FAIL" />
+            <el-option label="需整改" value="NEED_FIX" />
           </el-select>
         </el-form-item>
         <el-form-item label="问题描述">
@@ -616,34 +617,29 @@
             style="width: 100%"
           />
         </el-form-item>
-        <el-form-item label="附件">
-          <el-upload
-            action="#"
-            :auto-upload="false"
-            :limit="3"
-            multiple
-            accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
-          >
-            <el-button size="small">
-              <el-icon><Upload /></el-icon>
-              上传附件
-            </el-button>
-            <template #tip>
-              <div style="font-size: 12px; color: #999">支持 PDF、图片格式，单个文件不超过10MB</div>
-            </template>
+        <el-form-item v-for="phase in phases" :key="phase.key" :label="phase.label">
+          <el-upload v-model:file-list="uploads[phase.key]" :auto-upload="false" :limit="3" multiple
+            :on-exceed="() => ElMessage.warning('每组最多3个附件')" accept=".pdf,.jpg,.jpeg,.png">
+            <el-button size="small"><el-icon><Upload /></el-icon>上传附件</el-button>
           </el-upload>
         </el-form-item>
+        <small>支持 JPG、PNG、PDF，每组限3个，单个不超过10 MB，合计小于20 MB。</small>
+        <el-alert v-if="inspectionError" :title="inspectionError" type="error" :closable="false" />
       </el-form>
       <template #footer>
         <el-button @click="inspectionDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitInspection">确认添加</el-button>
+        <el-button type="primary" :loading="saving" @click="submitInspection">确认添加</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { watch } from 'vue'
+import ReportButton from '@/components/ReportButton.vue'
+const selectedForExport=ref<(number|string)[]>([])
+
+import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   House,
@@ -664,15 +660,29 @@ import {
   List,
   Upload,
 } from '@element-plus/icons-vue'
-import { getSpaceList, getSpaceById, updateSpace, deleteSpace, addInspection } from '@/api/space'
+import { getSpaceById, createSpace, updateSpace, deleteSpace, addInspection } from '@/api/space'
+import { statusText } from '@/utils/statusText'
+import { formatDateTime } from '@/utils/serializedFields'
+import InspectionFiles from '@/components/InspectionFiles.vue'
+import { getElderList, type ElderVO } from '@/api/elder'
+import type { UploadUserFile } from 'element-plus'
+import { mapSpace, useSpaceData } from '@/composables/useSpaceData'
 
-// ===== 统计数据 =====
-const stats = reactive({
-  total: 0,
-  occupied: 0,
-  vacant: 0,
-  safeRooms: 0,
-})
+const {
+  stats,
+  spaceList,
+  filterForm,
+  currentPage,
+  pageSize,
+  buildingChoices,
+  buildingOptions,
+  floorOptions,
+  filteredList,
+  total,
+  paginatedList,
+  loadData,
+  updateStats,
+} = useSpaceData()
 
 // ===== 所有适老化配置 =====
 const allFacilities = [
@@ -686,71 +696,14 @@ const allFacilities = [
   { key: '无障碍设施', label: '无障碍设施' },
 ]
 
-// ===== 数据来源：后端 API（GET /space/list） =====
-
-// ===== 数据列表 =====
-const spaceList = ref([])
-
-// ===== 筛选条件 =====
-const filterForm = reactive({
-  building: '',
-  floor: '',
-  occupancyStatus: '',
-  safetyRating: '',
-  elderName: '',
-})
-
-const buildingOptions = [
-  { label: '全部', value: '' },
-  { label: '3栋', value: '3栋' },
-  { label: '4栋', value: '4栋' },
-  { label: '5栋', value: '5栋' },
-]
-
-const floorOptions = [
-  { label: '全部', value: '' },
-  { label: '1层', value: 1 },
-  { label: '2层', value: 2 },
-  { label: '3层', value: 3 },
-  { label: '4层', value: 4 },
-  { label: '5层', value: 5 },
-  { label: '6层', value: 6 },
-  { label: '7层', value: 7 },
-]
-
-const occupancyOptions = [
-  { label: '全部', value: '' },
-  { label: '已入住', value: 'occupied' },
-  { label: '空置', value: 'vacant' },
-]
-
-const ratingOptions = [
-  { label: '全部', value: '' },
-  { label: 'A级', value: 'A' },
-  { label: 'B级', value: 'B' },
-  { label: 'C级', value: 'C' },
-  { label: 'D级', value: 'D' },
-]
-
 // ===== 老人选项 =====
-const elderOptions = ref([
-  { label: '张桂花', value: '张桂花' },
-  { label: '李建国', value: '李建国' },
-  { label: '王秀英', value: '王秀英' },
-  { label: '刘德明', value: '刘德明' },
-  { label: '陈素芬', value: '陈素芬' },
-  { label: '赵志强', value: '赵志强' },
-  { label: '孙美兰', value: '孙美兰' },
-  { label: '周永康', value: '周永康' },
-  { label: '吴玉珍', value: '吴玉珍' },
-  { label: '郑国平', value: '郑国平' },
-  { label: '钱素琴', value: '钱素琴' },
-  { label: '冯建华', value: '冯建华' },
-])
-
-// ===== 分页 =====
-const currentPage = ref(1)
-const pageSize = ref(6)
+const elderOptions = ref<ElderVO[]>([])
+const chosenId = ref<number>()
+const uploads = reactive<{ before: UploadUserFile[], after: UploadUserFile[] }>({ before: [], after: [] })
+const requestId = ref('')
+const saving = ref(false)
+const inspectionError = ref('')
+const phases = [{ key: 'before', label: '整改前' }, { key: 'after', label: '整改后' }] as const
 
 // ===== 详情弹框 =====
 const detailVisible = ref(false)
@@ -766,7 +719,7 @@ const formRef = ref(null)
 const formData = reactive({
   code: '',
   name: '',
-  building: '3栋',
+  building: 'A栋',
   floor: 1,
   layout: '一室一厅',
   area: 45,
@@ -807,137 +760,29 @@ const inspectionRules = {
 }
 
 // ===== 自动生成编号 =====
+// 编号格式：楼栋字母-楼层+两位房号，如 A-101（A栋1层01室）。
+// 原实现 prefix 用「A-01」再拼 parseInt("101")+1，会生成 A-01102 这种脏编号。
 function generateCode(building, floor) {
-  const floorStr = String(floor).padStart(2, '0')
-  const existingCodes = spaceList.value.map((item) => item.code)
+  const letter = String(building || '').replace('栋', '')
+  const floorNum = parseInt(String(floor), 10) || 1
+  const prefix = `${letter}-${floorNum}`
+  const pattern = new RegExp(`^${prefix}(\\d{2})$`)
   let maxNum = 0
-  const prefix = `${building.replace('栋', '')}-${floorStr}`
-  existingCodes.forEach((code) => {
-    if (code.startsWith(prefix)) {
-      const num = parseInt(code.split('-')[1])
+  spaceList.value.forEach((item) => {
+    const matched = String(item.code || '').match(pattern)
+    if (matched) {
+      const num = parseInt(matched[1], 10)
       if (num > maxNum) maxNum = num
     }
   })
-  const nextNum = String(maxNum + 1).padStart(2, '0')
-  return `${building.replace('栋', '')}-${floorStr}${nextNum}`
+  return `${prefix}${String(maxNum + 1).padStart(2, '0')}`
 }
 
-// ===== 计算安全评级 =====
-function calculateSafetyRating(item) {
-  let score = 100
-
-  // 适老化配置加分
-  const facilityScore = item.facilities.length * 5
-  score += Math.min(facilityScore, 30)
-
-  // 风险因素扣分
-  const riskScore = item.risks.length * 10
-  score -= riskScore
-
-  // 状态扣分
-  if (item.status === 'renovating') score -= 10
-  if (item.status === 'repair') score -= 15
-  if (item.status === 'inactive') score -= 20
-
-  // 检查结果影响
-  if (item.lastInspectionResult === '不合格') score -= 15
-  if (item.lastInspectionResult === '需整改') score -= 5
-
-  // 入住状态
-  if (item.occupancyStatus === 'vacant') score += 5
-
-  score = Math.max(0, Math.min(100, score))
-
-  if (score >= 85) return 'A'
-  if (score >= 70) return 'B'
-  if (score >= 55) return 'C'
-  return 'D'
+/** 新增时楼栋/楼层变了，编号要跟着重算（编辑不改编号） */
+function refreshCode() {
+  if (isEdit.value) return
+  formData.code = generateCode(formData.building, formData.floor)
 }
-
-// ===== 字段解析 / 格式化 =====
-function parseJsonArray(value) {
-  if (Array.isArray(value)) return value
-  if (typeof value === 'string' && value) {
-    try {
-      const parsed = JSON.parse(value)
-      return Array.isArray(parsed) ? parsed : []
-    } catch {
-      return []
-    }
-  }
-  return []
-}
-
-function formatDateTime(value) {
-  if (!value) return ''
-  return String(value).replace('T', ' ')
-}
-
-function mapSpace(item) {
-  return {
-    ...item,
-    facilities: parseJsonArray(item.facilities),
-    risks: parseJsonArray(item.risks),
-    moveInDate: formatDateTime(item.moveInDate),
-    lastOccupied: formatDateTime(item.lastOccupied),
-    lastInspection: formatDateTime(item.lastInspection),
-    nextInspection: formatDateTime(item.nextInspection),
-  }
-}
-
-// ===== 加载数据 =====
-async function loadData() {
-  try {
-    const res = await getSpaceList({ page: 1, size: 1000 })
-    const data = res.data.data
-    spaceList.value = (data.list || []).map(mapSpace)
-    updateStats()
-  } catch {
-    // 错误已由响应拦截器统一提示
-  }
-}
-
-// ===== 更新统计数据 =====
-function updateStats() {
-  const list = spaceList.value
-  stats.total = list.length
-  stats.occupied = list.filter((item) => item.occupancyStatus === 'occupied').length
-  stats.vacant = list.filter((item) => item.occupancyStatus === 'vacant').length
-  stats.safeRooms = list.filter(
-    (item) => item.safetyRating === 'A' || item.safetyRating === 'B',
-  ).length
-}
-
-// ===== 筛选数据 =====
-const filteredList = computed(() => {
-  let list = [...spaceList.value]
-
-  if (filterForm.building) {
-    list = list.filter((item) => item.building === filterForm.building)
-  }
-  if (filterForm.floor) {
-    list = list.filter((item) => item.floor === filterForm.floor)
-  }
-  if (filterForm.occupancyStatus) {
-    list = list.filter((item) => item.occupancyStatus === filterForm.occupancyStatus)
-  }
-  if (filterForm.safetyRating) {
-    list = list.filter((item) => item.safetyRating === filterForm.safetyRating)
-  }
-  if (filterForm.elderName) {
-    list = list.filter((item) => item.elderName && item.elderName.includes(filterForm.elderName))
-  }
-
-  return list
-})
-
-const total = computed(() => filteredList.value.length)
-
-const paginatedList = computed(() => {
-  const start = (currentPage.value - 1) * pageSize.value
-  const end = start + pageSize.value
-  return filteredList.value.slice(start, end)
-})
 
 // ===== 工具函数 =====
 function getSafetyRatingClass(rating) {
@@ -961,13 +806,7 @@ function getStatusType(status) {
 }
 
 function getStatusText(status) {
-  const map = {
-    normal: '正常',
-    renovating: '改造中',
-    repair: '待维修',
-    inactive: '停用',
-  }
-  return map[status] || status
+  return statusText(status, 'spaceStatus')
 }
 
 // ===== 操作函数 =====
@@ -992,14 +831,16 @@ async function handleView(item) {
 }
 
 function handleAdd() {
+  chosenId.value = undefined
   isEdit.value = false
   editItem.value = null
   formTitle.value = '添加空间'
-  const nextCode = generateCode('3栋', 1)
+  const defaultBuilding = buildingChoices.value[0] || 'A栋'
+  const nextCode = generateCode(defaultBuilding, 1)
   Object.assign(formData, {
     code: nextCode,
     name: '',
-    building: '3栋',
+    building: defaultBuilding,
     floor: 1,
     layout: '一室一厅',
     area: 45,
@@ -1015,6 +856,7 @@ function handleAdd() {
 }
 
 function handleEdit(item) {
+  chosenId.value = item.elderId
   isEdit.value = true
   editItem.value = item
   formTitle.value = '编辑空间'
@@ -1022,7 +864,8 @@ function handleEdit(item) {
     code: item.code,
     name: item.name,
     building: item.building,
-    floor: item.floor,
+    // 库里楼层是「3层」字符串，输入框要数字，回填时剥掉单位
+    floor: parseInt(String(item.floor).replace(/[^\d]/g, ''), 10) || 1,
     layout: item.layout,
     area: item.area,
     occupancyStatus: item.occupancyStatus,
@@ -1060,6 +903,10 @@ function handleDelete(item) {
 
 function handleInspection(item) {
   inspectionTarget.value = item
+  uploads.before = []
+  uploads.after = []
+  requestId.value = crypto.randomUUID()
+  inspectionError.value = ''
   Object.assign(inspectionForm, {
     type: '月度检查',
     inspector: '',
@@ -1072,9 +919,6 @@ function handleInspection(item) {
   inspectionDialogVisible.value = true
 }
 
-function handleExport() {
-  ElMessage.success('导出报表成功')
-}
 
 function resetFilter() {
   filterForm.building = ''
@@ -1083,6 +927,8 @@ function resetFilter() {
   filterForm.safetyRating = ''
   filterForm.elderName = ''
   currentPage.value = 1
+  // 条件本来就为空时 watch 不会触发，这里显式再拉一次
+  loadData()
 }
 
 async function refreshData() {
@@ -1095,80 +941,52 @@ async function submitForm() {
   const valid = await formRef.value?.validate().catch(() => false)
   if (!valid) return
 
+  // 输入框是数字，库里存「3层」，提交前统一补单位，否则新增记录与既有数据不一致
+  const resident = formData.occupancyStatus === 'occupied' ? elderOptions.value.find(e=>e.id===chosenId.value) : undefined
+  if (formData.occupancyStatus === 'occupied' && !resident) return ElMessage.warning('请确认入住老人')
+  const floorText = `${formData.floor}层`
+
   try {
     if (isEdit.value && editItem.value) {
       if (editItem.value.id) {
         await updateSpace(editItem.value.id, {
           name: formData.name,
           building: formData.building,
-          floor: formData.floor,
+          floor: floorText,
           layout: formData.layout,
           area: formData.area,
           occupancyStatus: formData.occupancyStatus,
-          elderName: formData.occupancyStatus === 'occupied' ? formData.elderName : '',
+          elderId: resident?.id, elderName: resident?.name || '',
           facilities: [...formData.facilities],
           risks: [...formData.risks],
           status: formData.status,
           remark: formData.remark,
         })
       }
-      const index = spaceList.value.findIndex((i) => i.code === editItem.value.code)
-      if (index > -1) {
-        const updatedItem = {
-          ...spaceList.value[index],
-          name: formData.name,
-          building: formData.building,
-          floor: formData.floor,
-          layout: formData.layout,
-          area: formData.area,
-          occupancyStatus: formData.occupancyStatus,
-          elderName: formData.occupancyStatus === 'occupied' ? formData.elderName : '',
-          facilities: [...formData.facilities],
-          risks: [...formData.risks],
-          status: formData.status,
-          remark: formData.remark,
-          moveInDate:
-            formData.occupancyStatus === 'occupied'
-              ? spaceList.value[index].moveInDate || new Date().toISOString().split('T')[0]
-              : '',
-          lastOccupied:
-            formData.occupancyStatus === 'vacant'
-              ? spaceList.value[index].lastOccupied || new Date().toISOString().split('T')[0]
-              : '',
-        }
-        updatedItem.safetyRating = calculateSafetyRating(updatedItem)
-        spaceList.value[index] = updatedItem
-        ElMessage.success('更新成功')
-      }
+      ElMessage.success('更新成功')
     } else {
-      // 后端未提供新增空间接口，维持本地创建
-      const newItem = {
+      // 新增走真实接口落库（后端 POST /api/space 已存在，之前只是前端没调）
+      const newItem: any = {
         code: formData.code,
         name: formData.name,
         building: formData.building,
-        floor: formData.floor,
+        floor: floorText,
         layout: formData.layout,
         area: formData.area,
         occupancyStatus: formData.occupancyStatus,
-        elderName: formData.occupancyStatus === 'occupied' ? formData.elderName : '',
-        moveInDate:
-          formData.occupancyStatus === 'occupied' ? new Date().toISOString().split('T')[0] : '',
-        lastOccupied: formData.occupancyStatus === 'vacant' ? '无历史记录' : '',
+        elderId: resident?.id, elderName: resident?.name || '',
         facilities: [...formData.facilities],
         risks: [...formData.risks],
         status: formData.status,
         remark: formData.remark,
-        lastInspection: '暂无',
-        lastInspectionResult: '',
-        nextInspection: '未安排',
-        inspectionHistory: [],
       }
-      newItem.safetyRating = calculateSafetyRating(newItem)
-      spaceList.value.unshift(newItem)
+      await createSpace(newItem)
       ElMessage.success('添加成功')
     }
 
     formDialogVisible.value = false
+    // 以服务端数据为准重新加载（新增/编辑后本地那份 patch 不再需要）
+    await loadData()
     updateStats()
     if (currentPage.value > Math.ceil(total.value / pageSize.value)) {
       currentPage.value = 1
@@ -1180,51 +998,23 @@ async function submitForm() {
 
 // ===== 提交检查记录 =====
 async function submitInspection() {
-  const valid = await inspectionFormRef.value?.validate().catch(() => false)
-  if (!valid) return
-
+  if (saving.value || !(await inspectionFormRef.value?.validate().catch(() => false))) return
+  saving.value = true
+  inspectionError.value = ''
   try {
-    const target = inspectionTarget.value
-    if (target && target.id) {
-      await addInspection({
-        spaceId: target.id,
-        type: inspectionForm.type,
-        inspector: inspectionForm.inspector,
-        result: inspectionForm.result,
-        issue: inspectionForm.issue,
-        repairStatus: inspectionForm.repairStatus,
-        deadline: inspectionForm.deadline,
-      })
-    }
-
-    const index = spaceList.value.findIndex((i) => i.code === target.code)
-    if (index > -1) {
-      const newRecord = {
-        date: new Date().toISOString().split('T')[0],
-        result: inspectionForm.result,
-        inspector: inspectionForm.inspector,
-        type: inspectionForm.type,
-        issue: inspectionForm.issue,
-        repairStatus: inspectionForm.repairStatus,
-        deadline: inspectionForm.deadline,
-      }
-
-      if (!spaceList.value[index].inspectionHistory) {
-        spaceList.value[index].inspectionHistory = []
-      }
-      spaceList.value[index].inspectionHistory.unshift(newRecord)
-
-      spaceList.value[index].lastInspection = newRecord.date
-      spaceList.value[index].lastInspectionResult = newRecord.result
-      spaceList.value[index].safetyRating = calculateSafetyRating(spaceList.value[index])
-
-      ElMessage.success('检查记录添加成功')
-      inspectionDialogVisible.value = false
-      updateStats()
-    }
-  } catch {
-    // 错误已由响应拦截器统一提示
-  }
+    const id = inspectionTarget.value.id
+    const selected = (files: UploadUserFile[]) => files.map(f => f.raw as File)
+    const response = await addInspection({ ...inspectionForm, spaceId:id, requestId:requestId.value,
+      deadline: inspectionForm.deadline || undefined }, selected(uploads.before), selected(uploads.after))
+    const index = spaceList.value.findIndex(i => i.id === id)
+    if (index >= 0) spaceList.value[index] = mapSpace(response.data.data)
+    updateStats()
+    inspectionDialogVisible.value = false
+    ElMessage.success('检查记录添加成功')
+    await loadData()
+  } catch (error) {
+    inspectionError.value = error instanceof Error ? error.message : '提交失败，请重试'
+  } finally { saving.value = false }
 }
 
 // ===== 详情弹框中的操作 =====
@@ -1254,11 +1044,14 @@ function handleDeleteFromDetail() {
 
 // ===== 生命周期 =====
 onMounted(() => {
-  loadData()
+  void getElderList({page:1,size:1000}).then(res => { elderOptions.value = res.data.data.list })
+  void loadData()
 })
+watch(filterForm,()=>{selectedForExport.value=[]},{deep:true})
 </script>
 
 <style scoped>
+.export-check{display:inline-flex;align-items:center;white-space:nowrap;gap:4px;font-size:13px;color:#486480;cursor:pointer;margin:4px 10px 6px 0}
 .space-page {
   padding: 20px;
   background-color: #f0f2f5;
@@ -1708,6 +1501,7 @@ onMounted(() => {
 }
 
 .inspection-record {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 8px;

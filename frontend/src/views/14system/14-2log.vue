@@ -9,7 +9,7 @@
       <div class="header-actions">
         <el-button type="success" plain @click="handleExport">
           <el-icon><Download /></el-icon>
-          导出日志
+          导出日志 JSON
         </el-button>
         <el-button type="danger" plain @click="handleClear">
           <el-icon><Delete /></el-icon>
@@ -122,6 +122,7 @@
               <el-option label="全部" value="" />
               <el-option label="成功" value="success" />
               <el-option label="失败" value="failed" />
+              <el-option label="模拟" value="simulated" />
             </el-select>
           </el-form-item>
           <el-form-item label="时间范围">
@@ -160,9 +161,9 @@
         <el-table-column prop="user" label="操作用户" width="100" align="center" />
         <el-table-column prop="type" label="操作类型" width="100" align="center">
           <template #default="{ row }">
-            <el-tag :type="getTypeColor(row.type)" size="small">
-              {{ row.type }}
-            </el-tag>
+                <el-tag :type="getTypeColor(row.type)" size="small">
+                  {{ getTypeText(row.type) }}
+                </el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="module" label="操作模块" width="120" align="center" />
@@ -176,8 +177,8 @@
         <el-table-column prop="ip" label="IP地址" width="140" align="center" />
         <el-table-column prop="status" label="操作状态" width="100" align="center">
           <template #default="{ row }">
-            <el-tag :type="row.status === 'success' ? 'success' : 'danger'" size="small">
-              {{ row.status === 'success' ? '成功' : '失败' }}
+            <el-tag :type="row.status === 'success' ? 'success' : row.status === 'simulated' ? 'info' : 'danger'" size="small">
+              {{ statusText(row.status, 'operateStatus') }}
             </el-tag>
           </template>
         </el-table-column>
@@ -254,8 +255,8 @@
           </div>
           <div class="detail-item">
             <span class="detail-label">操作状态</span>
-            <el-tag :type="detailData.status === 'success' ? 'success' : 'danger'" size="small">
-              {{ detailData.status === 'success' ? '成功' : '失败' }}
+            <el-tag :type="detailData.status === 'success' ? 'success' : detailData.status === 'simulated' ? 'info' : 'danger'" size="small">
+              {{ statusText(detailData.status, 'operateStatus') }}
             </el-tag>
           </div>
           <div class="detail-item full-width">
@@ -281,7 +282,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Document,
@@ -298,10 +299,11 @@ import {
 } from '@element-plus/icons-vue'
 import {
   getOperationLogList,
-  exportOperationLog,
   cleanOperationLog,
   type OperationLogVO,
 } from '@/api/operationLog'
+import { collectPages } from '@/utils/reportRows'
+import { statusText } from '@/utils/statusText'
 
 // ===== 统计数据 =====
 const stats = reactive({
@@ -315,30 +317,39 @@ const stats = reactive({
 const logList = ref<OperationLogVO[]>([])
 
 // ===== 选项数据 =====
+// 取值对齐库内编码（INSERT/UPDATE/DELETE/GENERATE…），原来填中文导致筛选永远 0 条
+const extraTypes = {"SUBMIT":"提交审核","APPROVE":"审核通过","REJECT":"审核驳回","START":"开始执行","PAUSE":"暂停","RESUME":"恢复执行","TERMINATE":"终止","COMPLETE":"完成","RECORD_ADD":"新增执行记录","RECORD_EDIT":"编辑执行记录","BIND":"绑定","UNBIND":"解绑","STATUS":"变更状态","RESIDENT":"关联老人变更","SCHEDULE":"排班","RESET":"恢复默认","RETRY":"重试请求","TEST":"测试投递","DELIVERY":"网关结果","ATTACH_ADD":"新增附件","ATTACH_REMOVE":"移除附件"}
 const typeOptions = [
+  ...Object.entries(extraTypes).map(([value,label])=>({value,label})),
   { label: '全部', value: '' },
-  { label: '登录', value: '登录' },
-  { label: '登出', value: '登出' },
-  { label: '新增', value: '新增' },
-  { label: '编辑', value: '编辑' },
-  { label: '删除', value: '删除' },
-  { label: '审核', value: '审核' },
-  { label: '处理', value: '处理' },
-  { label: '导出', value: '导出' },
+  { label: '新增', value: 'INSERT' },
+  { label: '编辑', value: 'UPDATE' },
+  { label: '删除', value: 'DELETE' },
+  { label: '登录', value: 'LOGIN' },
+  { label: '登出', value: 'LOGOUT' },
+  { label: '审核', value: 'AUDIT' },
+  { label: '处理', value: 'PROCESS' },
+  { label: '生成', value: 'GENERATE' },
+  { label: '导出', value: 'EXPORT' },
 ]
 
+// 模块名以下拉里列出的为准，库里实际还有老人管理/告警管理/报告管理
 const moduleOptions = [
+  ...['设备','陪护人员','专家','干预方案','空间档案','社区台账','通知偏好','推送日志','智慧照护'].map(value=>({label:value,value})),
   { label: '全部', value: '' },
   { label: '系统管理', value: '系统管理' },
   { label: '账号权限', value: '账号权限' },
+  { label: '老人管理', value: '老人管理' },
   { label: '跌倒预警', value: '跌倒预警' },
-  { label: '专家康养咨询', value: '专家康养咨询' },
-  { label: '模型参数设置', value: '模型参数设置' },
-  { label: '设备管理', value: '设备管理' },
+  { label: '告警管理', value: '告警管理' },
   { label: '告警信息中心', value: '告警信息中心' },
+  { label: '专家康养咨询', value: '专家康养咨询' },
+  { label: '设备管理', value: '设备管理' },
   { label: '干预方案管理', value: '干预方案管理' },
   { label: '居家空间档案', value: '居家空间档案' },
   { label: '日常康养日程', value: '日常康养日程' },
+  { label: '报告管理', value: '报告管理' },
+  { label: '模型参数设置', value: '模型参数设置' },
 ]
 
 // ===== 筛选条件 =====
@@ -365,9 +376,16 @@ function formatTime(t: string) {
 
 async function fetchData() {
   try {
-    const res = await getOperationLogList({ page: 1, size: 200 })
-    const data = res.data.data
-    logList.value = (data.list ?? []).map((item: OperationLogVO) => ({
+    const params: Record<string, any> = { page: 1, size: 200 }
+    if (filterForm.user) params.operator = filterForm.user
+    if (filterForm.type) params.type = filterForm.type
+    if (filterForm.module) params.module = filterForm.module
+    if (filterForm.status) params.status = filterForm.status
+    if (filterForm.dateRange && filterForm.dateRange.length === 2) {
+      params.startDate = filterForm.dateRange[0]
+      params.endDate = filterForm.dateRange[1]
+    }
+    logList.value = (await collectPages(getOperationLogList, params)).map((item: OperationLogVO) => ({
       id: item.id,
       time: formatTime(item.operateTime),
       user: item.operator,
@@ -375,7 +393,8 @@ async function fetchData() {
       module: item.module,
       content: item.content,
       ip: item.ip,
-      status: item.status,
+      // 库里是 SUCCESS/FAILED，统一小写，页面统计与筛选才对得上
+      status: String(item.status || '').toLowerCase().replace(/^fail$/, 'failed'),
       error: item.errorMsg ?? '',
     }))
     updateStats()
@@ -383,6 +402,20 @@ async function fetchData() {
     ElMessage.error('获取操作日志失败')
   }
 }
+
+// 筛选条件变化后 300ms 重新向后端要数据
+let filterTimer: ReturnType<typeof setTimeout> | null = null
+watch(
+  filterForm,
+  () => {
+    if (filterTimer) clearTimeout(filterTimer)
+    filterTimer = setTimeout(() => {
+      currentPage.value = 1
+      fetchData()
+    }, 300)
+  },
+  { deep: true },
+)
 
 // ===== 更新统计数据 =====
 function updateStats() {
@@ -395,8 +428,22 @@ function updateStats() {
 }
 
 // ===== 工具函数 =====
+// 库里存的是编码，页面显示中文；两套 key 都保留以兼容历史数据
+function getTypeText(type) {
+  return extraTypes[type] || statusText(type, 'operateType')
+}
+
 function getTypeColor(type) {
   const map = {
+    LOGIN: 'success',
+    LOGOUT: 'info',
+    INSERT: 'success',
+    UPDATE: 'warning',
+    DELETE: 'danger',
+    AUDIT: 'primary',
+    PROCESS: 'success',
+    GENERATE: 'info',
+    EXPORT: 'info',
     登录: 'success',
     登出: 'info',
     新增: 'success',
@@ -451,15 +498,6 @@ function handleView(row) {
 }
 
 // ===== 下载工具函数 =====
-function getDownloadFileName(contentDisposition: string | undefined, fallback: string) {
-  if (!contentDisposition) return fallback
-  const star = contentDisposition.match(/filename\*=UTF-8''([^;]+)/i)
-  if (star) return decodeURIComponent(star[1].trim())
-  const plain = contentDisposition.match(/filename="?([^";]+)"?/i)
-  if (plain) return plain[1].trim()
-  return fallback
-}
-
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
@@ -473,11 +511,11 @@ function downloadBlob(blob: Blob, filename: string) {
 
 async function handleExport() {
   try {
-    const res = await exportOperationLog()
-    const disposition = res.headers?.['content-disposition'] as string | undefined
-    const filename = getDownloadFileName(disposition, `operation_log_${Date.now()}.xlsx`)
-    downloadBlob(res.data, filename)
-    ElMessage.success('日志导出成功')
+    const rows = filteredList.value
+    if (!rows.length) return ElMessage.warning('当前筛选条件下没有日志')
+    const data = new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json;charset=utf-8' })
+    downloadBlob(data, 'operation_log_' + Date.now() + '.json')
+    ElMessage.success('已导出当前筛选的 ' + rows.length + ' 条日志')
   } catch {
     ElMessage.error('日志导出失败')
   }

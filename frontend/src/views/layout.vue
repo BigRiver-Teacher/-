@@ -1,32 +1,33 @@
 <template>
-  <div class="layout">
+  <div class="layout" :class="{ 'mobile-care-shell': ['caregiver', 'supervisor', 'elder'].includes(currentRole()) }" @keydown.esc="menuOpen = false">
     <!-- 侧边栏 -->
-    <aside class="sidebar">
+    <button v-if="menuOpen" class="menu-mask" aria-label="关闭导航" @click="menuOpen = false" />
+    <aside id="main-menu" class="sidebar" :class="{ 'menu-open': menuOpen }">
       <div class="logo" @click="router.push('/echart')" style="cursor: pointer">
         <el-icon :size="26" color="#1890ff"><Management /></el-icon>
         <h2>朝夕护行</h2>
       </div>
       <nav class="menu">
         <el-menu
-          :default-active="defaultActive"
-          :default-openeds="defaultOpeneds"
+          ref="sidebarMenu"
+          :default-active="route.path"
           @select="handleSelect"
           unique-opened
           background-color="#001529"
           text-color="rgba(255,255,255,0.65)"
           active-text-color="#fff"
         >
-          <!-- ★ 侧边栏由后端动态菜单驱动（按角色），本地配置仅作兜底 -->
-          <template v-for="item in sidebarMenuItems" :key="item.id">
+          <template v-for="item in sidebarMenuItems" :key="item.path">
             <el-sub-menu
-              v-if="item.children && item.children.length"
-              :index="item.path || String(item.id)"
+              v-if="item.children?.length"
+              :index="item.path"
+              :class="{ 'parent-active': activeGroup?.path === item.path }"
             >
               <template #title>
                 <el-icon><component :is="item.icon || 'Menu'" /></el-icon>
                 <span>{{ item.name }}</span>
               </template>
-              <el-menu-item v-for="child in item.children" :key="child.id" :index="child.path">
+              <el-menu-item v-for="child in item.children" :key="child.path" :index="child.path">
                 <el-icon><component :is="child.icon || 'Menu'" /></el-icon>
                 <span>{{ child.name }}</span>
               </el-menu-item>
@@ -52,6 +53,15 @@
     <main class="main">
       <header class="header">
         <div class="header-left">
+          <el-button
+            class="mobile-toggle"
+            text
+            :icon="Menu"
+            aria-label="打开导航"
+            aria-controls="main-menu"
+            :aria-expanded="menuOpen"
+            @click="menuOpen = !menuOpen"
+          />
           <div class="breadcrumb-wrapper">
             <el-breadcrumb separator="/">
               <el-breadcrumb-item :to="{ path: '/home' }">
@@ -79,7 +89,6 @@
                   v-model="searchKeyword"
                   placeholder="搜索菜单..."
                   size="small"
-                  @input="handleSearch"
                   clearable
                 />
                 <el-icon class="close-search" @click="searchVisible = false">
@@ -89,7 +98,7 @@
               <div v-if="searchResults.length > 0" class="search-results">
                 <div
                   v-for="item in searchResults"
-                  :key="item.index"
+                  :key="item.path"
                   class="search-result-item"
                   @click="selectSearchResult(item)"
                 >
@@ -149,8 +158,8 @@
 
           <!-- 用户下拉菜单 -->
           <el-dropdown trigger="click" @command="handleUserCommand" class="user-dropdown">
-            <span class="user-info">
-              <el-avatar :size="32" :src="user_pic" />
+            <span class="user-info" :aria-label="displayName">
+              <el-avatar :size="32" :src="userStore.avatarUrl" />
               <span class="admin-name">{{ displayName }}</span>
               <el-icon class="dropdown-arrow"><ArrowDown /></el-icon>
             </span>
@@ -160,6 +169,7 @@
                   <el-icon><Avatar /></el-icon>
                   <span>个人中心</span>
                 </el-dropdown-item>
+                <el-dropdown-item v-if="canEditSidebar" command="sidebar">侧边栏自定义</el-dropdown-item>
                 <el-dropdown-item v-if="isAdmin" command="settings">
                   <el-icon><Setting /></el-icon>
                   <span>账号设置</span>
@@ -182,7 +192,7 @@
             :key="tab.path"
             class="tab-item"
             :class="{ active: activeTab === tab.path }"
-            @click="switchTab(tab.path)"
+            @click="tab.path !== activeTab && router.push(tab.path)"
           >
             <span class="tab-name">{{ tab.name }}</span>
             <el-icon class="tab-close" @click.stop="removeTab(tab.path)">
@@ -197,7 +207,7 @@
             </el-button>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item @click="closeOtherTabs(activeTab)">关闭其他</el-dropdown-item>
+                <el-dropdown-item @click="closeOtherTabs">关闭其他</el-dropdown-item>
                 <el-dropdown-item @click="closeAllTabs">关闭所有</el-dropdown-item>
               </el-dropdown-menu>
             </template>
@@ -206,14 +216,86 @@
       </div>
 
       <!-- 内容区域 -->
-      <section class="content">
+      <el-dialog :model-value="Boolean(caregiverPopup)" :title="caregiverPopup?.modelVersion === 'live-camera-suspected' ? '疑似跌倒 · 待人工核验' : caregiverPopup?.alertType === 'FALL' ? '跌倒预警 · 待人工核验' : '新的照护预警'" width="min(420px, 92vw)"
+        append-to-body :close-on-click-modal="false" :close-on-press-escape="false" :show-close="false"
+        class="caregiver-alert-dialog" data-testid="caregiver-alert-popup">
+        <template v-if="caregiverPopup">
+          <div class="caregiver-alert-pop-content" role="alert" aria-live="assertive">
+            <div class="caregiver-alert-pop-icon">!</div>
+            <div><strong>{{ caregiverPopup.name }}</strong><p>{{ caregiverPopup.modelVersion === 'live-camera-suspected' ? '摄像头发现疑似跌倒，尚未确认，请尽快人工核实老人状况。' : '收到新的待处理照护预警，请立即查看并核实情况。' }}</p></div>
+          </div>
+          <p v-if="caregiverPopupQueue.length > 1">另有 {{ caregiverPopupQueue.length - 1 }} 条新预警等待处理</p>
+          <div class="caregiver-alert-pop-actions">
+            <el-button @click="dismissCaregiverPopup">稍后查看</el-button>
+            <el-button type="danger" @click="openCaregiverPopup">去处理预警</el-button>
+          </div>
+        </template>
+      </el-dialog>
+      <section ref="contentScroll" class="content">
+        <el-alert v-if="careEnabled && offline" title="当前离线，最新状态待同步" type="warning" :closable="false" />
+        <div v-if="careEnabled && activeAlerts.length" class="care-alert-strip" :class="{ 'care-alert-waiting': waitingAlerts.length > 0 && !paused }" role="status" aria-live="polite">
+          <span class="care-alert-count">待接 {{ waitingAlerts.length }} · 处理中 {{ activeAlerts.length - waitingAlerts.length }}</span>
+          <span class="care-alert-label">{{ alertSummary }}</span>
+          <el-button type="danger" plain @click="openLatestAlert">查看告警</el-button>
+          <el-button v-if="waitingAlerts.length" link @click="paused = !paused">{{ paused ? '恢复动效' : '暂停动效' }}</el-button>
+        </div>
+        <WorkSummary
+          v-if="careEnabled && route.path === '/expert/workbench'"
+        />
         <RouterView v-slot="{ Component }">
           <keep-alive :max="10">
             <component :is="Component" />
           </keep-alive>
         </RouterView>
       </section>
+      <nav v-if="mobileTabs.length || isElder" class="care-mobile" aria-label="底部主导航">
+        <button
+          v-for="item in mobileTabs"
+          :key="item.path"
+          type="button"
+          class="mobile-tab"
+          :class="{ 'has-alert': item.path === '/care/alerts' && waitingAlerts.length }"
+          :aria-current="route.path === item.path ? 'page' : undefined"
+          @click="router.push(item.path)"
+        >
+          <span class="mobile-tab-icon">
+            <el-icon><component :is="item.icon || 'Menu'" /></el-icon>
+            <span v-if="item.path === '/care/alerts' && waitingAlerts.length" class="mobile-tab-count">{{ waitingAlerts.length }}</span>
+          </span>
+          <span>{{ mobileTitle[item.path] || item.name }}</span>
+        </button>
+        <button v-if="isElder" type="button" class="mobile-tab has-alert" :disabled="sosLoading" @click="handleSos">
+          <span class="mobile-tab-icon"><el-icon><PhoneFilled /></el-icon></span>
+          <span>紧急呼叫</span>
+        </button>
+        <button type="button" class="mobile-tab" aria-controls="main-menu" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">
+          <span class="mobile-tab-icon"><el-icon><Menu /></el-icon></span>
+          <span>更多</span>
+        </button>
+      </nav>
     </main>
+
+    <el-dialog class="care-overlay" v-model="sosOpen" title="确认紧急呼叫对象" width="min(390px,92vw)" destroy-on-close>
+      <el-select style="width: 100%" v-model="sosId" placeholder="选择老人" aria-label="呼叫对象">
+        <el-option v-for="person in sosOptions" :key="person.id" :value="person.id" :label="person.name+' · #'+person.id"/>
+      </el-select>
+      <template #footer><el-button @click="sosOpen=false">取消</el-button><el-button type="danger" :disabled="!sosId" :loading="sosLoading" @click="confirmSos">立即呼叫</el-button></template>
+    </el-dialog>
+    <!-- 从大屏跳转而来时显示：右下角返回对应大屏模块 -->
+    <el-tooltip
+      v-if="bigScreenOrigin"
+      :content="`返回${bigScreenOrigin.label}大屏`"
+      placement="top"
+    >
+      <button
+        type="button"
+        class="bigscreen-return"
+        aria-label="返回大屏"
+        @click="backToBigScreen"
+      >
+        <el-icon :size="24"><RefreshLeft /></el-icon>
+      </button>
+    </el-tooltip>
   </div>
 </template>
 
@@ -250,18 +332,44 @@ import {
   Search,
   Close,
   ArrowDown,
+  RefreshLeft,
+  PhoneFilled,
 } from '@element-plus/icons-vue'
+import {familySelection,residents,get,post,changed,requestId,type Resident} from './care/api'
+import { restorePaths, savePaths } from '@/utils/tabSession'
+import WorkSummary from './care/WorkSummary.vue'
+import './care/care.css'
 import { RouterView, useRouter, useRoute } from 'vue-router'
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox, ElNotification, type MenuInstance } from 'element-plus'
+import { layoutPaths, type SidebarEntry } from '@/utils/adminSidebar'
 import request from '../utils/request'
 import { useMenuStore } from '@/stores/menuStore'
 import { useNotificationStore } from '@/stores/notificationStore'
 import { useUserStore } from '@/stores/user'
 import { submitSos } from '@/api/elderPortal'
+import { bigScreenOrigin, clearBigScreenOrigin } from '@/utils/bigScreenOrigin'
 
 const router = useRouter()
 const route = useRoute()
+const menuOpen = ref(false)
+const contentScroll = ref<HTMLElement>()
+watch(() => route.path, () => { menuOpen.value = false })
+watch([() => route.path, () => route.query.id], () => {
+  if (contentScroll.value) contentScroll.value.scrollTop = 0
+}, { flush: 'post' })
+
+/** 返回来源大屏模块 */
+function backToBigScreen() {
+  const origin = bigScreenOrigin.value
+  if (!origin) return
+  // 地图预览大屏需要恢复跳转前所在的区域层级与地图视野
+  if (origin.path === '/echart/map') {
+    router.push({ path: origin.path, query: { restore: '1' } })
+    return
+  }
+  router.push(origin.path)
+}
 
 // ===== 菜单 Store（驱动侧边栏动态渲染） =====
 const menuStore = useMenuStore()
@@ -270,10 +378,10 @@ const notificationStore = useNotificationStore()
 // ===== 用户 Store（顶栏用户名/角色） =====
 const userStore = useUserStore()
 
-// 顶栏显示名：优先真实姓名，其次账号，兜底「管理员」
+// 顶栏优先显示真实姓名，其次显示账号
 const displayName = computed(() => {
   const info: any = userStore.userInfo
-  return info?.realName || info?.username || '管理员'
+  return info?.realName || info?.username || '用户'
 })
 
 // ===== 各端个人主页路径（按角色分发） =====
@@ -287,11 +395,11 @@ const ROLE_PROFILE: Record<string, string> = {
 }
 
 function currentRole(): string {
-  return (userStore.userInfo as any)?.role || localStorage.getItem('role') || 'admin'
+  return (userStore.userInfo as any)?.role || localStorage.getItem('role') || ''
 }
 
 function getProfilePath(): string {
-  return ROLE_PROFILE[currentRole()] || '/home/profile'
+  return ROLE_PROFILE[currentRole()] || '/login'
 }
 
 const isAdmin = computed(() => {
@@ -304,22 +412,37 @@ const isElder = computed(() => {
   const role = (userStore.userInfo as any)?.role || localStorage.getItem('role')
   return role === 'elder'
 })
+const mobileTabs = computed(() => menuStore.mobileLinks.slice(0, isElder.value ? 3 : 4))
+const mobileTitle: Record<string, string> = {
+  '/caregiver/workbench': '工作台',
+  '/caregiver/task': '今日任务',
+  '/care/visits': '上门服务',
+  '/care/alerts': '告警',
+  '/care/work': '待办',
+  '/supervisor/schedule': '排班',
+  '/elder/home': '首页',
+  '/home/management': '首页',
+}
 const sosLoading = ref(false)
 
+const sosOpen=ref(false), sosId=ref<number>(), sosOptions=ref<Resident[]>([])
 async function handleSos() {
   if (sosLoading.value) return
+  sosLoading.value=true
   try {
-    await ElMessageBox.confirm('确认立即呼叫陪护人员？', '一键呼叫', {
-      confirmButtonText: '立即呼叫',
-      cancelButtonText: '取消',
-      type: 'warning',
-    })
-  } catch {
-    return
-  }
+    const choices=await residents()
+    if(!choices.length)return ElMessage.warning('未关联老人档案，请直接拨打紧急电话')
+    sosOptions.value=choices
+    sosId.value=choices.find(p=>p.id===familySelection.value)?.id || (choices.length===1?choices[0]?.id:undefined)
+    sosOpen.value=true
+  } finally {sosLoading.value=false}
+}
+async function confirmSos(){
+  if(!sosId.value||sosLoading.value)return
   sosLoading.value = true
   try {
-    const res = await submitSos()
+    const res = await submitSos(undefined,sosId.value)
+    sosOpen.value=false
     if (res.data.code === 200) {
       ElMessage.success('已呼叫，陪护人员将尽快响应！')
     } else {
@@ -332,125 +455,157 @@ async function handleSos() {
   }
 }
 
-// ===== 侧边栏菜单（优先后端动态菜单，兜底本地配置） =====
-const sidebarMenuItems = computed(() => {
-  if (menuStore.dynamicSidebarItems.length > 0) {
-    return menuStore.dynamicSidebarItems as any
-  }
-  return menuStore.sidebarItems.map((item: any) => ({
-    id: item.id,
-    name: item.name,
-    icon: item.icon,
-    path: item.route || item.path || '',
-    children: item.children?.map((c: any) => ({
-      id: c.id,
-      name: c.name,
-      icon: c.icon,
-      path: c.route || c.path || '',
-    })),
-  }))
+// 菜单、快捷入口、面包屑与搜索共享当前角色的授权范围。
+const careEnabled=computed(()=>menuStore.careEnabled)
+type CareAlert = { id: string; elderId: number; name: string; version: number; waiting: boolean; sample: boolean; notify: boolean; alertType?: string; modelVersion?: string }
+const activeAlerts = ref<CareAlert[]>([])
+const caregiverPopupQueue = ref<CareAlert[]>([])
+const caregiverPopup = computed(() => caregiverPopupQueue.value[0])
+const caregiverSeenIds = new Set<string>()
+let caregiverBaselineReady = false
+function dismissCaregiverPopup() {
+  caregiverPopupQueue.value = caregiverPopupQueue.value.slice(1)
+}
+function openCaregiverPopup() {
+  const alert = caregiverPopup.value
+  if (!alert) return
+  dismissCaregiverPopup()
+  void openAlert(alert)
+}
+const waitingAlerts = computed(() => activeAlerts.value.filter(alert => alert.waiting))
+const alertSummary = computed(() => {
+  const alert = waitingAlerts.value[0] || activeAlerts.value[0]
+  return alert ? `${alert.name} · ${alert.sample ? '样例分析' : alert.waiting ? '疑似跌倒，等待接单' : '事件处理中'}` : ''
 })
-
-// ===== 路由映射 =====
-const routeMap = {
-  // ✅ 添加 /home 的映射（用于处理直接访问 /home）
-  1: '/home/management',
-  2: '/home/warning',
-  '3-1': '/home/elder/base',
-  '3-2': '/home/elder/gait',
-  '3-3': '/home/elder/fall-record',
-  '3-4': '/home/elder/health-note',
-  6: '/home/device',
-  7: '/home/expert',
-  8: '/home/caregiver',
-  9: '/home/profile',
-  '10-1': '/home/alert/list',
-  '10-2': '/home/alert/push-log',
-  '10-3': '/home/alert/community',
-  '10-4': '/home/alert/preference',
-  11: '/home/space',
-  12: '/home/intervention',
-  13: '/home/schedule',
-  '14-1': '/home/system/permission',
-  '14-2': '/home/system/log',
-  '14-3': '/home/system/backup',
-  '14-4': '/home/system/model',
-  '15-1': '/home/custom/sidebar',
-  '15-2': '/home/custom/dashboard',
-  '15-3': '/home/custom/mobile',
+const offline = ref(!navigator.onLine)
+const paused = ref(false)
+const clientId = sessionStorage.getItem('care-client') || requestId()
+sessionStorage.setItem('care-client', clientId)
+const notices = new Map<string, ReturnType<typeof ElNotification>>()
+const receipts = new Set<string>()
+let lastRevision = ''
+let lastVisits = ''
+let disposed = false
+let careTimer: ReturnType<typeof setInterval> | undefined
+let careBusy = false
+function disconnected() {
+  offline.value = true
+}
+function receipt(alert: CareAlert, opened: boolean) {
+  const key = [alert.id, alert.version, opened].join(':')
+  if (receipts.has(key)) return
+  receipts.add(key)
+  void post('/care/updates/receipts', { id: alert.id, version: alert.version, clientId, opened })
+    .catch(() => receipts.delete(key))
+}
+function openAlert(alert: CareAlert) {
+  if (currentRole() === 'elder') familySelection.value = alert.elderId
+  return router.push({ path: '/care/alerts', query: { id: alert.id, elderId: alert.elderId } })
+}
+function recordOpen() {
+  const alert = activeAlerts.value.find(a => a.id === route.query.id)
+  if (route.path !== '/care/alerts' || !alert) return
+  receipt(alert, true)
+  notices.get(alert.id + ':' + alert.version)?.close()
+  caregiverPopupQueue.value = caregiverPopupQueue.value.filter(a => a.id !== alert.id)
+}
+watch(() => route.fullPath, recordOpen)
+function showAlerts(alerts: CareAlert[]) {
+  activeAlerts.value = alerts
+  const waiting = waitingAlerts.value.filter(a => a.notify)
+  if (owner.role === 'caregiver') {
+    // First snapshot establishes a baseline; existing WAIT events stay in the
+    // always-visible alert strip, not a stack of dialogs on login.
+    const fresh = waiting.filter(a => !a.sample && !caregiverSeenIds.has(a.id))
+    const waitingIds = new Set(waiting.filter(a => !a.sample).map(a => a.id))
+    caregiverPopupQueue.value = caregiverPopupQueue.value.filter(a => waitingIds.has(a.id))
+    if (caregiverBaselineReady) caregiverPopupQueue.value.push(...fresh)
+    for (const alert of alerts) caregiverSeenIds.add(alert.id)
+    caregiverBaselineReady = true
+    for (const alert of waiting) receipt(alert, false)
+    recordOpen()
+    return
+  }
+  const keys = new Set(waiting.map(a => a.id + ':' + a.version))
+  for (const [key, notice] of notices) {
+    if (!keys.has(key)) notice.close()
+  }
+  const storageKey = 'care-announced-' + owner.id
+  const previous = new Set((sessionStorage.getItem(storageKey) || '').split(','))
+  for (const alert of waiting) {
+    const key = alert.id + ':' + alert.version
+    receipt(alert, false)
+    if (previous.has(key)) continue
+    notices.set(key, ElNotification({
+      title: alert.sample ? '样例分析疑似跌倒' : '收到新的照护告警',
+      message: alert.name + ' 有待接事件 #' + alert.id,
+      type: 'error',
+      position: 'bottom-right',
+      duration: 6500,
+      onClick: () => openAlert(alert),
+      onClose: () => notices.delete(key),
+    }))
+  }
+  sessionStorage.setItem(storageKey, [...keys].join(','))
+  recordOpen()
+}
+async function refreshCareAlerts() {
+  if (!careEnabled.value || careBusy || document.visibilityState !== 'visible' || !navigator.onLine) return
+  careBusy = true
+  try {
+    const snapshot = await get<{ alerts: CareAlert[]; visits: unknown[]; scope: number[]; cases: unknown[] }>('/care/updates')
+    if (disposed || userStore.userInfo?.id !== owner.id) return
+    const revision = JSON.stringify([snapshot.alerts, snapshot.cases, snapshot.scope])
+    const visits = JSON.stringify([snapshot.visits, snapshot.scope])
+    if (offline.value || (lastRevision && revision !== lastRevision)) changed()
+    if (offline.value || (lastVisits && visits !== lastVisits)) window.dispatchEvent(new Event('care-visits-changed'))
+    lastRevision = revision
+    lastVisits = visits
+    offline.value = false
+    showAlerts(snapshot.alerts)
+  } catch {
+    offline.value = true
+  } finally {
+    careBusy = false
+  }
+}
+function openLatestAlert() {
+  const alert = waitingAlerts.value[0] || activeAlerts.value[0]
+  if (alert) void openAlert(alert)
 }
 
-// ===== 反向路由映射 =====
-const pathToIndex = {}
-Object.entries(routeMap).forEach(([index, path]) => {
-  pathToIndex[path] = index
-})
-// ✅ 添加 /home 的反向映射
-pathToIndex['/home'] = '1'
+const sidebarMenu = ref<MenuInstance>()
+const canEditSidebar=computed(()=>menuStore.defaults.some(item=>item.path==='/home/custom/sidebar'||item.children?.some(child=>child.path==='/home/custom/sidebar')))
+const sidebarMenuItems=computed(()=>menuStore.sidebar)
 
-// ===== 菜单名称映射 =====
-const menuNames = {
-  1: '管理主页',
-  2: '跌倒预警',
-  '3-1': '基础档案',
-  '3-2': '步态历史',
-  '3-3': '既往跌倒记录',
-  '3-4': '健康备注',
-  6: '传感设备管理',
-  7: '专家康养咨询',
-  8: '陪护人员管理',
-  9: '个人主页',
-  '10-1': '实时告警列表',
-  '10-2': '家属推送日志',
-  '10-3': '社区处理台账',
-  '10-4': '通知偏好设置',
-  11: '居家空间档案',
-  12: '干预方案管理',
-  13: '日常康养日程',
-  '14-1': '账号权限',
-  '14-2': '操作日志',
-  '14-3': '数据备份',
-  '14-4': '模型参数设置',
-  '15-1': '侧边栏自定义',
-  '15-2': '首页看板布局',
-  '15-3': '移动端导航设置',
+const searchableMenus = computed(() => sidebarMenuItems.value.flatMap(
+  item => item.children?.length ? item.children : [item],
+))
+const activeGroup = computed(() => sidebarMenuItems.value.find(
+  item => item.children?.some(child => child.path === route.path),
+))
+// 搜索、标签切换及浏览器前进后退也要展开目标分组，等异步菜单渲染完成再调用。
+watch([() => route.path, () => activeGroup.value?.path], async ([, group]) => {
+  // 首次进入子页时，Element Plus 在 mounted 阶段才注册子菜单。
+  await nextTick()
+  if (group && group === activeGroup.value?.path) sidebarMenu.value?.open(group)
+}, { flush: 'post' })
+
+// 面包屑和标签共享当前菜单名称，刷新后按最新的菜单和路由配置重新计算。
+function pageName(path: string) {
+  return searchableMenus.value.find(item => item.path === path)?.name || String(router.resolve(path).meta.title || path)
 }
-
-// ===== 当前选中的菜单项 =====
-const defaultActive = ref('1')
-
-// ===== 当前激活项所属的父级菜单 ID（用于父级标题高亮） =====
-// 当选中二级菜单时，其所属的一级菜单保持激活态颜色
-const activeParentId = computed(() => {
-  const idx = defaultActive.value
-  if (idx && idx.includes('-')) {
-    return idx.split('-')[0]
-  }
-  return null
-})
-
-// ===== 面包屑导航 =====
-const breadcrumbCurrent = computed(() => {
-  return menuStore.findMenuNameByPath(route.path) || (route.meta.title as string) || ''
-})
-
-const breadcrumbParent = computed(() => {
-  const idx = defaultActive.value
-  if (idx && idx.includes('-')) {
-    const parentId = idx.split('-')[0]
-    const parentGroup = menuStore.sidebarItems.find(
-      (item) => 'children' in item && item.id === parentId
-    ) as any
-    return parentGroup ? parentGroup.name : ''
-  }
-  return ''
-})
+const breadcrumbCurrent = computed(() => pageName(route.path))
+const breadcrumbParent = computed(() => activeGroup.value?.name || '')
 
 // ===== 用户下拉菜单 =====
 const handleUserCommand = (command: string) => {
   switch (command) {
     case 'profile':
       goToProfile()
+      break
+    case 'sidebar':
+      if (canEditSidebar.value) router.push('/home/custom/sidebar')
       break
     case 'settings':
       if (isAdmin.value) {
@@ -464,169 +619,77 @@ const handleUserCommand = (command: string) => {
   }
 }
 
-// ===== 打开标签页列表 =====
-const tabs = ref([])
-const activeTab = ref('')
-const tabsContainerRef = ref(null)
+// 仅恢复当前角色可访问的布局子页面。详情参数由地址栏保留，不写入标签缓存。
+const owner = userStore.userInfo!
+const allowedPaths = layoutPaths(router, owner.role)
+const paths = ref(restorePaths(owner, allowedPaths))
+const activeTab = computed(() => route.path)
+const tabs = computed(() => paths.value.map(path => ({ path, name: pageName(path) })))
+const tabsContainerRef = ref<HTMLElement | null>(null)
 
-// ===== 默认展开的子菜单 =====
-const defaultOpeneds = ref(['/home/elder', '/home/alert', '/home/system', '/home/custom'])
-const user_pic = 'https://cube.elemecdn.com/6/94/4d3ea53c084bad6931a56d5158a48jpeg.jpeg'
 
-// ✅ 更新活跃菜单（path 驱动，各端通用）
-const updateActiveMenu = () => {
-  const currentPath = route.path
-  if (currentPath === '/home' || currentPath === '/') {
-    defaultActive.value = '/home/management'
-    activeTab.value = '/home/management'
-    return
-  }
-  defaultActive.value = currentPath
-  const name = menuStore.findMenuNameByPath(currentPath) || (route.meta.title as string) || currentPath
-  const exists = tabs.value.some((tab) => tab.path === currentPath)
-  if (!exists) {
-    tabs.value.push({ index: currentPath, path: currentPath, name })
-  }
-  activeTab.value = currentPath
-}
-
-// ===== 添加标签页 =====
-function addTab(index) {
-  const path = routeMap[index]
-  const name = menuNames[index] || index
-  const exists = tabs.value.some((tab) => tab.path === path)
-  if (!exists) {
-    tabs.value.push({
-      index: index,
-      path: path,
-      name: name,
-    })
-  }
-  activeTab.value = path
-}
-
-// ===== 移除标签页 =====
-function removeTab(path) {
-  const index = tabs.value.findIndex((tab) => tab.path === path)
-  if (index > -1) {
-    tabs.value.splice(index, 1)
-    if (tabs.value.length === 0) {
-      router.push('/home/management')
-      activeTab.value = ''
-    } else if (activeTab.value === path) {
-      const newIndex = Math.min(index, tabs.value.length - 1)
-      const tab = tabs.value[newIndex]
-      activeTab.value = tab.path
-      router.push(tab.path)
-    }
-  }
-}
-
-// ===== 切换标签页 =====
-function switchTab(path) {
-  if (path !== activeTab.value) {
-    activeTab.value = path
-    router.push(path)
-  }
-}
-
-// ===== 关闭其他标签 =====
-function closeOtherTabs(path) {
-  tabs.value = tabs.value.filter((tab) => tab.path === path)
-  activeTab.value = path
-}
-
-// ===== 关闭所有标签 =====
-function closeAllTabs() {
-  tabs.value = []
-  activeTab.value = ''
-  router.push('/home/management')
-}
-
-// ===== 监听路由变化 =====
-watch(
-  () => route.path,
-  () => {
-    updateActiveMenu()
-  },
-  { immediate: true },
-)
-
-watch(activeTab, async () => {
+// 让成功导航后的实际路由统一驱动标签，覆盖菜单、搜索、通知和浏览器前进后退。
+watch(activeTab, async path => {
+  if (!allowedPaths.has(path)) return
+  if (!paths.value.includes(path)) paths.value = [...paths.value, path]
   await nextTick()
   const activeEl = tabsContainerRef.value?.querySelector('.tab-item.active')
-  activeEl?.scrollIntoView({ behavior: 'smooth', inline: 'center' })
-})
+  activeEl?.scrollIntoView({ block: 'nearest', inline: 'center' })
+}, { immediate: true })
 
-// ===== 菜单点击跳转（index 即 path） =====
-const handleSelect = (index: string) => {
-  const path = index
-  if (path) {
-    const name = menuStore.findMenuNameByPath(path) || path
-    const exists = tabs.value.some((tab) => tab.path === path)
-    if (!exists) {
-      tabs.value.push({ index: path, path: path, name: name })
-    }
-    activeTab.value = path
-    router.push(path)
+watch(paths, value => {
+  if (userStore.userInfo?.id === owner.id && userStore.userInfo.role === owner.role && userStore.isLoggedIn) {
+    savePaths(owner, value)
   }
+}, { immediate: true, flush: 'sync' })
+
+function removeTab(path: string) {
+  const index = paths.value.indexOf(path)
+  if (index < 0) return
+  if (paths.value.length === 1) return closeAllTabs()
+  paths.value = paths.value.filter(item => item !== path)
+  if (activeTab.value === path) router.push(paths.value[Math.min(index, paths.value.length - 1)])
+}
+
+function closeOtherTabs() {
+  paths.value = [activeTab.value]
+}
+
+async function closeAllTabs() {
+  // 根路由按角色分发，包括已经停留在本端首页的情形。
+  await router.push('/')
+  if (allowedPaths.has(route.path)) paths.value = [route.path]
+}
+
+const handleSelect = (path: string) => {
+  menuOpen.value = false
+  if (!path) return
+  if (path !== route.path) clearBigScreenOrigin()
+  router.push(path)
 }
 
 // ===== 搜索功能 =====
 const searchVisible = ref(false)
 const searchKeyword = ref('')
-const searchResults = ref([])
 const searchInput = ref(null)
-
-// 可搜索菜单：从当前端动态菜单拍平出叶子节点（name + path）
-const searchableMenus = computed(() => {
-  const result: { name: string; path: string }[] = []
-  const walk = (nodes: any[]) => {
-    for (const n of nodes) {
-      if (n.children?.length) {
-        walk(n.children)
-      } else if (n.path) {
-        result.push({ name: n.name, path: n.path })
-      }
-    }
-  }
-  walk(menuStore.dynamicSidebarItems as any[])
-  return result
+const searchResults = computed(() => {
+  const keyword = searchKeyword.value.trim().toLowerCase()
+  return keyword ? searchableMenus.value.filter(item => item.name.toLowerCase().includes(keyword)) : []
 })
 
 function toggleSearch() {
   searchVisible.value = !searchVisible.value
   if (searchVisible.value) {
     searchKeyword.value = ''
-    searchResults.value = []
     setTimeout(() => {
       searchInput.value?.focus()
     }, 100)
   }
 }
 
-function handleSearch() {
-  if (!searchKeyword.value.trim()) {
-    searchResults.value = []
-    return
-  }
-  const keyword = searchKeyword.value.trim().toLowerCase()
-  searchResults.value = searchableMenus.value.filter((item) => item.name.toLowerCase().includes(keyword))
-}
-
-function selectSearchResult(item) {
-  const exists = tabs.value.some((tab) => tab.path === item.path)
-  if (!exists) {
-    tabs.value.push({
-      index: item.path,
-      path: item.path,
-      name: item.name,
-    })
-  }
-  activeTab.value = item.path
+function selectSearchResult(item: SidebarEntry) {
   searchVisible.value = false
   searchKeyword.value = ''
-  searchResults.value = []
   router.push(item.path)
 }
 
@@ -636,7 +699,11 @@ const mailWrapperRef = ref(null)
 const mailCount = computed(() => notificationStore.unreadCount)
 const mailList = computed(() => notificationStore.notifications.slice(0, 10))
 
+let mailTimer:ReturnType<typeof setInterval>
+function updateCount(){void notificationStore.fetchUnreadCount()}
+function refreshMail(){updateCount();void notificationStore.fetchNotifications({pageNum:1,pageSize:10})}
 function toggleMail() {
+  if(!mailVisible.value)refreshMail()
   mailVisible.value = !mailVisible.value
 }
 
@@ -645,11 +712,23 @@ function markMailRead(id: number) {
 }
 
 function handleMailClick(mail: any) {
-  notificationStore.markRead(mail.id)
-  if (mail.link) {
-    router.push(mail.link)
-    mailVisible.value = false
+  if(!mail.read)notificationStore.markRead(mail.id)
+  mailVisible.value = false
+
+  const link = typeof mail.link === 'string' ? mail.link.trim() : ''
+  if (!link) {
+    return
   }
+  // 通知里的 link 可能是历史遗留路径（如 /health/weekly-report 已无对应页面）。
+  // 先解析路由：命中兜底 404（或完全没有匹配）就留在当前页并提示，
+  // 避免 router.push 跳到空白页，用户以为「点一下系统就挂了」。
+  const target = router.resolve(link)
+  const hitNotFound = target.matched.some((r) => r.name === 'NotFound')
+  if (!target.matched.length || hitNotFound) {
+    ElMessage.warning('该通知关联的页面已不存在，已标记为已读')
+    return
+  }
+  router.push(link)
 }
 
 function fmtTime(t: any) {
@@ -662,31 +741,11 @@ function markAllRead() {
 }
 
 function goToProfile() {
-  const path = getProfilePath()
-  const exists = tabs.value.some((tab) => tab.path === path)
-  if (!exists) {
-    tabs.value.push({
-      index: path,
-      path: path,
-      name: '个人主页',
-    })
-  }
-  activeTab.value = path
-  router.push(path)
+  router.push(getProfilePath())
 }
 
 function goToProfileWithNotice() {
-  const path = getProfilePath()
-  const exists = tabs.value.some((tab) => tab.path === path)
-  if (!exists) {
-    tabs.value.push({
-      index: path,
-      path: path,
-      name: '个人主页',
-    })
-  }
-  activeTab.value = path
-  router.push({ path: path, state: { expandNotice: true } })
+  router.push({ path: getProfilePath(), state: { expandNotice: true } })
 }
 
 // ===== 搜索容器 =====
@@ -704,51 +763,34 @@ const handleClickOutside = (event) => {
 
 // ✅ 修复：组件挂载
 onMounted(() => {
-  // 加载后端动态菜单（按角色）；本地配置仅作兜底
-  menuStore.fetchDynamicMenus()
-  menuStore.loadConfig()
-  notificationStore.fetchNotifications({ pageNum: 1, pageSize: 10 })
-  notificationStore.fetchUnreadCount()
-  // 刷新后 userInfo 丢失时，拉取当前用户信息（顶栏用户名）
-  if (!userStore.userInfo) {
-    userStore.fetchUserInfo()
-  }
-  const currentPath = route.path
-
-  // ✅ 如果当前路径是 /home，默认打开管理主页
-  if (currentPath === '/home' || currentPath === '/home/') {
-    const name = '管理主页'
-    const exists = tabs.value.some((tab) => tab.path === '/home/management')
-    if (!exists) {
-      tabs.value.push({
-        index: '1',
-        path: '/home/management',
-        name: name,
-      })
-    }
-    activeTab.value = '/home/management'
-    defaultActive.value = '1'
-  } else {
-    const matchedIndex = pathToIndex[currentPath]
-    if (matchedIndex) {
-      const name = menuNames[matchedIndex] || matchedIndex
-      const exists = tabs.value.some((tab) => tab.path === currentPath)
-      if (!exists) {
-        tabs.value.push({
-          index: matchedIndex,
-          path: currentPath,
-          name: name,
-        })
-      }
-      activeTab.value = currentPath
-      defaultActive.value = matchedIndex
-    }
-  }
+  void menuStore.initialize(allowedPaths,()=>get<{enabled:boolean}>('/care/config')).then(()=>{
+    if(!careEnabled.value){
+      paths.value=paths.value.filter(path=>!path.startsWith('/care/'))
+      if(route.path.startsWith('/care/'))router.replace(getProfilePath())
+    } else if (!disposed) void refreshCareAlerts()
+  })
+  refreshMail()
+  window.addEventListener('care-changed',refreshMail)
+  window.addEventListener('focus',updateCount)
+  mailTimer=setInterval(updateCount,15000)
+  careTimer=setInterval(refreshCareAlerts,2000)
+  window.addEventListener('online', refreshCareAlerts)
+  window.addEventListener('offline', disconnected)
+  document.addEventListener('visibilitychange', refreshCareAlerts)
   document.addEventListener('click', handleClickOutside)
 })
 
 // ===== 组件卸载 =====
 onUnmounted(() => {
+  clearInterval(mailTimer)
+  window.removeEventListener('focus',updateCount)
+  window.removeEventListener('care-changed',refreshMail)
+  clearInterval(careTimer)
+  disposed = true
+  for (const notice of notices.values()) notice.close()
+  window.removeEventListener('online', refreshCareAlerts)
+  window.removeEventListener('offline', disconnected)
+  document.removeEventListener('visibilitychange', refreshCareAlerts)
   document.removeEventListener('click', handleClickOutside)
 })
 </script>
@@ -1450,11 +1492,6 @@ onUnmounted(() => {
    响应式
    ================================================================ */
 @media (max-width: 768px) {
-  .sidebar {
-    width: 200px;
-    min-width: 200px;
-  }
-
   .search-dropdown {
     width: 300px;
     right: -30px;
@@ -1466,11 +1503,211 @@ onUnmounted(() => {
   }
 }
 
-@media (max-width: 480px) {
+/* ===== 右下角返回大屏悬浮按钮 ===== */
+.bigscreen-return {
+  position: fixed;
+  right: 28px;
+  bottom: 28px;
+  z-index: 3000;
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  color: #fff;
+  background: linear-gradient(135deg, #1890ff 0%, #38bdf8 100%);
+  box-shadow:
+    0 8px 22px -6px rgba(24, 144, 255, 0.7),
+    0 0 0 4px rgba(24, 144, 255, 0.12);
+  cursor: pointer;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  animation: bigscreen-return-in 0.24s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+.bigscreen-return:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 12px 26px -6px rgba(24, 144, 255, 0.85),
+    0 0 0 5px rgba(24, 144, 255, 0.18);
+}
+
+.bigscreen-return:active {
+  transform: scale(0.94);
+}
+
+@keyframes bigscreen-return-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.care-alert-strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  margin: 0 0 12px;
+  padding: 8px 14px;
+  border: 1px solid var(--el-color-danger-light-5);
+  border-radius: 10px;
+  background: var(--el-color-danger-light-9);
+  color: var(--el-color-danger-dark-2);
+}
+.care-alert-count {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.care-alert-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.care-alert-waiting {
+  animation: care-alert-pulse 1.8s ease-in-out infinite;
+}
+@keyframes care-alert-pulse {
+  50% {
+    box-shadow: inset 0 0 0 1px var(--el-color-danger-light-5);
+    background: var(--el-color-danger-light-8);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .care-alert-waiting {
+    animation: none;
+  }
+}
+.care-mobile,
+.mobile-toggle.el-button,
+.menu-mask {
+  display: none;
+}
+@media (max-width: 768px) {
   .sidebar {
     display: none;
   }
-
+  .sidebar.menu-open {
+    display: flex;
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 110;
+  }
+  .menu-mask {
+    position: fixed;
+    inset: 0;
+    display: block;
+    border: none;
+    background: var(--el-overlay-color-lighter);
+    z-index: 105;
+  }
+  .mobile-toggle.el-button {
+    display: inline-flex;
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    font-size: 20px;
+  }
+  .header-left {
+    gap: 4px;
+  }
+  .header-right {
+    gap: 12px;
+  }
+  .header-right .el-divider,
+  .header-right .admin-name {
+    display: none;
+  }
+  .user-info {
+    gap: 4px;
+    padding: 4px;
+  }
+  .care-mobile {
+    display: flex;
+    flex: 0 0 auto;
+    gap: 2px;
+    padding: 5px max(6px, env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+    background: #fff;
+    border-top: 1px solid #e2e8f0;
+  }
+  .mobile-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 54px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: #526177;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 2px;
+    font: inherit;
+    font-size: 11px;
+    line-height: 15px;
+    cursor: pointer;
+  }
+  .mobile-tab > span:last-child {
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .mobile-tab-icon {
+    position: relative;
+    width: 42px;
+    height: 27px;
+    border-radius: 20px;
+    display: grid;
+    place-items: center;
+    font-size: 19px;
+  }
+  .mobile-tab[aria-current='page'] {
+    color: #1659ad;
+    font-weight: 650;
+  }
+  .mobile-tab[aria-current='page'] .mobile-tab-icon { background: #e8f1ff; }
+  .mobile-tab.has-alert { color: #b42332; }
+  .mobile-tab.has-alert .mobile-tab-icon { background: #fff0f1; }
+  .mobile-tab-count {
+    position: absolute;
+    top: -2px;
+    right: 0;
+    color: white;
+    background: #be2334;
+    border-radius: 10px;
+    min-width: 15px;
+    padding: 0 3px;
+    font-size: 10px;
+    line-height: 15px;
+    text-align: center;
+  }
+  .layout, .main {
+    height: 100dvh;
+    min-width: 0;
+  }
+  .mobile-care-shell .tabs-bar {
+    display: none;
+  }
+  .mobile-care-shell .header {
+    box-sizing: border-box;
+    height: calc(54px + env(safe-area-inset-top));
+    min-height: calc(54px + env(safe-area-inset-top));
+    padding-top: env(safe-area-inset-top);
+  }
+  .mobile-care-shell .content {
+    background: #f4f6fa;
+  }
   .header {
     padding: 0 12px;
   }
@@ -1478,7 +1715,19 @@ onUnmounted(() => {
   .content {
     padding: 12px;
   }
-
+  .care-alert-strip {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .care-alert-label {
+    order: 3;
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 480px) {
+  .breadcrumb-wrapper :deep(.el-breadcrumb__item:not(:last-child)) {
+    display: none;
+  }
   .search-dropdown {
     width: 280px;
     right: -20px;
@@ -1497,4 +1746,32 @@ onUnmounted(() => {
     padding: 0 8px;
   }
 }
+
+/* Do not restyle the desktop administrator shell. */
+@media (max-width: 768px) {
+  .mobile-care-shell .header {
+    background: #fafdff; border-bottom: 1px solid #dce9f3;
+  }
+  .mobile-care-shell .content { background: #eff6fb; }
+  .mobile-care-shell .care-mobile {
+    background: #fbfdff; border-top-color: #dce9f3;
+    box-shadow: 0 -4px 14px rgba(27, 78, 119, 0.045);
+  }
+  .mobile-care-shell .mobile-tab[aria-current='page'] { background: #eef5fc; }
+  .mobile-care-shell .mobile-tab[aria-current='page'] .mobile-tab-icon { background: #e2eefb; }
+  .mobile-care-shell .care-alert-strip { border-radius: 13px; }
+}
+/* Dialog is teleported to body; content classes remain scoped to this shell. */
+.caregiver-alert-pop-content {
+  display: flex; align-items: flex-start; gap: 14px; padding: 4px 0 14px;
+  color: #322526; font-size: 17px; line-height: 1.55;
+}
+.caregiver-alert-pop-content strong { font-size: 22px; color: #aa2431; }
+.caregiver-alert-pop-content p { margin: 7px 0 0; }
+.caregiver-alert-pop-icon {
+  display: flex; flex: 0 0 44px; width: 44px; height: 44px; align-items: center; justify-content: center;
+  border-radius: 50%; color: white; background: #b42332; font-size: 27px; font-weight: 800;
+}
+.caregiver-alert-pop-actions { display: flex; gap: 12px; justify-content: stretch; margin-top: 12px; }
+.caregiver-alert-pop-actions .el-button { flex: 1; height: 46px; font-size: 15px; margin: 0; }
 </style>

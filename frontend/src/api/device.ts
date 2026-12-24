@@ -44,6 +44,8 @@ export interface DeviceQueryDTO {
   page?: number
   size?: number
   keyword?: string
+  deviceSn?:string
+  elderName?:string
   deviceType?: string
   status?: string
   bindStatus?: string

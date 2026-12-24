@@ -7,11 +7,11 @@
         账号权限
       </h2>
       <div class="header-actions">
-        <el-button type="primary" @click="handleAdd">
+        <el-button type="primary" :disabled="!options.assignable.length" @click="handleAdd">
           <el-icon><Plus /></el-icon>
           新增用户
         </el-button>
-        <el-button type="primary" plain @click="refreshData">
+        <el-button type="primary" plain :loading="loading" @click="refreshData">
           <el-icon><Refresh /></el-icon>
           刷新
         </el-button>
@@ -134,13 +134,20 @@
         </div>
       </div>
 
-      <el-table :data="paginatedList" stripe style="width: 100%" row-key="index" border>
+      <el-table
+        :data="paginatedList"
+        stripe
+        style="width: 100%"
+        row-key="id"
+        v-loading="loading"
+        border
+      >
         <el-table-column prop="account" label="账号" width="120" align="center" />
         <el-table-column prop="name" label="姓名" width="90" align="center" />
         <el-table-column prop="role" label="角色" width="120" align="center">
           <template #default="{ row }">
             <el-tag :type="getRoleType(row.role)" size="small">
-              {{ row.role }}
+              {{ roleOptions.find((item) => item.value === row.role)?.label || row.role }}
             </el-tag>
           </template>
         </el-table-column>
@@ -155,7 +162,10 @@
         <el-table-column prop="lastLogin" label="最后登录" min-width="160" align="center" />
         <el-table-column label="操作" width="300" fixed="right" align="center">
           <template #default="{ row }">
-            <div class="action-buttons">
+            <div
+              v-if="options.assignable.includes(row.role) && user.userInfo?.id !== row.id"
+              class="action-buttons"
+            >
               <el-button size="small" type="primary" link @click="handleEdit(row)">
                 <el-icon><Edit /></el-icon>
                 编辑
@@ -228,30 +238,36 @@
     >
       <el-form ref="formRef" :model="formData" :rules="formRules" label-width="100px">
         <el-form-item label="账号" prop="account">
-          <el-input v-model="formData.account" placeholder="请输入账号" />
+          <el-input
+            v-model.trim="formData.account"
+            maxlength="11"
+            :disabled="isEdit"
+            placeholder="请输入登录手机号"
+          />
         </el-form-item>
         <el-form-item label="姓名" prop="name">
-          <el-input v-model="formData.name" placeholder="请输入姓名" />
+          <el-input v-model.trim="formData.name" maxlength="100" placeholder="请输入姓名" />
         </el-form-item>
+        <el-form-item v-if="!isEdit && formData.role==='resident'" label="老人档案编号"><el-input v-model.trim="formData.residentElderId" inputmode="numeric" placeholder="输入本人档案编号" /></el-form-item>
         <el-form-item label="角色" prop="role">
-          <el-select v-model="formData.role" placeholder="请选择角色" style="width: 100%">
-            <el-option label="管理员" value="管理员" />
-            <el-option label="社区主管" value="社区主管" />
-            <el-option label="工作人员" value="工作人员" />
-            <el-option label="专家" value="专家" />
+          <el-select v-model="formData.role" :disabled="isEdit && formData.role==='resident'" placeholder="请选择角色" style="width: 100%">
+            <el-option
+              v-for="item in roleOptions.filter((o) => options.assignable.includes(o.value) && (!isEdit || o.value !== 'resident' || formData.role === 'resident'))"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
           </el-select>
         </el-form-item>
         <el-form-item label="所属社区" prop="community">
           <el-select v-model="formData.community" placeholder="请选择社区" style="width: 100%">
-            <el-option label="朝阳社区" value="朝阳社区" />
-            <el-option label="海淀社区" value="海淀社区" />
-            <el-option label="西城社区" value="西城社区" />
+            <el-option v-for="c in options.communities" :key="c" :value="c" :label="c" />
           </el-select>
         </el-form-item>
         <el-form-item label="状态" prop="status">
           <el-radio-group v-model="formData.status">
-            <el-radio label="active">启用</el-radio>
-            <el-radio label="inactive">禁用</el-radio>
+            <el-radio value="active">启用</el-radio>
+            <el-radio value="inactive">禁用</el-radio>
           </el-radio-group>
         </el-form-item>
         <el-form-item v-if="!isEdit" label="初始密码" prop="password">
@@ -260,14 +276,16 @@
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitForm">确认</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitForm">确认</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import request from '@/utils/request'
+import { useUserStore } from '@/stores/user'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   User,
@@ -292,6 +310,7 @@ import {
   resetUserPassword,
   type UserVO,
 } from '@/api/user'
+import { statusText, statusTagType } from '@/utils/statusText'
 
 // ===== 统计数据 =====
 const stats = reactive({
@@ -306,20 +325,29 @@ const userList = ref<UserVO[]>([])
 const loading = ref(false)
 
 // ===== 选项数据 =====
-const roleOptions = [
+// value 用后端编码（admin/staff/...），label 用中文，保证界面中文、落库编码
+const user = useUserStore()
+const options = ref<{ roles: string[]; assignable: string[]; communities: string[] }>({
+  roles: [],
+  assignable: [],
+  communities: [],
+})
+const roleOptions = computed(() => [
   { label: '全部', value: '' },
-  { label: '管理员', value: '管理员' },
-  { label: '社区主管', value: '社区主管' },
-  { label: '工作人员', value: '工作人员' },
-  { label: '专家', value: '专家' },
-]
-
-const communityOptions = [
+  ...options.value.roles.map((value) => ({
+    value,
+    label:
+      value === 'resident' ? '老人本人' : value === 'elder'
+        ? '老人及家属'
+        : value === 'supervisor'
+          ? '陪护主管'
+          : statusText(value, 'role'),
+  })),
+])
+const communityOptions = computed(() => [
   { label: '全部', value: '' },
-  { label: '朝阳社区', value: '朝阳社区' },
-  { label: '海淀社区', value: '海淀社区' },
-  { label: '西城社区', value: '西城社区' },
-]
+  ...options.value.communities.map((value) => ({ label: value, value })),
+])
 
 // ===== 筛选条件 =====
 const filterForm = reactive({
@@ -342,6 +370,7 @@ const formRef = ref<any>(null)
 const submitting = ref(false)
 
 const formData = reactive({
+  residentElderId: '',
   account: '',
   name: '',
   role: '',
@@ -364,12 +393,21 @@ const formRules = {
 async function fetchData() {
   loading.value = true
   try {
-    const res = await getUserList({ page: 1, size: 200, ...filterForm })
-    const data = res.data.data
-    userList.value = data.list ?? []
-    updateStats()
+    options.value = (await request.get('/user/options')).data.data
+    const rows: UserVO[] = []
+    for (let page = 1; ; page++) {
+      const { data } = await getUserList({ page, size: 300 })
+      rows.push(...data.data.list)
+      if (!data.data.list.length || rows.length >= data.data.total) break
+    }
+    userList.value = rows
+    currentPage.value = Math.min(
+      currentPage.value,
+      Math.max(1, Math.ceil(total.value / pageSize.value)),
+    )
+    return true
   } catch {
-    ElMessage.error('获取用户列表失败')
+    return false
   } finally {
     loading.value = false
   }
@@ -377,7 +415,7 @@ async function fetchData() {
 
 // ===== 更新统计数据 =====
 function updateStats() {
-  const list = userList.value
+  const list = filteredList.value
   stats.total = list.length
   stats.active = list.filter((item) => item.status === 'active').length
   stats.inactive = list.filter((item) => item.status !== 'active').length
@@ -386,13 +424,7 @@ function updateStats() {
 
 // ===== 工具函数 =====
 function getRoleType(role: string) {
-  const map: Record<string, string> = {
-    '管理员': 'danger',
-    '社区主管': 'warning',
-    '工作人员': 'primary',
-    '专家': 'success',
-  }
-  return map[role] || 'info'
+  return statusTagType(role, 'role')
 }
 
 // ===== 筛选数据 =====
@@ -415,6 +447,8 @@ const filteredList = computed(() => {
   return list
 })
 
+watch(filteredList, updateStats, { immediate: true })
+watch(filterForm, () => (currentPage.value = 1))
 const total = computed(() => filteredList.value.length)
 
 const paginatedList = computed(() => {
@@ -429,6 +463,7 @@ function handleAdd() {
   editId.value = null
   dialogTitle.value = '新增用户'
   Object.assign(formData, {
+    residentElderId: '',
     account: '',
     name: '',
     role: '',
@@ -436,7 +471,7 @@ function handleAdd() {
     status: 'active',
     password: '',
   })
-  formRef.value?.resetFields()
+  formRef.value?.clearValidate()
   dialogVisible.value = true
 }
 
@@ -452,6 +487,7 @@ function handleEdit(row: UserVO) {
     status: row.status,
     password: '',
   })
+  formRef.value?.clearValidate()
   dialogVisible.value = true
 }
 
@@ -465,7 +501,9 @@ async function handleDelete(row: UserVO) {
     await deleteUser(row.id)
     ElMessage.success('删除成功')
     await fetchData()
-  } catch { /* 用户取消 */ }
+  } catch {
+    /* 用户取消 */
+  }
 }
 
 async function handleToggleStatus(row: UserVO) {
@@ -479,25 +517,38 @@ async function handleToggleStatus(row: UserVO) {
     await toggleUserStatus(row.id)
     ElMessage.success(`${action}成功`)
     await fetchData()
-  } catch { /* 用户取消 */ }
+  } catch {
+    /* 用户取消 */
+  }
 }
 
 async function handleResetPwd(row: UserVO) {
   try {
-    await ElMessageBox.confirm(
-      `确定要重置用户 "${row.name}" 的密码吗？`,
-      '重置密码确认',
-      { confirmButtonText: '确定重置', cancelButtonText: '取消', type: 'info' },
-    )
+    await ElMessageBox.confirm(`确定要重置用户 "${row.name}" 的密码吗？`, '重置密码确认', {
+      confirmButtonText: '确定重置',
+      cancelButtonText: '取消',
+      type: 'info',
+    })
     await resetUserPassword(row.id)
     ElMessage.success('密码已重置')
-  } catch { /* 用户取消 */ }
+  } catch {
+    /* 用户取消 */
+  }
 }
 
 async function submitForm() {
   const valid = await formRef.value?.validate().catch(() => false)
-  if (!valid) return
+  if (!valid || submitting.value) return
+  if (!isEdit.value && !/^[0-9]{11}$/.test(formData.account)) {
+    ElMessage.warning('登录账号须为11位手机号')
+    return
+  }
 
+  const residentElderId = Number(formData.residentElderId)
+  if (!isEdit.value && formData.role === 'resident' && (!Number.isSafeInteger(residentElderId) || residentElderId <= 0)) {
+    ElMessage.warning('请输入有效的老人档案编号')
+    return
+  }
   submitting.value = true
   try {
     if (isEdit.value && editId.value) {
@@ -512,6 +563,7 @@ async function submitForm() {
       ElMessage.success('更新成功')
     } else {
       await addUser({
+        residentElderId: formData.role === 'resident' ? residentElderId : undefined,
         account: formData.account,
         name: formData.name,
         role: formData.role,
@@ -523,8 +575,6 @@ async function submitForm() {
     }
     dialogVisible.value = false
     await fetchData()
-  } catch {
-    ElMessage.error('操作失败')
   } finally {
     submitting.value = false
   }
@@ -539,8 +589,7 @@ function resetFilter() {
 }
 
 async function refreshData() {
-  await fetchData()
-  ElMessage.success('数据已刷新')
+  if (await fetchData()) ElMessage.success('数据已刷新')
 }
 
 // ===== 生命周期 =====

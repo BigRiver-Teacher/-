@@ -14,10 +14,15 @@ import org.springframework.web.bind.annotation.*;
 
 @Tag(name = "护工管理")
 @RestController
+@com.example.elderly.annotation.RequireRole({"admin","staff"})
 @RequiredArgsConstructor
 @RequestMapping("/api/caregiver")
 public class CaregiverController {
     private final CaregiverService caregiverService;
+    @GetMapping("/stats")
+    public Result<java.util.Map<String,Object>> stats(CaregiverQueryDTO dto) {
+        return Result.success(caregiverService.stats(dto));
+    }
     @GetMapping("/list")
     public Result<PageResult<Caregiver>> list(@Validated CaregiverQueryDTO dto){
         IPage<Caregiver> page = caregiverService.pageList(dto);
@@ -36,7 +41,7 @@ public class CaregiverController {
     }
     @DeleteMapping("/{id}")
     public Result<String> delete(@PathVariable Long id){
-        boolean remove = caregiverService.removeById(id);
+        boolean remove = caregiverService.deleteCaregiver(id);
         return remove?Result.success("删除成功"):Result.fail(400,"删除失败");
     }
 }

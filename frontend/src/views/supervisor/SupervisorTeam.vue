@@ -4,7 +4,12 @@ import { ElMessage } from 'element-plus'
 import * as echarts from 'echarts'
 import { getSupervisorTeam } from '@/api/supervisorPortal'
 import type { TeamMember } from '@/api/supervisorPortal'
+import { statusText as dictText } from '@/utils/statusText'
 import StatsCard from '@/components/StatsCard.vue'
+import TaskDispatchDialog from '@/components/TaskDispatchDialog.vue'
+import { Plus } from '@element-plus/icons-vue'
+
+const dispatchVisible = ref(false)
 
 const community = ref('')
 const supervisor = ref('')
@@ -16,8 +21,7 @@ const pieRef = ref<HTMLDivElement>()
 let barChart: echarts.ECharts | null = null
 let pieChart: echarts.ECharts | null = null
 
-const positionText = (p?: string) =>
-  ({ SENIOR_CAREGIVER: '高级护工', CAREGIVER: '护工', NURSING_SUPERVISOR: '护理主管', REHAB_NURSE: '康复护士', PSYCHO_COUNSELOR: '心理辅导员' }[p as string] || p || '')
+const positionText = (p?: string) => dictText(p, 'caregiverPosition')
 
 // ===== 概览统计 =====
 const stats = computed(() => {
@@ -123,11 +127,19 @@ onUnmounted(() => {
         <el-icon><UserFilled /></el-icon>
         全组视角
       </h2>
-      <el-button :loading="loading" @click="load">
-        <el-icon><Refresh /></el-icon>
-        刷新
-      </el-button>
+      <div class="header-actions">
+        <el-button type="primary" @click="dispatchVisible = true">
+          <el-icon><Plus /></el-icon>
+          下发任务
+        </el-button>
+        <el-button :loading="loading" @click="load">
+          <el-icon><Refresh /></el-icon>
+          刷新
+        </el-button>
+      </div>
     </div>
+
+    <TaskDispatchDialog v-model="dispatchVisible" @success="load" />
 
     <!-- 概览卡片 -->
     <div class="stats-grid">

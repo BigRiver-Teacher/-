@@ -12,6 +12,6 @@ import java.util.List;
 public interface ElderExpertMapper extends BaseMapper<ElderExpert> {
 
     @Select("SELECT DISTINCT elder_id FROM elder_expert WHERE is_deleted = 0 AND expert_id = " +
-            "(SELECT id FROM expert WHERE user_id = #{userId} LIMIT 1)")
+            "(SELECT id FROM expert WHERE user_id = #{userId} AND status='ACTIVE' LIMIT 1)")
     List<Long> selectElderIdsByExpertUserId(@Param("userId") Long userId);
 }

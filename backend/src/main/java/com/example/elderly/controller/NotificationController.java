@@ -19,6 +19,24 @@ import java.util.Map;
 public class NotificationController {
     private final NotificationService notificationService;
 
+    private final org.springframework.jdbc.core.JdbcTemplate db;
+
+    @PostMapping("/publish")
+    @com.example.elderly.annotation.RequireRole({"admin"})
+    public Result<Integer> publish(@jakarta.validation.Valid @RequestBody com.example.elderly.dto.NotificationPublishDTO dto) {
+        int count=notificationService.publish(dto,SecurityUtil.getLoginUserId());
+        return count==0 ? Result.fail(400,"没有符合条件的接收人") : Result.success(count);
+    }
+
+    @GetMapping("/publications")
+    @com.example.elderly.annotation.RequireRole({"admin"})
+    public Result<java.util.Map<String,Object>> publications() {
+        Long uid=SecurityUtil.getLoginUserId();
+        return Result.success(java.util.Map.of(
+            "total",db.queryForObject("SELECT COUNT(*) FROM notification_publication WHERE publisher_id=? AND result='SENT'", Long.class,uid),
+            "list",db.queryForList("SELECT * FROM notification_publication WHERE publisher_id=? ORDER BY id DESC LIMIT 50",uid)));
+    }
+
     @GetMapping("/list")
     public Result<PageVO<NotificationVO>> list(
             @RequestParam(defaultValue="1")Integer pageNum,

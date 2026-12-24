@@ -2,6 +2,7 @@ import axios from 'axios'
 import type { AxiosError, InternalAxiosRequestConfig, AxiosResponse } from 'axios'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
+import { useUserStore } from '@/stores/user'
 
 // ===== 统一响应类型 =====
 export interface Result<T = any> {
@@ -48,6 +49,14 @@ function toastOnce(message: string) {
   ElMessage.error(message)
 }
 
+function expireLogin(config?: InternalAxiosRequestConfig) {
+  // 退出或换号前发出的请求可能稍后才返回，不能让旧请求清除新账号的标签。
+  const current = localStorage.getItem('token')
+  if (current && config?.headers.Authorization !== 'Bearer ' + current) return
+  useUserStore().clearToken()
+  router.replace('/login')
+}
+
 request.interceptors.response.use(
   (response: AxiosResponse<Result>) => {
     const res = response.data
@@ -63,8 +72,7 @@ request.interceptors.response.use(
 
       // 401 未授权 → 回登录页
       if (res.code === 401) {
-        localStorage.removeItem('token')
-        router.push('/login')
+        expireLogin(response.config)
       }
 
       return Promise.reject(new Error(res.message || '请求失败'))
@@ -73,14 +81,16 @@ request.interceptors.response.use(
     // 成功时返回整个 AxiosResponse（调用方通过 res.data.data 取业务数据）
     return response
   },
-  (error: AxiosError<Result>) => {
+  async (error: AxiosError<Result>) => {
     const status = error.response?.status
-    const msg = error.response?.data?.message
+    let msg = error.response?.data?.message
+    if (error.response?.data instanceof Blob && error.response.data.type.includes('json')) {
+      try { msg = JSON.parse(await error.response.data.text()).message } catch { /* 使用 HTTP 提示 */ }
+    }
 
     switch (status) {
       case 401:
-        localStorage.removeItem('token')
-        router.push('/login')
+        expireLogin(error.config)
         toastOnce('登录过期，请重新登录！')
         break
       case 403:
@@ -93,7 +103,7 @@ request.interceptors.response.use(
         toastOnce(msg || '服务器错误，请联系管理员')
         break
       default:
-        toastOnce(msg || '网络异常，请稍后重试')
+        toastOnce(msg || '网络异常，请确认后端服务已启动')
     }
 
     return Promise.reject(error)

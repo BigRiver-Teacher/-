@@ -8,9 +8,10 @@ import java.util.Optional;
 @Getter
 public enum InterventionStatusEnum {
     DRAFT("draft", "草稿"),
-    PENDING("pending", "待处理"),
+    PENDING("pending", "待审核"),
     APPROVED("approved", "已通过"),
-    ONGOING("ongoing", "进行中"),
+    ONGOING("ongoing", "执行中"),
+    PAUSED("paused", "已暂停"),
     COMPLETED("completed", "已完成"),
     TERMINATED("terminated", "已终止");
     private final String code;

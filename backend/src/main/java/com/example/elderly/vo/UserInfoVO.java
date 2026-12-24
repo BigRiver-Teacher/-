@@ -15,4 +15,7 @@ import lombok.Data;
     private String realName;
     @Schema(description = "角色")
     private String role;
+    private String avatar;
+    private String email;
+    private String phone;
 }

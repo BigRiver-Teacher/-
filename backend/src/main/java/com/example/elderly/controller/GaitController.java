@@ -22,9 +22,10 @@ public class GaitController {
             @RequestParam(defaultValue = "1")Integer page,
             @RequestParam(defaultValue = "10")Integer size,
             @RequestParam(required = false)String name,
-            @RequestParam(required = false)String result
+            @RequestParam(required = false)String result,
+            @RequestParam(required = false) Long elderId
     ){
-        PageVO<GaitRecord> pageVO = gaitService.listPage(page, size, name, result);
+        PageVO<GaitRecord> pageVO = gaitService.listPage(page, size, name, result, elderId);
         return Result.success(pageVO);
     }
     @PostMapping

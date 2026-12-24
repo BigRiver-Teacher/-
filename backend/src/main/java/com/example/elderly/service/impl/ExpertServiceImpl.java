@@ -26,10 +26,11 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class ExpertServiceImpl extends ServiceImpl<ExpertMapper, Expert>implements IExpertService {
+    private final com.example.elderly.service.AdminAudit audit;
     private final ExpertMapper expertMapper;
     @Override
     public PageResult<ExpertVO> listExpert(ExpertQueryDTO dto) {
-        Page<Expert> page = new Page<>(dto.getPages(), dto.getSize());
+        Page<Expert> page = new Page<>(dto.getPage(), dto.getSize());
         LambdaQueryWrapper<Expert> wrapper = new LambdaQueryWrapper<>();
         if(StringUtils.hasText(dto.getName())){
             wrapper.like(Expert::getName,dto.getName());
@@ -43,7 +44,7 @@ public class ExpertServiceImpl extends ServiceImpl<ExpertMapper, Expert>implemen
         if(StringUtils.hasText(dto.getStatus())){
             wrapper.like(Expert::getStatus,dto.getStatus());
         }
-        wrapper.orderByDesc(Expert::getCreateTime);
+        wrapper.orderByDesc(Expert::getCreateTime).orderByDesc(Expert::getId);
         IPage<Expert> pageData = expertMapper.selectPage(page, wrapper);
         List<ExpertVO> voList = pageData.getRecords().stream().map(this::convertVO)
                 .collect(Collectors.toList());
@@ -64,30 +65,34 @@ public class ExpertServiceImpl extends ServiceImpl<ExpertMapper, Expert>implemen
         expert.setSchedule(dto.getSchedule());
         expert.setTodayCount(0);
         expert.setTotalCount(0);
-        expertMapper.insert(expert);
+        com.example.elderly.care.CareAccess.state(expertMapper.insert(expert)==1);
+        audit.record("专家","INSERT","专家 #"+expert.getId());
     }
 
     @Override
     @Transactional(rollbackFor=Exception.class)
     public void updateExpert(Long id, ExpertUpdateDTO dto) {
-        Expert expert = getById(id);
+        Expert expert = lambdaQuery().eq(Expert::getId,id).last("FOR UPDATE").one();
         if(expert==null){
-            throw new RuntimeException("专家不存在");
+            throw new com.example.elderly.common.exception.BusinessException(404,"专家不存在");
         }
         expert.setName(dto.getName());
         expert.setTitle(dto.getTitle());
         expert.setSpecialty(dto.getSpecialty());
         expert.setInstitution(dto.getInstitution());
         expert.setPhone(dto.getPhone());
+        boolean statusChanged = dto.getStatus()!=null && !java.util.Objects.equals(dto.getStatus(),expert.getStatus());
         expert.setStatus(dto.getStatus());
         expert.setRating(dto.getRating());
-        updateById( expert);
+        com.example.elderly.care.CareAccess.state(updateById(expert));
+        audit.record("专家",statusChanged?"STATUS":"UPDATE","专家 #"+id);
     }
 
     @Override
     @Transactional(rollbackFor=Exception.class)
     public void deleteExpert(Long id) {
-        removeById(id);
+        com.example.elderly.care.CareAccess.state(removeById(id));
+        audit.record("专家","DELETE","专家 #"+id);
     }
 
     @Override
@@ -95,10 +100,11 @@ public class ExpertServiceImpl extends ServiceImpl<ExpertMapper, Expert>implemen
     public void updateSchedule(Long id, ExpertScheduleDTO dto) {
         Expert expert = getById(id);
         if(expert==null){
-            throw new RuntimeException("专家不存在");
+            throw new com.example.elderly.common.exception.BusinessException(404,"专家不存在");
         }
         expert.setSchedule(dto.getSchedule());
-        updateById(expert);
+        com.example.elderly.care.CareAccess.state(updateById(expert));
+        audit.record("专家","SCHEDULE","专家 #"+id);
     }
 
     @Override

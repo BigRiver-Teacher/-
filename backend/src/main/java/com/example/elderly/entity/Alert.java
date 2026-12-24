@@ -1,19 +1,17 @@
 package com.example.elderly.entity;
 
 import com.baomidou.mybatisplus.annotation.TableField;
-import com.baomidou.mybatisplus.annotation.TableName;
+
 
 import com.example.elderly.common.BaseEntity;
 import io.swagger.v3.oas.annotations.media.Schema;
-import com.baomidou.mybatisplus.annotation.TableField;
 import lombok.Data;
 import java.time.LocalDateTime;
 
 @Schema(description = "告警记录表")
 @Data
 public class Alert extends BaseEntity {
-    @Schema(description = "主键ID")
-    private Long id;
+
     @Schema(description = "老人姓名")
 
     private String elderName;
@@ -62,4 +60,18 @@ public class Alert extends BaseEntity {
     /** 处理备注 */
     @Schema(description = "处理备注")
     private String handleNote;
+
+    private String detectionTaskId;
+    private Long eventId;
+    private Double confidence;
+    private String modelVersion;
+    private String videoId;
+    private Integer startFrame;
+    private Integer endFrame;
+    private String workflowNode;
+    private String businessSource;
+    private LocalDateTime archivedAt;
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
+    private Long archivedBy;
+    private String archiveReason;
 }

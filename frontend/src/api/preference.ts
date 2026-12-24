@@ -68,3 +68,7 @@ export function savePreferenceConfig(data: PreferenceConfig) {
 export function testPush(data: { elderName: string; channel: string; content: string }) {
   return request.post<Result<string>>('/preference/test-push', data)
 }
+
+export function resetPreferenceConfig() {
+  return request.post<Result<string>>('/preference/rest')
+}

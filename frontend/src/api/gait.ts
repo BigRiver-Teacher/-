@@ -10,7 +10,7 @@ export interface GaitRecord {
   speed: number
   frequency: number
   stepLength: number
-  score: number
+  score?: number | null
   result: string
 }
 
@@ -21,7 +21,7 @@ export interface GaitDTO {
   speed: number
   frequency: number
   stepLength: number
-  score: number
+  score?: number | null
   result: string
 }
 
@@ -29,6 +29,7 @@ export interface GaitDTO {
 export function getGaitList(params?: {
   page?: number
   size?: number
+  elderId?: number
   name?: string
   result?: string
 }) {

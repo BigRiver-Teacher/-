@@ -10,15 +10,17 @@
         </el-tag>
       </h2>
       <div class="header-actions">
-        <el-button type="primary" @click="handleBatchProcess">
+        <ReportAlert @created="loadAlerts" />
+        <el-switch v-model="archived" active-text="历史归档" @change="switchArchive"/>
+        <el-button v-if="!archived" type="primary" @click="batch('处理')">
           <el-icon><Operation /></el-icon>
           批量处理
         </el-button>
-        <el-button type="primary" plain @click="handleBatchRead">
+        <el-button type="primary" plain @click="batch('标记已读')">
           <el-icon><View /></el-icon>
           批量标记已读
         </el-button>
-        <el-button type="danger" plain @click="handleBatchIgnore">
+        <el-button v-if="!archived" type="danger" plain @click="batch('忽略')">
           <el-icon><CircleClose /></el-icon>
           批量忽略
         </el-button>
@@ -177,15 +179,15 @@
         :data="paginatedList"
         stripe
         style="width: 100%"
-        row-key="index"
+        row-key="id"
         border
         @selection-change="handleSelectionChange"
       >
-        <el-table-column type="selection" width="45" align="center" />
+        <el-table-column type="selection" :selectable="row=>!row.workflowNode" width="45" align="center" />
         <el-table-column label="序号" width="60" align="center">
           <template #default="{ $index }">
             <span style="font-size: 12px; color: #999">
-              {{ $index + 1 }}
+              {{ (currentPage - 1) * pageSize + $index + 1 }}
             </span>
           </template>
         </el-table-column>
@@ -221,35 +223,33 @@
           </template>
         </el-table-column>
         <el-table-column label="操作" width="300" fixed="right" align="center">
-          <template #default="{ row, $index }">
+          <template #default="{ row }">
             <div class="action-buttons">
-              <el-button size="small" type="primary" link @click="handleView(row, $index)">
+              <el-button v-if="user.userInfo?.role==='admin' && !row.archivedAt && ['resolved','ignored'].includes(row.status) && (!row.workflowNode || row.workflowNode==='CLOSED')" link @click="archive(row)" type="primary">归档</el-button>
+              <el-button v-if="row.workflowNode" type="danger" link @click="$router.push({path:'/care/alerts',query:{id:row.id}})">处置流程</el-button>
+              <el-button size="small" type="primary" link @click="handleView(row)">
                 <el-icon><View /></el-icon>
                 详情
               </el-button>
               <el-button
-                v-if="row.status === 'pending' || row.status === 'processing'"
+                v-if="!row.workflowNode && (row.status === 'pending' || row.status === 'processing')"
                 size="small"
                 type="success"
                 link
-                @click="handleProcess(row, $index)"
+                @click="handleProcess(row)"
               >
                 <el-icon><Edit /></el-icon>
                 处理
               </el-button>
               <el-button
-                v-if="row.status === 'pending'"
+                v-if="!row.workflowNode && row.status === 'pending'"
                 size="small"
                 type="info"
                 link
-                @click="handleIgnore(row, $index)"
+                @click="handleIgnore(row)"
               >
                 <el-icon><CircleClose /></el-icon>
                 忽略
-              </el-button>
-              <el-button size="small" type="danger" link @click="handleDelete($index)">
-                <el-icon><Delete /></el-icon>
-                删除
               </el-button>
             </div>
           </template>
@@ -312,6 +312,11 @@
             </el-tag>
           </div>
           <div class="detail-item">
+            <span v-if="detailData.detectionTaskId" style="overflow-wrap:anywhere">
+              检测任务 {{ detailData.detectionTaskId }} · 事件 #{{ detailData.eventId }}<br>
+              第 {{ detailData.startFrame }}–{{ detailData.endFrame }} 帧 · 置信度 {{ (detailData.confidence * 100).toFixed(1) }}%
+              · 模型 {{ detailData.modelVersion || '未记录' }}
+            </span>
             <span class="detail-label">告警描述</span>
             <span class="detail-value">{{ detailData.description }}</span>
           </div>
@@ -329,6 +334,7 @@
               {{ getStatusText(detailData.status) }}
             </el-tag>
           </div>
+          <div v-if="detailData.archivedAt" class="detail-item">归档人 #{{detailData.archivedBy}} · {{detailData.archivedAt}} · {{detailData.archiveReason}}</div>
           <div v-if="detailData.handler" class="detail-item">
             <span class="detail-label">处理人</span>
             <span class="detail-value">{{ detailData.handler }}</span>
@@ -342,16 +348,17 @@
             <span class="detail-value">{{ detailData.handleNote }}</span>
           </div>
         </div>
+        <DetectionReview v-if="detailData.detectionTaskId && !detailData.workflowNode" :id="detailData.id" />
       </div>
       <template #footer>
         <el-button @click="detailVisible = false">关闭</el-button>
         <el-button
-          v-if="detailData?.status === 'pending'"
+          v-if="!detailData?.workflowNode && ['pending','processing'].includes(detailData?.status)"
           type="primary"
           @click="
             () => {
               detailVisible = false
-              handleProcess(detailData, detailIndex)
+              handleProcess(detailData)
             }
           "
         >
@@ -402,7 +409,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, watch, watchEffect, onActivated, onDeactivated, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Bell,
@@ -412,7 +419,6 @@ import {
   Refresh,
   View,
   Edit,
-  Delete,
   Filter,
   List,
   Operation,
@@ -420,7 +426,11 @@ import {
   Search,
   Microphone,
 } from '@element-plus/icons-vue'
-import { getAlertList, processAlert, ignoreAlert, markAlertRead, batchProcessAlerts, batchIgnoreAlerts } from '@/api/alert'
+import { useUserStore } from '@/stores/user'
+import DetectionReview from '@/components/DetectionReview.vue'
+import ReportAlert from '@/components/ReportAlert.vue'
+import { alertTypes, archiveAlert, fetchAlertPages, processAlert, ignoreAlert, markAlertRead, batchReadAlerts, batchProcessAlerts, batchIgnoreAlerts } from '@/api/alert'
+import { statusText } from '@/utils/statusText'
 
 // ===== 统计数据 =====
 const stats = reactive({
@@ -430,20 +440,39 @@ const stats = reactive({
   todayNew: 0,
 })
 
-// ===== 已读记录集合（后端无 read 字段，本地维护，跨刷新保持已读状态） =====
-const readIds = new Set<number>()
+import {useRoute,useRouter} from 'vue-router'
+const route=useRoute(), router=useRouter()
+const user = useUserStore()
+const archived=ref(false)
+function switchArchive(){
+  initialized=false
+  alertList.value=[]
+  selectedAlerts.value=[]
+  currentPage.value=1
+  loadAlerts()
+}
+async function archive(row){
+  try{
+    const {value}=await ElMessageBox.prompt('归档后可从历史归档查询，原处置记录将保留。','归档告警 #'+row.id,{
+      inputPlaceholder:'归档原因',inputValidator:v=>!!v?.trim() && v.trim().length<=300 || '请输入1至300字原因'
+    })
+    await archiveAlert(row.id,value.trim())
+    await synchronize()
+    ElMessage.success('已归档')
+  }catch{/* 取消或请求错误 */}
+}
+let requestId = 0
 
 // ===== 数据列表 =====
 const alertList = ref([])
 const selectedAlerts = ref([])
 
-// ===== 当前操作的索引 =====
-const currentIndex = ref(-1)
-
 // ===== 刷新定时器 =====
 let refreshTimer = null
 const refreshInterval = ref(5)
-const soundEnabled = ref(true)
+const soundEnabled = ref(false)
+let initialized=false
+let sound:AudioContext|undefined
 const newAlertCount = ref(0)
 
 // ===== 筛选条件 =====
@@ -454,29 +483,38 @@ const filterForm = reactive({
   status: '',
   dateRange: [],
 })
+let presetSos = false
+function applyAlertPreset() {
+  if (route.path !== '/home/alert/list') return
+  const sos = route.query.type === 'SOS'
+  if (sos || presetSos) {
+    filterForm.alertType = sos ? 'SOS' : ''
+    archived.value = false
+    currentPage.value = 1
+  }
+  presetSos = sos
+}
 
-const alertTypeOptions = [
+const alertTypeOptions = computed(() => [
   { label: '全部', value: '' },
-  { label: '跌倒', value: 'FALL' },
-  { label: '设备离线', value: 'DEVICE_OFFLINE' },
-  { label: '紧急呼叫', value: 'EMERGENCY' },
-  { label: '异常步态', value: 'ABNORMAL_GAIT' },
-  { label: '心率异常', value: 'HEART_RATE' },
-  { label: '血压异常', value: 'BLOOD_PRESSURE' },
-]
+  ...Array.from(new Set([...alertTypes,...alertList.value.map(item => item.alertType).filter(Boolean)]), value => ({
+    label: getAlertTypeText(value), value,
+  })),
+])
 
 const levelOptions = [
   { label: '全部', value: '' },
-  { label: '紧急', value: 'urgent' },
-  { label: '重要', value: 'important' },
-  { label: '普通', value: 'normal' },
+  // 取值必须与库内 alert.level 一致（high/medium/low），否则筛选永远 0 条
+  { label: '紧急', value: 'high' },
+  { label: '重要', value: 'medium' },
+  { label: '普通', value: 'low' },
 ]
 
 const statusOptions = [
   { label: '全部', value: '' },
   { label: '待处理', value: 'pending' },
   { label: '处理中', value: 'processing' },
-  { label: '已处理', value: 'resolved' },
+  { label: '已解决', value: 'resolved' },
   { label: '已忽略', value: 'ignored' },
 ]
 
@@ -487,12 +525,10 @@ const pageSize = ref(5)
 // ===== 详情弹框 =====
 const detailVisible = ref(false)
 const detailData = ref(null)
-const detailIndex = ref(-1)
 
 // ===== 处理弹框 =====
 const processDialogVisible = ref(false)
 const processData = ref(null)
-const processIndex = ref(-1)
 const processForm = reactive({
   action: '',
   note: '',
@@ -501,22 +537,12 @@ const processForm = reactive({
 // ===== 加载告警数据（分页+筛选） =====
 async function loadAlerts() {
   try {
-    // 后端查询参数名：alertType/level/status/elderName/startDate/endDate
-    const params: Record<string, any> = { page: 1, size: 1000 }
-    if (filterForm.elderName) params.elderName = filterForm.elderName
-    if (filterForm.alertType) params.alertType = filterForm.alertType
-    if (filterForm.level) params.level = filterForm.level
-    if (filterForm.status) params.status = filterForm.status.toUpperCase()
-    if (filterForm.dateRange && filterForm.dateRange.length === 2) {
-      params.startDate = filterForm.dateRange[0]
-      params.endDate = filterForm.dateRange[1]
-    }
-    const res = await getAlertList(params as any)
-    const data = res.data.data
-    const list = data?.list ?? []
+    const current = ++requestId
+    const list = await fetchAlertPages({archived:archived.value})
+    if (current !== requestId) return
     const prevIds = new Set(alertList.value.map((i: any) => i.id))
     alertList.value = list.map((item) => ({
-      id: item.id,
+      ...item,
       elderName: item.elderlyName,
       alertType: item.warningType,
       level: item.priority,
@@ -526,21 +552,24 @@ async function loadAlerts() {
       status: item.status ? String(item.status).toLowerCase() : item.status,
       handler: item.handler || '',
       handleTime: item.handleTime ? String(item.handleTime).replace('T', ' ') : item.handleTime,
-      handleNote: '',
-      read:
-        readIds.has(item.id) ||
-        !['pending', 'processing'].includes(String(item.status || '').toLowerCase()),
+      handleNote: item.handleNote || '',
+      read: item.read ?? !['pending', 'processing'].includes(item.status),
     }))
-    // 按重要程度降序排列：紧急 > 重要 > 普通
-    sortByLevel()
-    updateStats()
-    newAlertCount.value = alertList.value.filter((item) => !item.read).length
+    currentPage.value = Math.min(currentPage.value, Math.max(1, Math.ceil(total.value / pageSize.value)))
     const newIds = alertList.value.filter((i: any) => !prevIds.has(i.id))
-    if (prevIds.size > 0 && newIds.length > 0) {
-      if (soundEnabled.value) {
-        // 播放提示音（可选）
-      }
+    if (initialized && !archived.value && newIds.length) {
+      if (soundEnabled.value) playTone()
       ElMessage.info('有新告警到达')
+    }
+    initialized=true
+    if (route.path==='/home/alert/list' && route.query.id) {
+      const row=alertList.value.find(item=>String(item.id)===String(route.query.id))
+      await router.replace({path:route.path})
+      if (row) {
+        resetFilter()
+        currentPage.value=Math.floor(filteredList.value.indexOf(row)/pageSize.value)+1
+        await handleView(row)
+      } else ElMessage.warning('该告警已变更，请检查历史归档')
     }
   } catch {
     // 请求失败时由响应拦截器统一提示
@@ -552,30 +581,13 @@ function initData() {
   loadAlerts()
 }
 
-// ===== 按重要程度降序排列 =====
-function sortByLevel() {
-  const levelOrder: Record<string, number> = { high: 0, medium: 1, low: 2, urgent: 0, important: 1, normal: 2 }
-  alertList.value.sort((a, b) => {
-    return levelOrder[a.level] - levelOrder[b.level]
-  })
-}
-
-// ===== 更新统计数据 =====
-function updateStats() {
-  const list = alertList.value
-  stats.total = list.length
-  stats.pending = list.filter((item) => item.status === 'pending').length
-  stats.processing = list.filter((item) => item.status === 'processing').length
-  const today = new Date().toISOString().split('T')[0]
-  stats.todayNew = list.filter((item) => (item.time || '').startsWith(today)).length
-}
-
+watch(filterForm, () => { currentPage.value = 1 })
 // ===== 筛选数据 =====
 const filteredList = computed(() => {
   let list = [...alertList.value]
 
   if (filterForm.elderName) {
-    list = list.filter((item) => item.elderName.includes(filterForm.elderName))
+    list = list.filter((item) => String(item.elderName || '').includes(filterForm.elderName))
   }
   if (filterForm.alertType) {
     list = list.filter((item) => item.alertType === filterForm.alertType)
@@ -588,16 +600,14 @@ const filteredList = computed(() => {
   }
   if (filterForm.dateRange && filterForm.dateRange.length === 2) {
     list = list.filter((item) => {
-      const date = item.time.split(' ')[0]
+      const date = String(item.time || '').split(' ')[0]
       return date >= filterForm.dateRange[0] && date <= filterForm.dateRange[1]
     })
   }
 
   // 按重要程度降序排列（筛选后重新排序）
   const levelOrder: Record<string, number> = { high: 0, medium: 1, low: 2, urgent: 0, important: 1, normal: 2 }
-  list.sort((a, b) => {
-    return levelOrder[a.level] - levelOrder[b.level]
-  })
+  list.sort((a, b) => (levelOrder[a.level] ?? 9) - (levelOrder[b.level] ?? 9))
 
   return list
 })
@@ -613,19 +623,19 @@ const paginatedList = computed(() => {
   return filteredList.value.slice(start, end)
 })
 
-// ===== 工具函数 =====
-const ALERT_TYPE_TEXT = {
-  FALL: '跌倒',
-  DEVICE_OFFLINE: '设备离线',
-  EMERGENCY: '紧急呼叫',
-  ABNORMAL_GAIT: '异常步态',
-  HEART_RATE: '心率异常',
-  BLOOD_PRESSURE: '血压异常',
-  SOS: 'SOS紧急呼叫',
-}
+watchEffect(() => {
+  const rows = filteredList.value
+  const today = new Date().toLocaleDateString('sv-SE')
+  stats.total = rows.length
+  stats.pending = rows.filter(row => row.status === 'pending').length
+  stats.processing = rows.filter(row => row.status === 'processing').length
+  stats.todayNew = rows.filter(row => row.time?.startsWith(today)).length
+  newAlertCount.value = rows.filter(row => !row.read).length
+})
 
+// ===== 工具函数 =====
 function getAlertTypeText(type) {
-  return ALERT_TYPE_TEXT[type] || type || '-'
+  return statusText(type, 'alertType')
 }
 
 function getAlertTypeColor(type) {
@@ -633,8 +643,8 @@ function getAlertTypeColor(type) {
     FALL: 'danger',
     EMERGENCY: 'danger',
     SOS: 'danger',
-    HEART_RATE: 'warning',
-    BLOOD_PRESSURE: 'warning',
+    HEART_RATE_ABNORMAL: 'warning',
+    BP_ABNORMAL: 'warning',
     ABNORMAL_GAIT: 'warning',
     DEVICE_OFFLINE: 'info',
   }
@@ -654,15 +664,7 @@ function getLevelType(level) {
 }
 
 function getLevelText(level) {
-  const map = {
-    high: '紧急',
-    medium: '重要',
-    low: '普通',
-    urgent: '紧急',
-    important: '重要',
-    normal: '普通',
-  }
-  return map[level] || level
+  return statusText(level, 'alertLevel')
 }
 
 function getStatusType(status) {
@@ -676,226 +678,79 @@ function getStatusType(status) {
 }
 
 function getStatusText(status) {
-  const map = {
-    pending: '待处理',
-    processing: '处理中',
-    resolved: '已处理',
-    ignored: '已忽略',
-  }
-  return map[status] || status
+  return statusText(status, 'alertStatus')
 }
 
 // ===== 操作函数 =====
-function handleView(row, index) {
-  row.read = true
-  if (row.id != null) readIds.add(row.id)
-  detailData.value = row
-  detailIndex.value = index
-  detailVisible.value = true
-  updateStats()
-  newAlertCount.value = alertList.value.filter((item) => !item.read).length
-  if (row.id != null) {
-    markAlertRead(row.id).catch(() => {})
-  }
+async function synchronize() {
+  selectedAlerts.value = []
+  window.dispatchEvent(new Event('care-changed'))
+  await loadAlerts()
 }
 
-function handleProcess(row, index) {
+async function handleView(row) {
+  detailData.value = row
+  detailVisible.value = true
+  if (row.read) return
+  try {
+    await markAlertRead(row.id)
+    await loadAlerts()
+  } catch { /* 请求失败时保留原状态 */ }
+}
+
+function handleProcess(row) {
+  if (row.workflowNode) return ElMessage.warning('请进入告警处置流程')
   processData.value = row
-  processIndex.value = index
   processForm.action = ''
   processForm.note = ''
   processDialogVisible.value = true
 }
 
-function handleIgnore(row, index) {
-  ElMessageBox.confirm(`确定要忽略 "${row.elderName}" 的告警吗？`, '忽略确认', {
-    confirmButtonText: '确定忽略',
-    cancelButtonText: '取消',
-    type: 'warning',
-  })
-    .then(async () => {
-      const row = alertList.value[index]
-      if (!row) return
-      await ignoreAlert(row.id)
-      row.status = 'ignored'
-      row.read = true
-      if (row.id != null) readIds.add(row.id)
-      ElMessage.success('已忽略该告警')
-      sortByLevel()
-      updateStats()
-      newAlertCount.value = alertList.value.filter((item) => !item.read).length
-    })
-    .catch(() => {})
-}
-
-function handleDelete(index) {
-  ElMessageBox.confirm(`确定要删除该告警记录吗？`, '删除确认', {
-    confirmButtonText: '确定删除',
-    cancelButtonText: '取消',
-    type: 'warning',
-  })
-    .then(() => {
-      alertList.value.splice(index, 1)
-      ElMessage.success('删除成功')
-      updateStats()
-      if (currentPage.value > Math.ceil(total.value / pageSize.value)) {
-        currentPage.value = 1
-      }
-    })
-    .catch(() => {})
+async function handleIgnore(row) {
+  if (row.workflowNode) return ElMessage.warning('请进入告警处置流程')
+  const id = row.id
+  try {
+    await ElMessageBox.confirm('确认忽略 ' + row.elderName + ' 的告警 #' + id + '？', '忽略确认', { type: 'warning' })
+    await ignoreAlert(id)
+    ElMessage.success('已忽略该告警')
+    await synchronize()
+  } catch { /* 取消不改变数据，接口错误由拦截器提示 */ }
 }
 
 function handleSelectionChange(selection) {
   selectedAlerts.value = selection
 }
 
-// ===== 批量操作 =====
-function handleBatchProcess() {
-  if (selectedAlerts.value.length === 0) {
-    ElMessage.warning('请先选择告警')
-    return
+async function batch(action: '处理' | '忽略' | '标记已读') {
+  const rows = selectedAlerts.value
+  if (!rows.length) return ElMessage.warning('请先选择告警')
+  if (action !== '标记已读' && rows.some(row => row.workflowNode || !['pending', 'processing'].includes(row.status))) {
+    return ElMessage.warning('仅能操作未进入处置流程的待处理或处理中告警')
   }
-  if (
-    selectedAlerts.value.some((item) => item.status === 'resolved' || item.status === 'ignored')
-  ) {
-    ElMessage.warning('选中的告警中已有已处理或已忽略的项')
-    return
-  }
-
-  ElMessageBox.confirm(`确定要批量处理 ${selectedAlerts.value.length} 条告警吗？`, '批量处理确认', {
-    confirmButtonText: '确定处理',
-    cancelButtonText: '取消',
-    type: 'warning',
-  })
-    .then(async () => {
-      const ids = selectedAlerts.value.map((row) => row.id).filter((id) => id != null)
-      await batchProcessAlerts(ids)
-      selectedAlerts.value.forEach((row) => {
-        const index = alertList.value.findIndex(
-          (item) =>
-            item.elderName === row.elderName &&
-            item.time === row.time &&
-            item.alertType === row.alertType,
-        )
-        if (index > -1) {
-          alertList.value[index].status = 'processing'
-          alertList.value[index].handler = '管理员'
-          alertList.value[index].handleTime = new Date().toLocaleString('zh-CN')
-        }
-      })
-      ElMessage.success(`已处理 ${selectedAlerts.value.length} 条告警`)
-      sortByLevel()
-      updateStats()
-      selectedAlerts.value = []
-    })
-    .catch(() => {})
-}
-
-async function handleBatchRead() {
-  if (selectedAlerts.value.length === 0) {
-    ElMessage.warning('请先选择告警')
-    return
-  }
-  const ids = selectedAlerts.value.map((row) => row.id).filter((id) => id != null)
+  const ids = rows.map(row => row.id)
   try {
-    await Promise.all(ids.map((id) => markAlertRead(id)))
-    selectedAlerts.value.forEach((row) => {
-      const index = alertList.value.findIndex(
-        (item) =>
-          item.elderName === row.elderName &&
-          item.time === row.time &&
-          item.alertType === row.alertType,
-      )
-      if (index > -1) {
-        alertList.value[index].read = true
-        if (alertList.value[index].id != null) readIds.add(alertList.value[index].id)
-      }
-    })
-    ElMessage.success(`已标记 ${selectedAlerts.value.length} 条告警为已读`)
-    newAlertCount.value = alertList.value.filter((item) => !item.read).length
-    selectedAlerts.value = []
-  } catch {
-    // 失败提示由拦截器统一处理
-  }
+    if (action !== '标记已读') await ElMessageBox.confirm('确定批量' + action + '选中的 ' + ids.length + ' 条告警？', '操作确认', {type: 'warning'})
+    if (action === '处理') await batchProcessAlerts(ids, user.userInfo?.realName)
+    else if (action === '忽略') await batchIgnoreAlerts(ids)
+    else await batchReadAlerts(ids)
+    ElMessage.success(ids.length + ' 条告警已' + action)
+    await synchronize()
+  } catch { /* 取消不改变数据，接口错误由拦截器提示 */ }
 }
 
-function handleBatchIgnore() {
-  if (selectedAlerts.value.length === 0) {
-    ElMessage.warning('请先选择告警')
-    return
-  }
-  if (selectedAlerts.value.some((item) => item.status === 'resolved')) {
-    ElMessage.warning('选中的告警中有已处理的项')
-    return
-  }
-
-  ElMessageBox.confirm(`确定要批量忽略 ${selectedAlerts.value.length} 条告警吗？`, '批量忽略确认', {
-    confirmButtonText: '确定忽略',
-    cancelButtonText: '取消',
-    type: 'warning',
-  })
-    .then(async () => {
-      const ids = selectedAlerts.value.map((row) => row.id).filter((id) => id != null)
-      await batchIgnoreAlerts(ids)
-      selectedAlerts.value.forEach((row) => {
-        const index = alertList.value.findIndex(
-          (item) =>
-            item.elderName === row.elderName &&
-            item.time === row.time &&
-            item.alertType === row.alertType,
-        )
-        if (index > -1) {
-          alertList.value[index].status = 'ignored'
-          alertList.value[index].read = true
-          if (alertList.value[index].id != null) readIds.add(alertList.value[index].id)
-        }
-      })
-      ElMessage.success(`已忽略 ${selectedAlerts.value.length} 条告警`)
-      sortByLevel()
-      updateStats()
-      newAlertCount.value = alertList.value.filter((item) => !item.read).length
-      selectedAlerts.value = []
-    })
-    .catch(() => {})
-}
-
-// ===== 提交处理 =====
 async function submitProcess() {
-  if (!processForm.action) {
-    ElMessage.warning('请选择处理措施')
-    return
-  }
-
+  if (!processForm.action) return ElMessage.warning('请选择处理措施')
   const row = processData.value
-  if (!row) return
+  if (!row || row.workflowNode) return
   try {
     await processAlert(row.id, {
-      handler: '管理员',
-      handleNote: `处理措施：${processForm.action}；备注：${processForm.note || '无'}`,
+      handler: user.userInfo?.realName || user.userInfo?.username,
+      handleNote: '处理措施：' + processForm.action + '，备注：' + (processForm.note || '无'),
     })
-    const index = alertList.value.findIndex(
-      (item) =>
-        item.elderName === row.elderName &&
-        item.time === row.time &&
-        item.alertType === row.alertType,
-    )
-    if (index > -1) {
-      alertList.value[index].status = 'resolved'
-      alertList.value[index].handler = '管理员'
-      alertList.value[index].handleTime = new Date().toLocaleString('zh-CN')
-      alertList.value[index].handleNote =
-        `处理措施：${processForm.action}；备注：${processForm.note || '无'}`
-      alertList.value[index].read = true
-      if (alertList.value[index].id != null) readIds.add(alertList.value[index].id)
-    }
     ElMessage.success('告警处理完成')
     processDialogVisible.value = false
-    sortByLevel()
-    updateStats()
-    newAlertCount.value = alertList.value.filter((item) => !item.read).length
-  } catch {
-    // 失败提示由拦截器统一处理
-  }
+    await synchronize()
+  } catch { /* 请求失败时保留表单 */ }
 }
 
 // ===== 筛选重置 =====
@@ -914,10 +769,26 @@ function refreshData() {
 }
 
 // ===== 声音控制 =====
-function toggleSound() {
-  soundEnabled.value = !soundEnabled.value
-  ElMessage.success(soundEnabled.value ? '声音已开启' : '声音已关闭')
+function playTone() {
+  if(!sound || sound.state!=='running') return
+  const tone=sound.createOscillator(), volume=sound.createGain(), now=sound.currentTime
+  tone.frequency.value=720
+  volume.gain.setValueAtTime(0.08,now)
+  volume.gain.exponentialRampToValueAtTime(0.001,now+0.3)
+  tone.connect(volume).connect(sound.destination)
+  tone.start(now)
+  tone.stop(now+0.32)
 }
+async function toggleSound() {
+  if(soundEnabled.value){soundEnabled.value=false;return}
+  try {
+    sound??=new AudioContext()
+    await sound.resume()
+    soundEnabled.value=sound.state==='running'
+    playTone()
+  } catch { ElMessage.error('当前浏览器无法播放提示音') }
+}
+onUnmounted(()=>{void sound?.close()})
 
 // ===== 自动刷新 =====
 function startAutoRefresh() {
@@ -926,7 +797,7 @@ function startAutoRefresh() {
     refreshTimer = null
   }
   refreshTimer = setInterval(() => {
-    refreshData()
+    if (!selectedAlerts.value.length && !processDialogVisible.value && !detailVisible.value) refreshData()
   }, refreshInterval.value * 1000)
 }
 
@@ -936,12 +807,16 @@ watch(refreshInterval, () => {
 })
 
 // ===== 生命周期 =====
-onMounted(() => {
+onActivated(() => {
+  if(route.query.id) archived.value=false
+  applyAlertPreset()
   initData()
   startAutoRefresh()
 })
+watch(() => route.query.type, applyAlertPreset)
 
-onUnmounted(() => {
+onDeactivated(() => {
+  ++requestId
   if (refreshTimer) {
     clearInterval(refreshTimer)
     refreshTimer = null

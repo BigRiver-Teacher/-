@@ -1,22 +1,25 @@
 @echo off
 chcp 65001>nul
 setlocal
-set "ROOT=%~dp0.."
-
-echo ============================================================
-echo  zhaoxi-huxing launcher
-echo  Order: MySQL(init) -^> backend 8080 -^> frontend 5173 -^> algorithm 8001
-echo  Run scripts\01-init-db.bat first if the database is not ready.
-echo ============================================================
-
-start "zhaoxi-backend" cmd /k "%ROOT%\scripts\02-start-backend.bat"
-timeout /t 6 /nobreak >nul
-start "zhaoxi-frontend" cmd /k "%ROOT%\scripts\03-start-frontend.bat"
-timeout /t 6 /nobreak >nul
-start "zhaoxi-algorithm" cmd /k "%ROOT%\scripts\04-start-algorithm.bat"
-
-echo Launched 3 windows (backend / frontend / algorithm).
-echo NOTE: DB/JWT credentials are injected by 02-start-backend.bat (JWT_SECRET auto-generated
-echo       into backend\.jwt-secret.local on first run; that file is gitignored).
-echo Algorithm runs in degraded mode unless algorithm\models is complete.
+rem ============================================================
+rem  朝夕护行 · 一键启动（后端 8080 -> 前端 5173 -> 算法 8001）
+rem  实际逻辑在 start-all.ps1：环境检查 / 端口检查 / 按序启动 / 健康探测
+rem  可透传参数，例如：scripts\start-all.bat -SkipAlgorithm
+rem ============================================================
+set "PS_EXE=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+if not exist "%PS_EXE%" (
+  echo [启动失败] 未找到 Windows PowerShell：%PS_EXE%
+  pause
+  exit /b 1
+)
+"%PS_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0start-all.ps1" %*
+set "EXIT_CODE=%ERRORLEVEL%"
+if not "%EXIT_CODE%"=="0" (
+  echo.
+  echo [启动失败] 请按上方提示处理；日志在 %~dp0..\logs\
+  pause
+  exit /b %EXIT_CODE%
+)
+echo.
 pause
+endlocal

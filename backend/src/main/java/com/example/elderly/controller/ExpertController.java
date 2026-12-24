@@ -24,21 +24,25 @@ public class ExpertController {
         PageResult<ExpertVO> page = expertService.listExpert(dto);
         return Result.success(page);
     }
+    @com.example.elderly.annotation.RequireRole({"admin","staff"})
     @PostMapping
     public Result<?> add(@Validated @RequestBody ExpertSaveDTO dto){
         expertService.addExpert(dto);
         return Result.success();
     }
+    @com.example.elderly.annotation.RequireRole({"admin","staff"})
     @PutMapping("/{id}")
     public Result<?> update(@PathVariable Long id, @Validated @RequestBody ExpertUpdateDTO dto){
         expertService.updateExpert(id,dto);
         return Result.success();
     }
+    @com.example.elderly.annotation.RequireRole({"admin","staff"})
     @DeleteMapping("{id}")
     public Result<?> delete(@PathVariable Long id){
         expertService.deleteExpert(id);
         return Result.success();
     }
+    @com.example.elderly.annotation.RequireRole({"admin","staff"})
     @PutMapping("/schedule/{id}")
     public Result<?>schedule(@PathVariable Long id,
                              @Validated @RequestBody ExpertScheduleDTO dto){

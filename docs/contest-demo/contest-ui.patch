@@ -1,0 +1,1628 @@
+diff --git a/frontend/src/components/BigScreenShell.vue b/frontend/src/components/BigScreenShell.vue
+index 2944b9d..f7d8335 100644
+--- a/frontend/src/components/BigScreenShell.vue
++++ b/frontend/src/components/BigScreenShell.vue
+@@ -80,7 +80,7 @@ onBeforeUnmount(() => {
+       </nav>
+ 
+       <div class="bs-meta">
+-        <span class="bs-status"><i></i>数据链路正常</span>
++        <span class="bs-status" style="color:#ffd16c;border-color:#b88d34;background:#554019" data-testid="screen-simulation-badge"><i style="background:#ffd16c"></i>模拟统计 · 仅演示</span>
+         <div class="bs-clock">
+           <b>{{ clock }}</b>
+           <span>{{ today }}</span>
+diff --git a/frontend/src/components/DemoAlertHistory.vue b/frontend/src/components/DemoAlertHistory.vue
+new file mode 100644
+index 0000000..43b2863
+--- /dev/null
++++ b/frontend/src/components/DemoAlertHistory.vue
+@@ -0,0 +1,66 @@
++<script setup lang="ts">
++import { computed } from 'vue'
++import { adminDates } from '@/utils/adminChartFixture'
++import { simulatedAlertDays, simulatedFallDays, simulatedFallHigh, simulatedHistorySummary, simulatedFallSummary, simulatedHistoricalCases } from '@/utils/alertHistoryShowcase'
++const props = defineProps<{ fallOnly?: boolean; compact?: boolean }>()
++const values = computed(()=>props.fallOnly ? simulatedFallDays : simulatedAlertDays)
++const series = computed(()=>adminDates(7).map((day,i)=>({day,count:values.value[i]!,high:simulatedFallHigh[i]!})))
++const overall = computed(()=>values.value.reduce((a,b)=>a+b,0))
++const peak = computed(()=>Math.max(...values.value))
++const summary = computed(()=>props.fallOnly ? simulatedFallSummary : simulatedHistorySummary)
++const cases = computed(()=>simulatedHistoricalCases.filter(c=>!props.fallOnly || c.type==='疑似跌倒')
++ .map(c=>({...c,date:adminDates(7,true)[6-c.day]+' '+c.time})))
++</script>
++<template>
++  <section class="alert-history-showcase" :class="{compact}" aria-label="模拟统计，仅演示" data-testid="simulated-alert-history">
++    <header class="showcase-header">
++      <div><h3>{{ fallOnly ? '跌倒预警历史样例' : '历史告警样例' }} <el-tag effect="plain" type="warning" size="small">模拟统计 · 仅演示</el-tag></h3>
++        <p>静态虚拟案例和统计，不是实际告警、待办或通知，不可派单或导出。</p></div>
++      <span class="history-window">近 7 日示意</span>
++    </header>
++    <div class="showcase-overview">
++      <div class="summary-total"><span>模拟历史总量</span><b>{{ overall }}<small> 条</small></b><p>历史已完成及核验案例</p></div>
++      <div class="summary-breakdown">
++        <div v-for="s in summary" :key="s.label" class="summary-row" :class="s.tone"><span><i></i>{{s.label}}</span><strong>{{s.count}}</strong></div>
++      </div>
++      <div class="history-bars" aria-label="模拟七日历史趋势">
++        <div v-for="d in series" :key="d.day" class="day">
++          <b>{{d.count}}<small v-if="fallOnly" title="其中高危"> / {{d.high}}</small></b>
++          <i :style="{height:(10+40*d.count/peak)+'px'}"></i>
++          <span>{{d.day}}</span>
++        </div>
++      </div>
++    </div>
++    <template v-if="!compact">
++      <div class="history-table-title">部分已完成历史样例 <span>静态示意 / 无可操作记录</span></div>
++      <div class="history-table-scroll">
++        <table class="history-table">
++          <thead><tr><th>时间（模拟）</th><th>关联示例</th><th>预警类型</th><th>级别</th><th>历史状态</th><th>处置示意</th></tr></thead>
++          <tbody><tr v-for="c in cases" :key="c.resident">
++            <td>{{c.date}}</td><td>{{c.resident}}</td><td>{{c.type}}</td>
++            <td><span class="history-grade" :class="{high:c.grade==='高'}">{{c.grade}}</span></td>
++            <td><span class="history-stage" :class="c.tone">{{c.stage}}</span></td><td>{{c.note}}</td>
++          </tr></tbody>
++        </table>
++      </div>
++    </template>
++  </section>
++</template>
++<style scoped>
++.alert-history-showcase{margin:18px 0 24px;padding:18px 20px;background:#f1f5fa;border:1px solid #d5e2ee;border-radius:15px;color:#243952}
++.showcase-header{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap}
++.showcase-header h3{margin:0;font-size:17px;line-height:1.5;color:#21405a;font-weight:700}.showcase-header h3 :deep(.el-tag){margin-left:8px}
++.showcase-header p{margin:5px 0 0;color:#687b8d;font-size:13px;line-height:1.5}
++.history-window{color:#75879b;font-size:12px;margin-top:4px}
++.showcase-overview{display:grid;grid-template-columns:minmax(135px,1fr) minmax(125px,1fr) minmax(260px,2.4fr);gap:16px;align-items:stretch;margin-top:16px}
++.summary-total,.summary-breakdown,.history-bars{border:1px solid #dce7f0;background:#fbfdff;border-radius:12px;padding:12px 15px}
++.summary-total{background:#e1ebf4}.summary-total span{font-size:13px;color:#547086}.summary-total b{display:block;font-size:32px;color:#1e4563;line-height:1.25;margin-top:3px}.summary-total b small{font-size:13px;font-weight:500}.summary-total p{margin:3px 0 0;font-size:11px;color:#6c8194}
++.summary-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0;line-height:1.25;font-size:13px}.summary-row i{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:7px;background:#4e8f82}.summary-row.followed i{background:#6489b4}.summary-row.checked i{background:#a99158}.summary-row strong{font-size:16px;color:#284864}
++.history-bars{display:flex;justify-content:space-between;align-items:flex-end;gap:7px;overflow-x:auto}.day{text-align:center;min-width:26px;flex:1;display:flex;align-items:center;flex-direction:column;justify-content:flex-end}.day b{font-size:14px;color:#274d6c;margin-bottom:5px}.day b small{font-size:11px;color:#a46b53}.day i{width:65%;max-width:30px;background:linear-gradient(180deg,#5a94bc,#88aac7);border-radius:5px 5px 2px 2px}.day span{margin-top:4px;font-size:11px;color:#61778c;white-space:nowrap}
++.history-table-title{margin:17px 0 10px;font-size:14px;font-weight:700;color:#304d66}.history-table-title span{font-size:12px;font-weight:400;margin-left:10px;color:#718196}
++.history-table-scroll{overflow:auto;border:1px solid #d7e3ed;border-radius:12px}.history-table{width:100%;min-width:650px;border-collapse:collapse;background:#fbfdff;font-size:13px;text-align:left}
++.history-table th{background:#e7eef5;text-align:left;color:#50687c;font-weight:600;padding:10px 12px;white-space:nowrap}.history-table td{padding:11px 12px;border-top:1px solid #e3ebf2;white-space:nowrap}
++.history-grade,.history-stage{display:inline-block;font-size:12px;padding:4px 8px;border-radius:7px;background:#e7eef5;color:#45657e}.history-grade.high{background:#f9e4e4;color:#a73c3b}.history-stage.closed{background:#e4f0ea;color:#337563}.history-stage.followed{background:#e5eef8;color:#386b9f}.history-stage.checked{background:#f2ecda;color:#846e36}
++@media(max-width:900px){.showcase-overview{grid-template-columns:1fr 1fr}.history-bars{grid-column:span 2}}
++@media(max-width:540px){.alert-history-showcase{padding:14px}.showcase-overview{gap:9px}.summary-total,.summary-breakdown,.history-bars{padding:10px}.showcase-header h3 :deep(.el-tag){margin:4px 0 0}.history-table-title span{display:block;margin:4px 0}}
++</style>
+\ No newline at end of file
+diff --git a/frontend/src/components/DemoCareSamples.vue b/frontend/src/components/DemoCareSamples.vue
+new file mode 100644
+index 0000000..1f98376
+--- /dev/null
++++ b/frontend/src/components/DemoCareSamples.vue
+@@ -0,0 +1,43 @@
++<script setup lang="ts">
++import { computed } from 'vue'
++const props = defineProps<{kind:'visit'|'schedule'|'intervention';mode?:string;actual?:number}>()
++const samples = {
++ visit: [
++ ['08:30','演示老人·01','居家清洁','已完成'],['09:00','演示老人·02','陪同散步','已完成'],
++ ['09:40','演示老人·03','生活用品整理','已完成'],['10:00','演示老人·04','陪同购物','已完成'],
++ ['10:30','演示老人·05','居家探访','已完成'],['11:10','演示老人·06','阅读陪伴','服务中'],
++ ['14:00','演示老人·07','生活照料','待预约'],['15:30','演示老人·08','居家清洁','待预约'],
++ ['16:20','演示老人·09','日常探访','待预约'],['17:00','演示老人·10','生活陪伴','已取消']
++ ],
++ schedule: [
++ ['08:00','演示老人·01','早餐陪伴','已完成'],['08:40','演示老人·02','读报交流','已完成'],
++ ['09:20','演示老人·03','居家探访','已完成'],['10:00','演示老人·04','生活用品整理','已完成'],
++ ['10:30','演示老人·05','日常咨询','已完成'],['11:00','演示老人·06','陪同散步','已完成'],
++ ['13:30','演示老人·07','生活照护','待执行'],['14:00','演示老人·08','家庭沟通','待执行'],
++ ['15:20','演示老人·09','预约确认（优先）','执行中'],['16:30','演示老人·10','照护反馈（优先）','待执行']
++ ],
++ intervention: [
++ ['本周一','演示老人·01','居家环境整理跟进','已完成','4.0'],['本周一','演示老人·02','生活陪伴服务回访','已完成','5.0'],
++ ['本周二','演示老人·03','家属沟通方案','已完成','4.0'],['本周二','演示老人·04','居家安全巡查反馈','已完成','5.0'],
++ ['本周三','演示老人·05','照护需求梳理','执行中'],['本周三','演示老人·06','日常服务安排','执行中'],
++ ['本周四','演示老人·07','生活支持回访','执行中'],['本周四','演示老人·08','服务记录复核','待审核'],
++ ['本周五','演示老人·09','陪伴需求复核','待审核'],['本周五','演示老人·10','家庭照护沟通','已暂停']
++ ]
++}
++const rows = computed(()=>samples[props.kind])
++const labels = computed(()=>props.kind==='visit' ? [['演示服务',10],['已完成',5],['服务中',1],['待预约',3],['已取消',1]] : [])
++const title=computed(()=>({visit:'陪护服务参考案例',schedule:'日常康养参考案例',intervention:'干预流程参考案例'}[props.kind]))
++</script>
++<template>
++<section class="sample-panel" :data-demo-care="kind">
++ <header><div><h3>{{title}} <span>演示环境 · 示例记录</span></h3><p>仅供展示，不属于实际服务、任务或预约；不可派单或导出。</p></div><small v-if="actual!==undefined">当前实际记录 {{actual}} 条</small></header>
++ <div v-if="labels.length" class="sample-stats"><div v-for="[name,n] in labels" :key="name"><strong>{{n}}</strong><div>{{name}}</div></div></div>
++ <div v-if="kind==='visit' && mode==='calendar'" class="sample-days">预约示例 · 同日不同时段：上午 6 项，下午 4 项（静态示例，非真实日历预约）</div>
++ <div class="sample-table"><table><thead><tr><th>示例时段</th><th>虚构服务对象</th><th>服务说明</th><th>展示状态</th><th v-if="kind==='intervention'">示例评价</th></tr></thead>
++ <tbody><tr v-for="row in rows" :key="row[1]"><td>{{row[0]}}</td><td>{{row[1]}}</td><td>{{row[2]}}</td><td><span class="sample-state" :class="{'done':row[3]==='已完成'}">{{row[3]}}</span></td><td v-if="kind==='intervention'">{{row[4] || "—"}}</td></tr></tbody></table></div>
++</section>
++</template>
++<style scoped>
++.sample-panel{background:#f6f9fc;border:1px solid #c9dbe7;border-radius:14px;margin:12px 0 18px;padding:14px 16px;color:#27445c}.sample-panel header{display:flex;gap:12px;align-items:flex-start;justify-content:space-between}.sample-panel h3{font-size:16px;margin:0 0 5px}.sample-panel h3 span{font-size:11px;border:1px solid #ebce9a;background:#fff4db;color:#875b14;padding:3px 8px;border-radius:999px;margin-left:9px}.sample-panel p{font-size:12px;margin:0 0 10px;color:#5b6e7e}.sample-panel small{white-space:nowrap;margin-top:4px}.sample-stats{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:8px 0;color:#325a73}.sample-stats>div{padding:9px 12px;border-radius:10px;background:#e8f0f7}.sample-stats strong{font-size:24px}.sample-stats>div>div{font-size:12px}.sample-table{overflow:auto}.sample-table table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:12px}.sample-table th{text-align:left;background:#dceaf5;color:#284a60;padding:7px 10px}.sample-table td{padding:6px 10px;border-bottom:1px solid #e2e9f0}.sample-table tbody tr:nth-child(even){background:#fff}.sample-state{background:#e9eef8;color:#395e90;padding:3px 7px;border-radius:7px}.sample-state.done{background:#e0f2eb;color:#28734e}.sample-days{padding:8px;color:#284a60;font-size:12px}
++@media(max-width:768px){.sample-stats{grid-template-columns:repeat(3,1fr)}.sample-panel header{display:block}}
++</style>
+diff --git a/frontend/src/components/DemoRealtimeAlerts.vue b/frontend/src/components/DemoRealtimeAlerts.vue
+new file mode 100644
+index 0000000..ca8c396
+--- /dev/null
++++ b/frontend/src/components/DemoRealtimeAlerts.vue
+@@ -0,0 +1,27 @@
++<script setup lang="ts">
++import { computed } from 'vue'
++const props=defineProps<{workflow?:boolean}>()
++const entries=[
++ {name:'示例老人 01',type:'疑似跌倒待核验',level:'高',status:'待处理',stage:'待接单',when:'今日 15:18',note:'等待责任陪护确认'},
++ {name:'示例老人 02',type:'主动语音求助',level:'中',status:'待处理',stage:'待接单',when:'今日 14:36',note:'等待人工核实需求'},
++ {name:'示例老人 03',type:'身体不适反馈',level:'中',status:'处理中',stage:'已接单',when:'今日 13:12',note:'已协调服务人员'},
++ {name:'示例老人 04',type:'疑似跌倒待核验',level:'高',status:'处理中',stage:'已到达',when:'今日 11:25',note:'现场核实进度已记录'},
++ {name:'示例老人 05',type:'日常安全巡查',level:'低',status:'已处理',stage:'已完成',when:'今日 09:08',note:'已完成情况反馈'},
++ {name:'示例老人 06',type:'主动语音求助',level:'中',status:'处理中',stage:'前往途中',when:'昨日 16:24',note:'服务人员正在前往'},
++ {name:'示例老人 07',type:'疑似跌倒待核验',level:'高',status:'已处理',stage:'已完成',when:'昨日 14:05',note:'完成核验及照护记录'},
++ {name:'示例老人 08',type:'设备连接异常',level:'低',status:'已忽略',stage:'已归档',when:'昨日 10:20',note:'完成设备情况复核'}
++]
++const stageTone=(entry:typeof entries[number])=>entry.status==='待处理'?'pending':entry.status==='处理中'?'active':'done'
++const overview=computed(()=>props.workflow ? [['示例事件',8],['待接单',2],['跟进中',3],['已结案',3]] : [])
++</script>
++<template>
++<section class="realtime-examples" :data-demo-alerts="workflow?'workflow':'list'">
++  <header><h3>{{workflow?'处置流程案例':'告警示例记录'}} <small v-if="workflow">演示环境 · 示例记录</small></h3><p>静态案例，不是实际告警，不可派单、处理或导出；实际新告警到达后自动显示真实记录。</p></header>
++  <div v-if="overview.length" class="overview"><div v-for="[label,value] in overview" :key="label"><strong>{{value}}</strong><span>{{label}}</span></div></div>
++  <div class="table-wrap"><table><thead><tr><th>发生时间</th><th>服务对象</th><th>告警类别</th><th>级别</th><th>{{workflow?'处置进度':'处理状态'}}</th><th>情况说明</th></tr></thead>
++  <tbody><tr v-for="entry in entries" :key="entry.name"><td>{{entry.when}}</td><td>{{entry.name}}</td><td>{{entry.type}}</td><td><span class="level" :class="{high:entry.level==='高'}">{{entry.level}}</span></td><td><span class="stage" :class="stageTone(entry)">{{workflow?entry.stage:entry.status}}</span></td><td>{{entry.note}}</td></tr></tbody></table></div>
++</section>
++</template>
++<style scoped>
++.realtime-examples{margin:0 0 14px;padding:16px 20px;background:#f5f9fc;border:1px solid #d4e0e8;border-radius:12px;color:#29465e}.realtime-examples h3{font-size:16px;margin:0 0 6px}.realtime-examples h3 small{font-size:11px;font-weight:600;padding:3px 8px;margin-left:8px;background:#fff1d9;color:#865a16;border-radius:9px}.realtime-examples p{font-size:12px;color:#60788a;margin:0 0 14px}.overview{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:0 0 14px}.overview>div{background:#e4edf6;border-radius:10px;padding:10px 15px;display:flex;align-items:center;gap:10px}.overview strong{font-size:25px;color:#274e6d}.overview span{font-size:12px}.table-wrap{overflow:auto;border:1px solid #dce5ee;border-radius:10px}.table-wrap table{width:100%;border-collapse:collapse;text-align:left;background:#fff;font-size:13px;white-space:nowrap}.table-wrap th{background:#e5eef5;color:#526b7f;font-weight:600;padding:10px 12px}.table-wrap td{padding:9px 12px;border-bottom:1px solid #e5ebf1}.table-wrap tbody tr:nth-child(even){background:#f6f9fc}.stage,.level{display:inline-block;padding:4px 8px;font-size:12px;border-radius:7px;background:#e4eef6;color:#3b6080}.level.high,.stage.pending{background:#f8e5e3;color:#a13b38}.stage.active{background:#fff0d3;color:#875b14}.stage.done{background:#e0f0e8;color:#306e53}@media(max-width:680px){.overview{grid-template-columns:repeat(2,1fr)}}
++</style>
+diff --git a/frontend/src/utils/adminChartFixture.ts b/frontend/src/utils/adminChartFixture.ts
+new file mode 100644
+index 0000000..bfb1bd1
+--- /dev/null
++++ b/frontend/src/utils/adminChartFixture.ts
+@@ -0,0 +1,26 @@
++/** Non-operational chart-only examples for the isolated contest frontend.
++ * Data are invented illustrative values, not clinical assessments or service records.
++ * Do not use the values for actual filters, risk decisions, dispatch, or submissions.
++ */
++export const adminRiskCounts={EXTREME:2,HIGH:4,MEDIUM:7,LOW:11,PENDING:2}
++export const adminRiskScores=[52,50,53,51,49,48,50,47,46,48,47,45,44,46,45,43,42,44,43,41,42,40,39,41,40,39,38,40,39,38]
++export function adminDates(days=7,iso=false){
++ return Array.from({length:days},(_,i)=>{
++  const d=new Date();d.setDate(d.getDate()-(days-1-i))
++  const m=String(d.getMonth()+1).padStart(2,'0'),day=String(d.getDate()).padStart(2,'0')
++  return (iso?d.getFullYear()+'-':'')+m+'-'+day
++ })
++}
++export const adminGaitSpeeds=[.68,.74,.72,.79,.81,.78,.84]
++export const adminGaitScores=[62,65,64,69,71,70,74]
++export const adminFallCauses={'地面湿滑（示例）':6,'行走失稳（示例）':5,'环境绊倒（示例）':4,'起身不稳（示例）':3,'其他（示例）':2}
++export const adminConsultTypes=[
++ {name:'日常照护（示例）',value:24,itemStyle:{color:'#409eff'}},
++ {name:'康复护理（示例）',value:18,itemStyle:{color:'#67c23a'}},
++ {name:'健康咨询（示例）',value:13,itemStyle:{color:'#e6a23c'}},
++ {name:'营养支持（示例）',value:8,itemStyle:{color:'#909399'}},
++]
++export const adminSatisfaction = [
++ {rating:1,count:1,percentage:2},{rating:2,count:2,percentage:3},{rating:3,count:5,percentage:8},
++ {rating:4,count:18,percentage:30},{rating:5,count:35,percentage:57},
++]
+\ No newline at end of file
+diff --git a/frontend/src/utils/adminPanelExamples.ts b/frontend/src/utils/adminPanelExamples.ts
+new file mode 100644
+index 0000000..fce09e8
+--- /dev/null
++++ b/frontend/src/utils/adminPanelExamples.ts
+@@ -0,0 +1,21 @@
++/** Isolated contest frontend only. Read-only fictional examples; never clinical assessments, service records, or an alert/dispatch source. */
++function day(ago:number){const d=new Date(); d.setDate(d.getDate()-ago); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
++const suffix=(i:number)=>String(i+1).padStart(2,'0')
++export const demoCommunityExamples=Array.from({length:10},(_,i)=>({
++ code:'示例-CL-'+suffix(i),elder:'样例老人 '+suffix(i),date:day(Math.max(0,i-2))+' '+['10:30','09:15','08:40','15:20','14:10'][i%5],
++ type:['疑似跌倒','语音求助','上门照护','环境隐患','设备异常'][i%5],handler:'样例陪护 '+suffix(i%6),
++ action:['现场核实及反馈','电话核实需求','安排上门服务','检查居家环境','检查设备状态'][i%5],
++ status:i<6?'已完成':i<9?'待审核':'已驳回',typeTag:i<6?'success':i<9?'warning':'danger'}))
++export const demoCommunitySummary={total:demoCommunityExamples.length,today:demoCommunityExamples.filter(r=>r.date.startsWith(day(0))).length,pendingReview:demoCommunityExamples.filter(r=>r.status==='待审核').length,completed:demoCommunityExamples.filter(r=>r.status==='已完成').length}
++export const demoSpaceExamples=Array.from({length:12},(_,i)=>({
++ code:'示例-SP-'+suffix(i),name:'样例照护空间 '+suffix(i),location:['瑶湖片区样例 A','瑶湖片区样例 B','瑶湖片区样例 C'][i%3]+' · '+(1+i%3)+'层',
++ area:[46,58,65,52,72,49][i%6]+' ㎡',layout:['一室一厅','两室一厅','单间'][i%3],occupancy:i<9?'已入住':'空置',elder:i<9?'样例老人 '+suffix(i):'—',
++ rating:i<5?'A':i<9?'B':i<11?'C':'D',ratingTag:i<5?'success':i<9?'primary':i<11?'warning':'danger',
++ facilities:['扶手 · 防滑 · 呼叫按钮','防滑 · 无障碍设施','扶手 · 呼叫按钮 · 防滑'][i%3],
++ inspection:i<8?'检查合格':i<10?'待整改':'待复查',date:day(i%6)}))
++export const demoSpaceSummary={total:demoSpaceExamples.length,occupied:demoSpaceExamples.filter(r=>r.occupancy==='已入住').length,vacant:demoSpaceExamples.filter(r=>r.occupancy==='空置').length,safeRooms:demoSpaceExamples.filter(r=>r.rating==='A'||r.rating==='B').length}
++const riskScores:Record<string,(number|null)[]>={EXTREME:[87,91],HIGH:[71,75,79,82],MEDIUM:[41,45,48,51,57,62,67],LOW:[7,11,15,19,21,25,28,31,33,36,38],PENDING:[null,null,null,null,null]}
++export const demoRiskExamples=Object.entries(riskScores).flatMap(([grade,scores])=>scores.map(score=>({grade,score}))).map((r,i)=>({...r,name:'样例老人 '+suffix(i),caregiver:'样例陪护 '+suffix(i%8),trend:r.grade==='PENDING'?'暂无对比':i<4?'上升':i%3===0?'下降':'持平',status:i<3?'待复核':r.grade==='PENDING'?'待评估':'已评估'}))
++export const demoRiskSummary:Record<string,number>=Object.fromEntries(Object.entries(riskScores).map(([k,v])=>[k,v.length]))
++export const demoRiskReviews=demoRiskExamples.filter(r=>r.status==='待复核').length
++export const demoRiskRising=demoRiskExamples.filter(r=>r.trend==='上升').length
+diff --git a/frontend/src/utils/alertHistoryShowcase.ts b/frontend/src/utils/alertHistoryShowcase.ts
+new file mode 100644
+index 0000000..46e6983
+--- /dev/null
++++ b/frontend/src/utils/alertHistoryShowcase.ts
+@@ -0,0 +1,22 @@
++/** Chart-only simulated historical alert examples. No real IDs, routes, API or alert actions. */
++export const simulatedAlertDays=[4,5,3,6,4,7,5]
++export const simulatedFallDays=[1,2,1,3,2,3,2]
++export const simulatedFallHigh=[0,1,0,1,1,2,1]
++export const simulatedHistorySummary=[
++ {label:'历史已处置',count:20,tone:'closed'},
++ {label:'已回访',count:9,tone:'followed'},
++ {label:'已核验误报',count:5,tone:'checked'},
++]
++export const simulatedFallSummary=[
++ {label:'历史已处置',count:8,tone:'closed'},
++ {label:'已回访',count:4,tone:'followed'},
++ {label:'已核验误报',count:2,tone:'checked'},
++]
++export const simulatedHistoricalCases=[
++ {day:1,time:'09:18',resident:'虚拟案例 A',type:'疑似跌倒',grade:'高',stage:'已回访',tone:'followed',note:'人工核实后完成照护回访'},
++ {day:2,time:'15:42',resident:'虚拟案例 B',type:'呼叫求助',grade:'中',stage:'已处置',tone:'closed',note:'确认需求并完成生活协助'},
++ {day:3,time:'11:06',resident:'虚拟案例 C',type:'疑似跌倒',grade:'中',stage:'已核验误报',tone:'checked',note:'人工核验为非跌倒活动'},
++ {day:4,time:'08:35',resident:'虚拟案例 D',type:'设备离线',grade:'低',stage:'已处置',tone:'closed',note:'模拟设备状态核实'},
++ {day:5,time:'14:26',resident:'虚拟案例 E',type:'疑似跌倒',grade:'高',stage:'已处置',tone:'closed',note:'照护人员完成现场核实'},
++ {day:6,time:'10:14',resident:'虚拟案例 F',type:'疑似跌倒',grade:'中',stage:'已回访',tone:'followed',note:'模拟服务记录完成回访'},
++]
+\ No newline at end of file
+diff --git a/frontend/src/utils/screenDemoFixture.ts b/frontend/src/utils/screenDemoFixture.ts
+new file mode 100644
+index 0000000..85d6989
+--- /dev/null
++++ b/frontend/src/utils/screenDemoFixture.ts
+@@ -0,0 +1,29 @@
++/** Contest screen-only fixtures. This module exists only in the isolated display build.
++ * No application API, database, actual device connection, clinical record or alert is changed.
++ */
++export const screenSimulation = true
++export function demoDates() {
++  return Array.from({length:7},(_,i)=>{
++    const d=new Date();d.setDate(d.getDate()-(6-i))
++    return String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')
++  })
++}
++export const demoDevice = {
++  totalDevices:20, onlineDevices:16, offlineDevices:3, faultDevices:1, bindRate:100, todayAlertCount:5,
++}
++export const demoDeviceOnline = [12,14,13,15,16,17,16]
++export const demoDeviceAlerts = [4,5,3,6,4,7,5]
++export const demoFaults = {categories:['传感器异常','低电量','网络波动','设备离线'],data:[7,8,9,10]}
++export const demoExpert = {totalExperts:9,totalConsultations:63,avgSatisfaction:Number((267/61).toFixed(2)),pendingConsultations:2}
++export const demoExpertTrend = [6,8,7,9,10,11,12]
++export const demoExpertTitles = [{name:'主任医师',value:3},{name:'副主任医师',value:2},{name:'主治医师',value:2},{name:'康复治疗师',value:2}]
++export const demoExpertField = {names:['老年健康','老年照护','康复护理','健康咨询','营养支持'],values:[1,2,2,2,2]}
++export const demoExpertRatings = [{name:'1星',value:1},{name:'2星',value:2},{name:'3星',value:5},{name:'4星',value:18},{name:'5星',value:35}]
++export function demoRegionExperts(count:number){
++  const titles=['主任医师','副主任医师','主治医师','康复治疗师']
++  return Array.from({length:Math.min(8,Math.ceil(count/4))},(_,i)=>({id:-100-i,name:'模拟专家'+(i+1),title:titles[i%4]}))
++}
++export function demoRegionCaregivers(count:number){
++  const titles=['CAREGIVER','SENIOR_CAREGIVER','NURSING_SUPERVISOR','REHAB_NURSE','PSYCHO_COUNSELOR']
++  return Array.from({length:Math.min(10,Math.ceil(count/3))},(_,i)=>({id:-200-i,name:'模拟陪护'+(i+1),title:titles[i%5]}))
++}
+\ No newline at end of file
+diff --git a/frontend/src/views/10alert/10-1list.vue b/frontend/src/views/10alert/10-1list.vue
+index 5543ae6..1b23e34 100644
+--- a/frontend/src/views/10alert/10-1list.vue
++++ b/frontend/src/views/10alert/10-1list.vue
+@@ -5,11 +5,14 @@
+       <h2 class="page-title">
+         <el-icon><Bell /></el-icon>
+         实时告警列表
++        <el-tag v-if="showDemo" type="warning" size="small" effect="plain">演示环境 · 示例记录</el-tag>
+         <el-tag v-if="newAlertCount > 0" type="danger" size="large" class="new-alert-tag">
+           新告警 {{ newAlertCount }}
+         </el-tag>
+       </h2>
+       <div class="header-actions">
++        <el-button v-if="demoAvailable" type="warning" plain @click="actualPreferred = !actualPreferred">{{ showDemo ? "查看实际告警" : "查看示例记录" }}</el-button>
++        <template v-if="!showDemo">
+         <ReportAlert @created="loadAlerts" />
+         <el-switch v-model="archived" active-text="历史归档" @change="switchArchive"/>
+         <el-button v-if="!archived" type="primary" @click="batch('处理')">
+@@ -33,6 +36,7 @@
+           <el-option label="10秒" :value="10" />
+           <el-option label="30秒" :value="30" />
+         </el-select>
++        </template>
+       </div>
+     </div>
+ 
+@@ -43,8 +47,8 @@
+           <el-icon><Bell /></el-icon>
+         </div>
+         <div class="stat-info">
+-          <div class="stat-number">{{ stats.total }}</div>
+-          <div class="stat-label">总告警数</div>
++          <div class="stat-number">{{ showDemo ? 8 : stats.total }}</div>
++          <div class="stat-label">{{ showDemo ? "总告警数" : "实际总告警数" }}</div>
+         </div>
+       </div>
+       <div class="stat-card pending">
+@@ -52,8 +56,8 @@
+           <el-icon><Warning /></el-icon>
+         </div>
+         <div class="stat-info">
+-          <div class="stat-number">{{ stats.pending }}</div>
+-          <div class="stat-label">未处理</div>
++          <div class="stat-number">{{ showDemo ? 2 : stats.pending }}</div>
++          <div class="stat-label">{{ showDemo ? "未处理" : "实际未处理" }}</div>
+         </div>
+       </div>
+       <div class="stat-card processing">
+@@ -61,8 +65,8 @@
+           <el-icon><Timer /></el-icon>
+         </div>
+         <div class="stat-info">
+-          <div class="stat-number">{{ stats.processing }}</div>
+-          <div class="stat-label">处理中</div>
++          <div class="stat-number">{{ showDemo ? 3 : stats.processing }}</div>
++          <div class="stat-label">{{ showDemo ? "处理中" : "实际处理中" }}</div>
+         </div>
+       </div>
+       <div class="stat-card today">
+@@ -70,14 +74,15 @@
+           <el-icon><Clock /></el-icon>
+         </div>
+         <div class="stat-info">
+-          <div class="stat-number">{{ stats.todayNew }}</div>
+-          <div class="stat-label">今日新增</div>
++          <div class="stat-number">{{ showDemo ? 5 : stats.todayNew }}</div>
++          <div class="stat-label">{{ showDemo ? "今日新增" : "实际今日新增" }}</div>
+         </div>
+       </div>
+     </div>
+ 
+     <!-- ===== 筛选区域 ===== -->
+-    <div class="filter-section">
++    <DemoRealtimeAlerts v-if="showDemo" />
++    <div v-if="!showDemo" class="filter-section">
+       <div class="filter-header">
+         <div class="filter-title">
+           <el-icon><Filter /></el-icon>
+@@ -157,11 +162,11 @@
+     </div>
+ 
+     <!-- ===== 表格区域 ===== -->
+-    <div class="table-section">
++    <div v-if="!showDemo" class="table-section">
+       <div class="table-header">
+         <div class="table-title">
+           <el-icon><List /></el-icon>
+-          <span>告警列表</span>
++          <span>实际告警列表</span>
+           <el-tag size="small" type="info">共 {{ total }} 条</el-tag>
+           <el-tag v-if="unreadCount > 0" size="small" type="danger">
+             未读 {{ unreadCount }}
+@@ -314,7 +319,7 @@
+           <div class="detail-item">
+             <span v-if="detailData.detectionTaskId" style="overflow-wrap:anywhere">
+               检测任务 {{ detailData.detectionTaskId }} · 事件 #{{ detailData.eventId }}<br>
+-              第 {{ detailData.startFrame }}–{{ detailData.endFrame }} 帧 · 置信度 {{ (detailData.confidence * 100).toFixed(1) }}%
++              第 {{ detailData.startFrame }}–{{ detailData.endFrame }} 帧 · 置信度 {{ detailData.confidence == null ? '未提供' : (detailData.confidence * 100).toFixed(1) + '%' }}
+               · 模型 {{ detailData.modelVersion || '未记录' }}
+             </span>
+             <span class="detail-label">告警描述</span>
+@@ -409,6 +414,7 @@
+ </template>
+ 
+ <script setup lang="ts">
++import DemoRealtimeAlerts from '@/components/DemoRealtimeAlerts.vue'
+ import { ref, reactive, computed, watch, watchEffect, onActivated, onDeactivated, onUnmounted } from 'vue'
+ import { ElMessage, ElMessageBox } from 'element-plus'
+ import {
+@@ -445,6 +451,8 @@ const route=useRoute(), router=useRouter()
+ const user = useUserStore()
+ const archived=ref(false)
+ function switchArchive(){
++  loadedOk.value=false
++  actualPreferred.value=true
+   initialized=false
+   alertList.value=[]
+   selectedAlerts.value=[]
+@@ -465,6 +473,10 @@ let requestId = 0
+ 
+ // ===== 数据列表 =====
+ const alertList = ref([])
++const loadedOk = ref(false)
++const actualPreferred = ref(false)
++const demoAvailable = computed(() => localStorage.getItem("role") === "admin" && loadedOk.value && !archived.value && !route.query.id && !route.query.type && alertList.value.length === 0)
++const showDemo = computed(() => demoAvailable.value && !actualPreferred.value)
+ const selectedAlerts = ref([])
+ 
+ // ===== 刷新定时器 =====
+@@ -555,6 +567,8 @@ async function loadAlerts() {
+       handleNote: item.handleNote || '',
+       read: item.read ?? !['pending', 'processing'].includes(item.status),
+     }))
++    loadedOk.value = true
++    if (alertList.value.length) actualPreferred.value = true
+     currentPage.value = Math.min(currentPage.value, Math.max(1, Math.ceil(total.value / pageSize.value)))
+     const newIds = alertList.value.filter((i: any) => !prevIds.has(i.id))
+     if (initialized && !archived.value && newIds.length) {
+@@ -572,6 +586,7 @@ async function loadAlerts() {
+       } else ElMessage.warning('该告警已变更，请检查历史归档')
+     }
+   } catch {
++    loadedOk.value = false
+     // 请求失败时由响应拦截器统一提示
+   }
+ }
+diff --git a/frontend/src/views/10alert/10-3community.vue b/frontend/src/views/10alert/10-3community.vue
+index 84dc6b2..70e5c7f 100644
+--- a/frontend/src/views/10alert/10-3community.vue
++++ b/frontend/src/views/10alert/10-3community.vue
+@@ -7,11 +7,12 @@
+         社区处理台账
+       </h2>
+       <div class="header-actions">
+-        <el-button type="primary" @click="handleAdd">
++        <el-button v-if="userRole === 'admin'" type="warning" plain @click="showExamples = !showExamples">{{ demoView ? '查看实际台账' : '查看示例统计' }}</el-button>
++        <el-button type="primary" @click="showExamples = false; handleAdd()">
+           <el-icon><Plus /></el-icon>
+           添加记录
+         </el-button>
+-        <ReportButton kind="community" :rows="filteredList" :selected="selectedForExport">导出 Excel</ReportButton>
++        <ReportButton v-if="!demoView" kind="community" :rows="filteredList" :selected="selectedForExport">导出 Excel</ReportButton>
+         <el-button type="primary" plain @click="refreshData">
+           <el-icon><Refresh /></el-icon>
+           刷新
+@@ -19,6 +20,7 @@
+       </div>
+     </div>
+ 
++    <div v-if="demoView" class="demo-panel-caption"><el-tag type="warning">演示环境 · 示例记录</el-tag> 只读示例；切换可查看实际台账。</div>
+     <!-- ===== 统计卡片 ===== -->
+     <div class="stats-grid">
+       <div class="stat-card total">
+@@ -26,7 +28,7 @@
+           <el-icon><Document /></el-icon>
+         </div>
+         <div class="stat-info">
+-          <div class="stat-number">{{ stats.total }}</div>
++          <div class="stat-number">{{ demoView ? demoCommunitySummary.total : stats.total }}</div>
+           <div class="stat-label">总处理数</div>
+         </div>
+       </div>
+@@ -35,7 +37,7 @@
+           <el-icon><Clock /></el-icon>
+         </div>
+         <div class="stat-info">
+-          <div class="stat-number">{{ stats.today }}</div>
++          <div class="stat-number">{{ demoView ? demoCommunitySummary.today : stats.today }}</div>
+           <div class="stat-label">今日处理</div>
+         </div>
+       </div>
+@@ -44,7 +46,7 @@
+           <el-icon><Operation /></el-icon>
+         </div>
+         <div class="stat-info">
+-          <div class="stat-number">{{ stats.pendingReview }}</div>
++          <div class="stat-number">{{ demoView ? demoCommunitySummary.pendingReview : stats.pendingReview }}</div>
+           <div class="stat-label">待审核</div>
+         </div>
+       </div>
+@@ -53,14 +55,14 @@
+           <el-icon><CircleCheck /></el-icon>
+         </div>
+         <div class="stat-info">
+-          <div class="stat-number">{{ stats.completed }}</div>
++          <div class="stat-number">{{ demoView ? demoCommunitySummary.completed : stats.completed }}</div>
+           <div class="stat-label">已完成</div>
+         </div>
+       </div>
+     </div>
+ 
+     <!-- ===== 筛选区域 ===== -->
+-    <div class="filter-section">
++    <div v-if="!demoView" class="filter-section">
+       <div class="filter-header">
+         <div class="filter-title">
+           <el-icon><Filter /></el-icon>
+@@ -134,7 +136,18 @@
+     </div>
+ 
+     <!-- ===== 时间线区域 ===== -->
+-    <div class="timeline-section">
++    <div v-if="demoView" class="demo-panel-table">
++      <h3>示例处理台账 · 共 {{demoCommunitySummary.total}} 条（只读示例）</h3>
++      <el-table :data="demoCommunityExamples" stripe border row-key="code" style="width:100%">
++        <el-table-column prop="date" label="处理时间" min-width="150" />
++        <el-table-column prop="elder" label="照护对象" min-width="110" />
++        <el-table-column label="事件类型" min-width="110"><template #default="{row}"><el-tag effect="plain" type="info">{{row.type}}</el-tag></template></el-table-column>
++        <el-table-column prop="handler" label="处理人员" min-width="110" />
++        <el-table-column prop="action" label="措施示例" min-width="150" />
++        <el-table-column label="处理状态" min-width="110"><template #default="{row}"><el-tag :type="row.typeTag">{{row.status}}</el-tag></template></el-table-column>
++      </el-table>
++    </div>
++    <div v-if="!demoView" class="timeline-section">
+       <div class="timeline-header">
+         <div class="timeline-title">
+           <el-icon><Clock /></el-icon>
+@@ -593,9 +606,12 @@ import { useUserStore } from '@/stores/user'
+ import { saveCommunityFiles, fetchCommunityFile, deleteCommunity } from '@/api/community'
+ import { statusText } from '@/utils/statusText'
+ import { useCommunityData } from '@/composables/useCommunityData'
++import { demoCommunityExamples, demoCommunitySummary } from '@/utils/adminPanelExamples'
+ 
+ const user = useUserStore()
+ const userRole = computed(() => user.userInfo?.role)
++const showExamples = ref(true)
++const demoView = computed(() => userRole.value === 'admin' && showExamples.value)
+ const saving = ref(false)
+ const previewVisible = ref(false)
+ const previewUrl = ref('')
+@@ -895,6 +911,10 @@ watch(filterForm,()=>{selectedForExport.value=[]},{deep:true})
+ </script>
+ 
+ <style scoped>
++.demo-panel-caption {display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:10px 14px;background:#fff6e6;border:1px solid #f2dcad;color:#785516;border-radius:8px;margin-bottom:16px;font-size:13px;}
++.demo-panel-table {background:#fff;padding:16px 18px;border-radius:12px;box-shadow:0 1px 6px rgba(0,0,0,.06);margin-bottom:12px;}
++.demo-panel-table h3 {font-size:16px;margin:0 0 12px;color:#18334f;}
++
+ .export-check{display:inline-flex;align-items:center;white-space:nowrap;gap:4px;font-size:13px;color:#486480;cursor:pointer;margin:4px 10px 6px 0}
+ .community-page {
+   padding: 20px;
+diff --git a/frontend/src/views/11space.vue b/frontend/src/views/11space.vue
+index de28927..7fd04b8 100644
+--- a/frontend/src/views/11space.vue
++++ b/frontend/src/views/11space.vue
+@@ -7,11 +7,12 @@
+         居家空间档案
+       </h2>
+       <div class="header-actions">
+-        <el-button type="primary" @click="handleAdd">
++        <el-button v-if="spaceAdmin" type="warning" plain @click="showExamples = !showExamples">{{ demoView ? '查看实际档案' : '查看示例统计' }}</el-button>
++        <el-button type="primary" @click="showExamples = false; handleAdd()">
+           <el-icon><Plus /></el-icon>
+           添加空间
+         </el-button>
+-        <ReportButton kind="space" :rows="filteredList" :selected="selectedForExport">导出 Excel</ReportButton>
++        <ReportButton v-if="!demoView" kind="space" :rows="filteredList" :selected="selectedForExport">导出 Excel</ReportButton>
+         <el-button type="primary" plain @click="refreshData">
+           <el-icon><Refresh /></el-icon>
+           刷新
+@@ -19,6 +20,7 @@
+       </div>
+     </div>
+ 
++    <div v-if="demoView" class="demo-panel-caption"><el-tag type="warning">演示环境 · 示例记录</el-tag> 只读示例；切换可查看实际档案。</div>
+     <!-- ===== 统计卡片 ===== -->
+     <div class="stats-grid">
+       <div class="stat-card total">
+@@ -26,7 +28,7 @@
+           <el-icon><House /></el-icon>
+         </div>
+         <div class="stat-info">
+-          <div class="stat-number">{{ stats.total }}</div>
++          <div class="stat-number">{{ demoView ? demoSpaceSummary.total : stats.total }}</div>
+           <div class="stat-label">总空间数</div>
+         </div>
+       </div>
+@@ -35,7 +37,7 @@
+           <el-icon><User /></el-icon>
+         </div>
+         <div class="stat-info">
+-          <div class="stat-number">{{ stats.occupied }}</div>
++          <div class="stat-number">{{ demoView ? demoSpaceSummary.occupied : stats.occupied }}</div>
+           <div class="stat-label">已入住</div>
+         </div>
+       </div>
+@@ -44,7 +46,7 @@
+           <el-icon><HomeFilled /></el-icon>
+         </div>
+         <div class="stat-info">
+-          <div class="stat-number">{{ stats.vacant }}</div>
++          <div class="stat-number">{{ demoView ? demoSpaceSummary.vacant : stats.vacant }}</div>
+           <div class="stat-label">空置房间</div>
+         </div>
+       </div>
+@@ -53,14 +55,14 @@
+           <el-icon><CircleCheck /></el-icon>
+         </div>
+         <div class="stat-info">
+-          <div class="stat-number">{{ stats.safeRooms }}</div>
++          <div class="stat-number">{{ demoView ? demoSpaceSummary.safeRooms : stats.safeRooms }}</div>
+           <div class="stat-label">安全评级 A/B</div>
+         </div>
+       </div>
+     </div>
+ 
+     <!-- ===== 筛选区域 ===== -->
+-    <div class="filter-section">
++    <div v-if="!demoView" class="filter-section">
+       <div class="filter-header">
+         <div class="filter-title">
+           <el-icon><Filter /></el-icon>
+@@ -144,7 +146,21 @@
+     </div>
+ 
+     <!-- ===== 卡片列表区域 ===== -->
+-    <div class="card-section">
++    <div v-if="demoView" class="demo-panel-table">
++      <h3>示例空间档案 · 共 {{demoSpaceSummary.total}} 条（只读示例）</h3>
++      <el-table :data="demoSpaceExamples" stripe border row-key="code" style="width:100%">
++        <el-table-column prop="name" label="空间名称" min-width="140" />
++        <el-table-column prop="location" label="区域示例" min-width="140" />
++        <el-table-column prop="layout" label="户型" min-width="100" />
++        <el-table-column prop="area" label="面积" width="90" />
++        <el-table-column label="入住状态" min-width="100"><template #default="{row}"><el-tag :type="row.occupancy==='已入住'?'success':'info'">{{row.occupancy}}</el-tag></template></el-table-column>
++        <el-table-column prop="elder" label="样例老人" min-width="110" />
++        <el-table-column label="安全评级" width="100"><template #default="{row}"><el-tag :type="row.ratingTag" effect="dark">{{row.rating}}</el-tag></template></el-table-column>
++        <el-table-column prop="facilities" label="适老配置示例" min-width="170" />
++        <el-table-column label="最近检查" min-width="120"><template #default="{row}"><el-tag :type="row.inspection==='检查合格'?'success':'warning'" effect="plain">{{row.inspection}}</el-tag><div>{{row.date}}</div></template></el-table-column>
++      </el-table>
++    </div>
++    <div v-if="!demoView" class="card-section">
+       <div class="card-header">
+         <div class="card-title">
+           <el-icon><List /></el-icon>
+@@ -667,6 +683,13 @@ import InspectionFiles from '@/components/InspectionFiles.vue'
+ import { getElderList, type ElderVO } from '@/api/elder'
+ import type { UploadUserFile } from 'element-plus'
+ import { mapSpace, useSpaceData } from '@/composables/useSpaceData'
++import { computed } from 'vue'
++import { useUserStore } from '@/stores/user'
++import { demoSpaceExamples, demoSpaceSummary } from '@/utils/adminPanelExamples'
++const spaceUser = useUserStore()
++const spaceAdmin = computed(() => spaceUser.userInfo?.role === 'admin')
++const showExamples = ref(true)
++const demoView = computed(() => spaceAdmin.value && showExamples.value)
+ 
+ const {
+   stats,
+@@ -1051,6 +1074,10 @@ watch(filterForm,()=>{selectedForExport.value=[]},{deep:true})
+ </script>
+ 
+ <style scoped>
++.demo-panel-caption {display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:10px 14px;background:#fff6e6;border:1px solid #f2dcad;color:#785516;border-radius:8px;margin-bottom:16px;font-size:13px;}
++.demo-panel-table {background:#fff;padding:16px 18px;border-radius:12px;box-shadow:0 1px 6px rgba(0,0,0,.06);margin-bottom:12px;}
++.demo-panel-table h3 {font-size:16px;margin:0 0 12px;color:#18334f;}
++
+ .export-check{display:inline-flex;align-items:center;white-space:nowrap;gap:4px;font-size:13px;color:#486480;cursor:pointer;margin:4px 10px 6px 0}
+ .space-page {
+   padding: 20px;
+diff --git a/frontend/src/views/12intervention.vue b/frontend/src/views/12intervention.vue
+index 781d8d5..22dd378 100644
+--- a/frontend/src/views/12intervention.vue
++++ b/frontend/src/views/12intervention.vue
+@@ -22,13 +22,14 @@
+     </div>
+ 
+     <!-- ===== 统计卡片 ===== -->
++    <div v-if="showAdminSamples" style="margin:0 0 6px;color:#875b14;font-size:12px;font-weight:600">演示环境 · 示例统计（实际值见各卡片下方）</div>
+     <div class="stats-grid">
+       <div class="stat-card total">
+         <div class="stat-icon">
+           <el-icon><Document /></el-icon>
+         </div>
+         <div class="stat-info">
+-          <div class="stat-number">{{ stats.total }}</div>
++          <div class="stat-number">{{ showAdminSamples ? 10 : stats.total }}<small v-if="showAdminSamples" style="display:block;font-size:11px;font-weight:400;color:#875b14">实际 {{stats.total}}</small></div>
+           <div class="stat-label">总方案数</div>
+         </div>
+       </div>
+@@ -37,7 +38,7 @@
+           <el-icon><Timer /></el-icon>
+         </div>
+         <div class="stat-info">
+-          <div class="stat-number">{{ stats.ongoing }}</div>
++          <div class="stat-number">{{ showAdminSamples ? 3 : stats.ongoing }}<small v-if="showAdminSamples" style="display:block;font-size:11px;font-weight:400;color:#875b14">实际 {{stats.ongoing}}</small></div>
+           <div class="stat-label">执行中</div>
+         </div>
+       </div>
+@@ -46,7 +47,7 @@
+           <el-icon><CircleCheck /></el-icon>
+         </div>
+         <div class="stat-info">
+-          <div class="stat-number">{{ stats.completed }}</div>
++          <div class="stat-number">{{ showAdminSamples ? 4 : stats.completed }}<small v-if="showAdminSamples" style="display:block;font-size:11px;font-weight:400;color:#875b14">实际 {{stats.completed}}</small></div>
+           <div class="stat-label">已完成</div>
+         </div>
+       </div>
+@@ -55,7 +56,7 @@
+           <el-icon><Clock /></el-icon>
+         </div>
+         <div class="stat-info">
+-          <div class="stat-number">{{ stats.pendingReview }}</div>
++          <div class="stat-number">{{ showAdminSamples ? 2 : stats.pendingReview }}<small v-if="showAdminSamples" style="display:block;font-size:11px;font-weight:400;color:#875b14">实际 {{stats.pendingReview}}</small></div>
+           <div class="stat-label">待审核</div>
+         </div>
+       </div>
+@@ -64,7 +65,7 @@
+           <el-icon><VideoPause /></el-icon>
+         </div>
+         <div class="stat-info">
+-          <div class="stat-number">{{ stats.paused }}</div>
++          <div class="stat-number">{{ showAdminSamples ? 1 : stats.paused }}<small v-if="showAdminSamples" style="display:block;font-size:11px;font-weight:400;color:#875b14">实际 {{stats.paused}}</small></div>
+           <div class="stat-label">已暂停</div>
+         </div>
+       </div>
+@@ -73,11 +74,12 @@
+           <el-icon><StarFilled /></el-icon>
+         </div>
+         <div class="stat-info">
+-          <div class="stat-number">{{ stats.avgRating }}</div>
++          <div class="stat-number">{{ showAdminSamples ? '4.5' : stats.avgRating }}<small v-if="showAdminSamples" style="display:block;font-size:11px;font-weight:400;color:#875b14">实际 {{stats.avgRating}}</small></div>
+           <div class="stat-label">平均评分</div>
+         </div>
+       </div>
+     </div>
++    <DemoCareSamples v-if="showAdminSamples" kind="intervention" :actual="total" />
+ 
+     <!-- ===== 筛选区域 ===== -->
+     <div class="filter-section">
+@@ -753,6 +755,9 @@
+ </template>
+ 
+ <script setup lang="ts">
++import DemoCareSamples from "@/components/DemoCareSamples.vue"
++const showAdminSamples = localStorage.getItem("role") === "admin"
++
+ import { ref, reactive, onMounted, watch, nextTick } from 'vue'
+ import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
+ import {
+diff --git a/frontend/src/views/13schedule.vue b/frontend/src/views/13schedule.vue
+index c7c911f..5396eac 100644
+--- a/frontend/src/views/13schedule.vue
++++ b/frontend/src/views/13schedule.vue
+@@ -22,13 +22,14 @@
+     <TaskDispatchDialog v-model="dispatchVisible" @success="showDispatched" />
+ 
+     <!-- ===== 统计卡片 ===== -->
++    <div v-if="showAdminSamples" style="margin:0 0 6px;color:#875b14;font-size:12px;font-weight:600">演示环境 · 示例统计（实际值见各卡片下方）</div>
+     <div class="stats-grid">
+       <div class="stat-card total">
+         <div class="stat-icon">
+           <el-icon><Calendar /></el-icon>
+         </div>
+         <div class="stat-info">
+-          <div class="stat-number">{{ stats.total }}</div>
++          <div class="stat-number">{{ showAdminSamples ? 10 : stats.total }}<small v-if="showAdminSamples" style="display:block;font-size:11px;font-weight:400;color:#875b14">实际 {{stats.total}}</small></div>
+           <div class="stat-label">匹配任务</div>
+         </div>
+       </div>
+@@ -37,7 +38,7 @@
+           <el-icon><Warning /></el-icon>
+         </div>
+         <div class="stat-info">
+-          <div class="stat-number">{{ stats.urgent }}</div>
++          <div class="stat-number">{{ showAdminSamples ? 2 : stats.urgent }}<small v-if="showAdminSamples" style="display:block;font-size:11px;font-weight:400;color:#875b14">实际 {{stats.urgent}}</small></div>
+           <div class="stat-label">紧急任务</div>
+         </div>
+       </div>
+@@ -46,7 +47,7 @@
+           <el-icon><Clock /></el-icon>
+         </div>
+         <div class="stat-info">
+-          <div class="stat-number">{{ stats.pending }}</div>
++          <div class="stat-number">{{ showAdminSamples ? 4 : stats.pending }}<small v-if="showAdminSamples" style="display:block;font-size:11px;font-weight:400;color:#875b14">实际 {{stats.pending}}</small></div>
+           <div class="stat-label">待执行及执行中</div>
+         </div>
+       </div>
+@@ -55,11 +56,12 @@
+           <el-icon><CircleCheck /></el-icon>
+         </div>
+         <div class="stat-info">
+-          <div class="stat-number">{{ stats.completed }}</div>
++          <div class="stat-number">{{ showAdminSamples ? 6 : stats.completed }}<small v-if="showAdminSamples" style="display:block;font-size:11px;font-weight:400;color:#875b14">实际 {{stats.completed}}</small></div>
+           <div class="stat-label">已完成</div>
+         </div>
+       </div>
+     </div>
++    <DemoCareSamples v-if="showAdminSamples" kind="schedule" :actual="total" />
+ 
+     <!-- ===== 日期导航 ===== -->
+     <div class="date-nav">
+@@ -573,6 +575,9 @@
+ </template>
+ 
+ <script setup lang="ts">
++import DemoCareSamples from "@/components/DemoCareSamples.vue"
++const showAdminSamples = localStorage.getItem("role") === "admin"
++
+ import ReportButton from '@/components/ReportButton.vue'
+ const selectedForExport=ref<(number|string)[]>([])
+ 
+diff --git a/frontend/src/views/1management.vue b/frontend/src/views/1management.vue
+index 86a7f75..b06c27a 100644
+--- a/frontend/src/views/1management.vue
++++ b/frontend/src/views/1management.vue
+@@ -1,7 +1,7 @@
+ <template>
+   <div class="management-page">
+     <div class="page-header">
+-      <h1>管理工作台</h1>
++      <div class="hero-copy"><span class="hero-eyebrow">朝夕护行 · 照护调度</span><h1>管理工作台</h1><p>监测、协调、处置，实时照护事项优先</p></div>
+       <nav aria-label="工作台快捷入口">
+         <RouterLink v-if="canReadAlerts" to="/home/alert/list">全部告警</RouterLink>
+         <RouterLink v-if="canReadAlerts" :to="{ path: '/home/alert/list', query: { type: 'SOS' } }">呼叫预警</RouterLink>
+@@ -10,19 +10,19 @@
+     </div>
+ 
+     <!-- 统计卡片 -->
+-    <div class="stats-grid">
+-      <div v-for="card in visibleStats" :key="card.id" :style="{ '--card-width': card.colspan }">
+-        <span>{{ card.name }}</span>
++    <div class="section-kicker"><h2>实时业务概览</h2><span>当前系统 · 实际数据</span></div><div class="stats-grid">
++      <div v-for="card in visibleStats" :key="card.id" :style="{ '--card-width': card.colspan, '--metric-color': card.color }" class="management-kpi">
++        <span class="metric-label"><el-icon><component :is="card.icon" /></el-icon>{{ card.name }}</span>
+         <strong>{{ card.value }}</strong>
+         <small v-if="card.changeLabel">{{ card.changeLabel }} {{ card.changeValue }}</small>
+       </div>
+     </div>
+ 
+-    <Work v-if="menuStore.canUseWork" embedded />
++    <Work v-if="menuStore.canUseWork" embedded /><DemoAlertHistory compact />
+ 
+     <!-- 图表区域 -->
+     <section id="operations" class="chart-section">
+-      <h2>运营统计</h2>
++      <h2>运营统计 <el-tag type="warning" effect="plain" size="small">模拟统计 · 仅演示</el-tag></h2><small style="display:block;color:#7a5d28;margin:4px 0 12px">仅下方三张图为模拟趋势，工作台指标、提醒和活动列表保持实际状态。</small>
+       <div class="chart-row">
+         <div class="chart-box">
+           <div class="chart-header">
+@@ -80,6 +80,7 @@
+ <script setup lang="ts">
+ import { ref, computed, onActivated, onDeactivated, onMounted, onUnmounted, nextTick } from 'vue'
+ import * as echarts from 'echarts'
++import { demoDates, demoDevice, demoDeviceOnline, demoDeviceAlerts } from '@/utils/screenDemoFixture'
+ import type { EChartsOption } from 'echarts'
+ import { useDashboardStore } from '@/stores/dashboard'
+ import { useStatsStore } from '@/stores/statsStore'
+@@ -88,6 +89,7 @@ import { useNotificationStore } from '@/stores/notificationStore'
+ import { useMenuStore } from '@/stores/menuStore'
+ import { useRouter } from 'vue-router'
+ import Work from './care/Work.vue'
++import DemoAlertHistory from '@/components/DemoAlertHistory.vue'
+ 
+ const menuStore = useMenuStore()
+ const router = useRouter()
+@@ -136,7 +138,7 @@ function createChartInstance(
+ }
+ 
+ function getTrendOption(): EChartsOption {
+-  const trend = statsStore.deviceAlertTrend
++  const trend = { categories: demoDates(), series: [{data:[...demoDeviceAlerts]}] }
+   if (trend && trend.categories?.length > 0) {
+     return {
+       tooltip: {
+@@ -191,7 +193,7 @@ function getTrendOption(): EChartsOption {
+ 
+ function getDeviceOption(): EChartsOption {
+   // 设备在线率：在线/离线/故障分布饼图
+-  const stats = statsStore.deviceStats
++  const stats = demoDevice
+   return {
+     tooltip: { trigger: 'item', formatter: '{b}: {c}台 ({d}%)' },
+     color: ['#67c23a', '#909399', '#f56c6c'],
+@@ -225,8 +227,8 @@ function getDeviceOption(): EChartsOption {
+ 
+ function getElderOption(): EChartsOption {
+   // 设备趋势：在线设备（折线）+ 告警数量（柱状），按日期合并
+-  const online = statsStore.deviceOnlineTrend
+-  const alertTrend = statsStore.deviceAlertTrend
++  const online = { categories: demoDates(), series: [{data:[...demoDeviceOnline]}] }
++  const alertTrend = { categories: demoDates(), series: [{data:[...demoDeviceAlerts]}] }
+   if (online && online.categories?.length > 0) {
+     const cats: string[] = [...(online.categories || [])]
+     ;(alertTrend?.categories || []).forEach((x: string) => {
+@@ -473,4 +475,35 @@ onUnmounted(() => {
+   .stats-grid > div { padding: 8px; }
+   .chart-container { height: 180px; }
+ }
++/* Calm, responsive admin-only workbench styling; embedded care component behavior untouched. */
++.management-page { padding:20px; background:#eaf0f5; color:#20384c; min-height:100%; }
++.page-header { background:linear-gradient(112deg,#173b56,#24556b);color:#f7fbfd;border:1px solid #254f62;border-radius:16px;align-items:center;padding:18px 22px;gap:16px;margin:0 0 20px; }
++.hero-eyebrow { font-size:12px;letter-spacing:.08em;color:#a8c7dc; }
++.page-header h1 { font-size:27px;font-weight:700;line-height:1.3;margin:4px 0; color:#fff; }
++.hero-copy p { margin:4px 0 0;color:#c6dbe8;font-size:13px; }
++.page-header nav { align-items:center;gap:8px; }
++.page-header nav a { color:#eef6fb;background:#ffffff17;border:1px solid #ffffff35;padding:8px 12px;border-radius:9px;text-decoration:none;white-space:nowrap;font-size:13px; }
++.page-header nav a:hover { background:#ffffff27; }
++.section-kicker { display:flex;justify-content:space-between;align-items:center;margin:0 0 10px;gap:8px; }
++.section-kicker h2 { font-size:17px;margin:0;color:#2b455c; }.section-kicker span { font-size:12px;color:#617b91; }
++.stats-grid { background:none;border:none;gap:12px;overflow:visible;border-radius:0;margin-bottom:20px; }
++.stats-grid > .management-kpi { position:relative;align-items:center;align-content:flex-start;display:flex;gap:7px 12px;background:#f8fbfd;border:1px solid #d3e1ed;border-radius:13px;padding:13px 15px;min-height:78px;box-shadow:0 1px 4px #243d5610; }
++.metric-label { display:flex;align-items:center;gap:7px;width:100%;color:#466178;font-size:13px;line-height:1.4; }
++.metric-label :deep(.el-icon) { color:var(--metric-color,#4b83b6);font-size:17px; }
++.stats-grid strong { color:#183b55;font-size:27px;font-weight:700;line-height:1.15; }
++.stats-grid small { color:#5c758b;font-size:12px; }
++.management-page :deep(.work-embedded) { padding:15px 16px 10px;background:#e0eaf3;border:1px solid #cedeea;border-radius:16px; }
++.management-page :deep(.work-embedded .care-panel) { background:#f2f7fb;border:1px solid #d3e2ed;border-radius:13px; }
++.management-page :deep(.work-embedded .care-tile) { background:#f7fbfe;border:1px solid #d5e2eb;border-left:1px solid #d5e2eb;border-radius:12px;margin-bottom:8px;box-shadow:0 1px 3px #27456008; }
++.management-page :deep(.work-embedded .work-urgent) { background:#fff3ef;border-color:#ead2c9; }
++.management-page :deep(.work-embedded .stat-card) { border-radius:13px;border:1px solid #d3e1eb;background:#f5f9fc;min-height:64px; }
++.management-page :deep(.work-embedded .stat-icon) { display:flex;width:32px;height:32px;font-size:16px;border-radius:10px;margin-right:9px; }
++.management-page :deep(.work-embedded .care-kpis) { gap:10px; }
++.management-page :deep(.work-embedded .management-header) { color:#244961; }
++.chart-section { padding:16px;background:#e2ebf2;border:1px solid #cedeeb;border-radius:16px;margin-top:20px; }
++.chart-section .chart-box { background:#f7fafc;border:1px solid #d5e2eb;border-radius:13px;box-shadow:none; }
++.chart-title { color:#2c4d65; }.chart-subtitle { color:#71879b; }
++.activity-item { background:#edf3f7;border-radius:9px; }
++@media(max-width:1050px){.stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.management-page :deep(.work-embedded .stat-icon){display:none}}
++@media(max-width:768px){.management-page{padding:10px}.page-header{padding:15px;border-radius:14px}.page-header h1{font-size:23px}.stats-grid{gap:9px}.stats-grid > .management-kpi{padding:10px;min-height:70px}.management-page :deep(.work-embedded){padding:10px}.chart-section{padding:10px}.page-header nav a{font-size:12px;padding:7px 10px}}
+ </style>
+diff --git a/frontend/src/views/2warning.vue b/frontend/src/views/2warning.vue
+index 823d155..5a89ae1 100644
+--- a/frontend/src/views/2warning.vue
++++ b/frontend/src/views/2warning.vue
+@@ -1,5 +1,6 @@
+ <script setup lang="ts">
+ import ReportButton from '@/components/ReportButton.vue'
++import DemoAlertHistory from '@/components/DemoAlertHistory.vue'
+ const selectedForExport=ref<(number|string)[]>([])
+ 
+ import { ref, reactive, computed, onActivated, onDeactivated, watch } from 'vue'
+@@ -332,7 +333,7 @@ watch(filterForm,()=>{selectedForExport.value=[]},{deep:true})
+       </div>
+     </div>
+ 
+-    <div class="fall-trend"><strong>近七日跌倒预警<br/>总数 / 紧急</strong>
++    <div class="fall-trend"><strong>近七日实际跌倒预警<br/>总数 / 紧急</strong>
+       <div v-for="d in trend" :key="d.day">{{d.day}}<br/><b>{{d.count}} / {{d.high}}</b></div>
+     </div>
+     <!-- ===== 未处理预警轮播图 ===== -->
+@@ -612,6 +613,7 @@ watch(filterForm,()=>{selectedForExport.value=[]},{deep:true})
+     </div>
+ 
+     <!-- ===== 处理弹框 ===== -->
++    <DemoAlertHistory fall-only />
+     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="520px">
+       <el-form label-width="100px">
+         <el-form-item label="老人姓名">
+diff --git a/frontend/src/views/3elder/3-2gait.vue b/frontend/src/views/3elder/3-2gait.vue
+index 4fe3040..0d49c9d 100644
+--- a/frontend/src/views/3elder/3-2gait.vue
++++ b/frontend/src/views/3elder/3-2gait.vue
+@@ -69,7 +69,7 @@
+     <!-- ===== 图表区域 ===== -->
+     <div class="chart-section">
+       <div class="chart-header">
+-        <span class="chart-title">步态趋势分析</span>
++        <span class="chart-title">步态趋势分析 <el-tag type="warning" effect="plain" size="small">模拟统计 · 仅演示</el-tag></span><small style="margin-left:10px;color:#7a5d28">仅示例趋势，与下方真实记录和当前老人无关</small>
+       </div>
+       <div ref="chartRef" class="chart-container"></div>
+     </div>
+@@ -342,6 +342,7 @@ import { loadHistory, useElderHistory } from '@/composables/useElderHistory'
+ import { ref, reactive, computed, watch, onMounted, onUnmounted, markRaw, nextTick } from 'vue'
+ import { ElMessage, ElMessageBox } from 'element-plus'
+ import * as echarts from 'echarts'
++import { adminDates, adminGaitSpeeds, adminGaitScores } from '@/utils/adminChartFixture'
+ import {
+   Refresh,
+   Plus,
+@@ -453,9 +454,9 @@ function initChart() {
+   }
+ 
+   const list = filteredList.value.slice(0, 10)
+-  const dates = list.map((item) => (item.date || '').split(' ')[0])
+-  const speeds = list.map((item) => item.speed)
+-  const scores = list.map((item) => item.score)
++  const dates = adminDates()
++  const speeds = [...adminGaitSpeeds]
++  const scores = [...adminGaitScores]
+ 
+   chartInstance = markRaw(echarts.init(chartRef.value))
+ 
+diff --git a/frontend/src/views/3elder/3-3fall-record.vue b/frontend/src/views/3elder/3-3fall-record.vue
+index 5337030..a3a91a8 100644
+--- a/frontend/src/views/3elder/3-3fall-record.vue
++++ b/frontend/src/views/3elder/3-3fall-record.vue
+@@ -69,7 +69,7 @@
+     <!-- ===== 图表区域 ===== -->
+     <div class="chart-section">
+       <div class="chart-header">
+-        <span class="chart-title">跌倒原因分布</span>
++        <span class="chart-title">跌倒原因分布 <el-tag type="warning" effect="plain" size="small">模拟统计 · 仅演示</el-tag></span><small style="margin-left:10px;color:#7a5d28">仅为虚拟案例分类，非实际跌倒记录</small>
+       </div>
+       <div ref="chartRef" class="chart-container"></div>
+     </div>
+@@ -365,6 +365,7 @@ import { ref, reactive, computed, watch, onMounted, onUnmounted, markRaw, nextTi
+ import { useRoute, useRouter } from 'vue-router'
+ import { ElMessage, ElMessageBox } from 'element-plus'
+ import * as echarts from 'echarts'
++import { adminFallCauses } from '@/utils/adminChartFixture'
+ import {
+   Refresh,
+   Plus,
+@@ -502,8 +503,8 @@ function initChart() {
+   filteredList.value.forEach((item) => {
+     causeData[item.cause] = (causeData[item.cause] || 0) + 1
+   })
+-  const causeNames = Object.keys(causeData)
+-  const causeValues = Object.values(causeData)
++  const causeNames = Object.keys(adminFallCauses)
++  const causeValues = Object.values(adminFallCauses)
+ 
+   chartInstance = markRaw(echarts.init(chartRef.value))
+ 
+diff --git a/frontend/src/views/7expert.vue b/frontend/src/views/7expert.vue
+index 2ce4a6f..9947da4 100644
+--- a/frontend/src/views/7expert.vue
++++ b/frontend/src/views/7expert.vue
+@@ -73,13 +73,13 @@
+       <div class="chart-grid">
+         <div class="chart-box">
+           <div class="chart-header">
+-            <span class="chart-title">咨询趋势</span>
++            <span class="chart-title">咨询趋势 <el-tag type="warning" effect="plain" size="small">模拟统计 · 仅演示</el-tag></span>
+           </div>
+           <div ref="trendChartRef" class="chart-container"></div>
+         </div>
+         <div class="chart-box">
+           <div class="chart-header">
+-            <span class="chart-title">咨询类型分布</span>
++            <span class="chart-title">咨询类型分布 <el-tag type="warning" effect="plain" size="small">模拟统计 · 仅演示</el-tag></span>
+           </div>
+           <div ref="pieChartRef" class="chart-container"></div>
+         </div>
+@@ -436,12 +436,12 @@
+             </div>
+             <div class="analysis-card">
+               <div class="analysis-title">📈 咨询类型分布</div>
+-              <div ref="statPieChartRef" class="stat-chart"></div>
++              <el-tag type="warning" effect="plain" size="small">模拟统计 · 仅演示</el-tag><div ref="statPieChartRef" class="stat-chart"></div>
+             </div>
+             <div class="analysis-card">
+               <div class="analysis-title">⭐ 满意度分布</div>
+-              <div class="satisfaction-stats">
+-                <div v-for="item in satisfactionData" :key="item.rating" class="satisfaction-item">
++              <el-tag type="warning" effect="plain" size="small">模拟统计 · 仅演示</el-tag><small style="display:block;color:#7a5d28">虚拟评价分布，不代表真实服务质量</small><div class="satisfaction-stats">
++                <div v-for="item in adminSatisfaction" :key="item.rating" class="satisfaction-item">
+                   <span class="label">{{ item.rating }} 星</span>
+                   <el-progress
+                     :percentage="item.percentage"
+@@ -850,6 +850,8 @@ const pickedConsults=ref<(number|string)[]>([])
+ import { ref, onMounted, onBeforeUnmount, markRaw, nextTick } from 'vue'
+ import { ElMessage } from 'element-plus'
+ import * as echarts from 'echarts'
++import { demoDates, demoExpertTrend } from '@/utils/screenDemoFixture'
++import { adminConsultTypes, adminSatisfaction } from '@/utils/adminChartFixture'
+ import {
+   Headset,
+   Refresh,
+@@ -919,7 +921,7 @@ function initTrendChart() {
+     trendChartInstance = null
+   }
+ 
+-  const { days, data } = getTrendData(consultList.value)
++  const { days, data } = {days:demoDates(),data:[...demoExpertTrend]}
+ 
+   trendChartInstance = markRaw(echarts.init(trendChartRef.value))
+   trendChartInstance.setOption({
+@@ -960,7 +962,7 @@ function initPieChart() {
+     pieChartInstance = null
+   }
+ 
+-  const data = getConsultTypeDistribution(consultList.value)
++  const data = adminConsultTypes.map(x=>({...x}))
+ 
+   pieChartInstance = markRaw(echarts.init(pieChartRef.value))
+   pieChartInstance.setOption({
+@@ -987,7 +989,7 @@ function initStatPieChart() {
+     statPieChartInstance = null
+   }
+ 
+-  const data = getConsultTypeDistribution(consultList.value)
++  const data = adminConsultTypes.map(x=>({...x}))
+ 
+   statPieChartInstance = markRaw(echarts.init(statPieChartRef.value))
+   statPieChartInstance.setOption({
+diff --git a/frontend/src/views/care/Alarms.vue b/frontend/src/views/care/Alarms.vue
+index e7d9f22..98406b4 100644
+--- a/frontend/src/views/care/Alarms.vue
++++ b/frontend/src/views/care/Alarms.vue
+@@ -1,5 +1,6 @@
+ <script setup lang="ts">
+ import CareList from './CareList.vue'
++import DemoRealtimeAlerts from '@/components/DemoRealtimeAlerts.vue'
+ import DispatchPosition from './DispatchPosition.vue'
+ import DispatchTravel from './DispatchTravel.vue'
+ import ManagementHeader from '@/components/ManagementHeader.vue'
+@@ -34,6 +35,9 @@ const note = ref(''),
+   visit = ref<number>(),
+   node = computed(() => detail.value?.workflow_node)
+ const worker = role() === 'caregiver'
++const loadedOk=ref(false), actualPreferred=ref(false)
++const demoAvailable=computed(()=>role()==='admin' && loadedOk.value && !failed.value && !route.query.id && !route.query.elderId && total.value===0 && rows.value.length===0)
++const showDemo=computed(()=>demoAvailable.value && !actualPreferred.value)
+ const actions = computed(() => {
+   if (node.value === 'WAIT' && !worker) return []
+   if (node.value === 'HANDLE' && detail.value?.verified_as === 'UNREACHABLE')
+@@ -65,6 +69,8 @@ async function load() {
+     if (current !== sequence) return
+     rows.value = list.list
+     total.value = list.total
++    loadedOk.value = true
++    if (total.value || rows.value.length) actualPreferred.value = true
+   }
+ }
+ const title = family ? '求助进度' : '告警处置'
+@@ -179,14 +185,15 @@ async function dispatchAction(action: 'DEPART' | 'ETA' | 'ARRIVE' | 'TRANSFER' |
+     v-if="!route.query.id"
+     :title="title"
+     icon="Bell"
+-    :table-title="family ? '求助记录' : '告警事件列表'"
++     :table-title="showDemo ? '处置流程案例' : family ? '求助记录' : '告警事件列表'"
+     :cards-only="family"
+-    :total="total"
++    :total="showDemo ? 8 : total"
+     :page-size="20"
+     v-model:page="page"
+   >
+     <template #actions
+-      ><el-button type="primary" plain :loading="busy" @click="refresh"
++      ><el-button v-if="demoAvailable" type="warning" plain @click="actualPreferred = !actualPreferred">{{showDemo ? "查看实际告警" : "查看示例记录"}}</el-button>
++      <el-button type="primary" plain :loading="busy" @click="refresh"
+         ><el-icon><Refresh /></el-icon>刷新</el-button
+       ></template
+     >
+@@ -195,7 +202,8 @@ async function dispatchAction(action: 'DEPART' | 'ETA' | 'ARRIVE' | 'TRANSFER' |
+       <el-alert v-if="failed" type="error" title="读取失败，请刷新" />
+     </template>
+     <template #table>
+-      <el-table :data="rows" row-key="id" stripe border empty-text="暂无业务告警">
++      <DemoRealtimeAlerts v-if="showDemo" workflow />
++      <el-table v-else :data="rows" row-key="id" stripe border empty-text="暂无业务告警">
+         <el-table-column prop="id" label="告警编号" min-width="192" />
+         <el-table-column prop="name" label="老人姓名" min-width="125" />
+         <el-table-column label="事项时间" min-width="170"
+@@ -219,6 +227,7 @@ async function dispatchAction(action: 'DEPART' | 'ETA' | 'ARRIVE' | 'TRANSFER' |
+       </el-table>
+     </template>
+     <template #cards>
++      <DemoRealtimeAlerts v-if="showDemo" workflow />
+       <article class="care-tile" :class="{ emergency: r.urgent }" v-for="r in rows" :key="r.id">
+         <div>
+           <small>{{ stamp(r.created) }} · #{{ r.id }}</small>
+diff --git a/frontend/src/views/care/Risk.vue b/frontend/src/views/care/Risk.vue
+index 1af4546..1c5a0fe 100644
+--- a/frontend/src/views/care/Risk.vue
++++ b/frontend/src/views/care/Risk.vue
+@@ -15,9 +15,16 @@ import {
+ import CareList from './CareList.vue'
+ import StatsCard from '@/components/StatsCard.vue'
+ import RiskChart from './RiskChart.vue'
++import { adminRiskScores, adminDates } from '@/utils/adminChartFixture'
++import { demoRiskExamples, demoRiskSummary, demoRiskReviews, demoRiskRising } from '@/utils/adminPanelExamples'
++import { useUserStore } from '@/stores/user'
+ import RiskDetailPane from './RiskDetail.vue'
+ const route = useRoute(),
+   router = useRouter()
++const adminUser = useUserStore()
++const isAdmin = computed(()=>adminUser.userInfo?.role === 'admin')
++const showExamples = ref(true)
++const demoView = computed(()=>isAdmin.value && showExamples.value)
+ const name = ref(''),
+   caregiver = ref(''),
+   grade = ref(''),
+@@ -78,6 +85,7 @@ function choose(key: string) {
+     @reset="reset"
+   >
+     <template #actions>
++      <el-button v-if="isAdmin" type="warning" plain @click="showExamples = !showExamples">{{ demoView ? '查看实际统计' : '查看示例统计' }}</el-button>
+       <el-button icon="Document" @click="rulesOpen = true">评分规则</el-button>
+       <el-button type="primary" plain :loading="busy" @click="refresh"
+         ><el-icon><Refresh /></el-icon>刷新总览</el-button
+@@ -92,6 +100,7 @@ function choose(key: string) {
+         title="演示规则，供照护管理参考，不用于诊断或决定救助顺序。"
+       />
+       <template v-if="data">
++        <div v-if="demoView" class="demo-panel-caption"><el-tag type="warning">演示环境 · 示例统计</el-tag> 29人示例评分，非真实健康评估或救助依据。</div>
+         <div class="care-kpis risk-stats">
+           <button
+             v-for="(label, k) in grades"
+@@ -99,20 +108,20 @@ function choose(key: string) {
+             class="kpi"
+             :style="{ color: colors[k] }"
+             :aria-pressed="grade === k"
+-            @click="choose(k)"
++            :disabled="demoView" @click="choose(k)"
+           >
+             <StatsCard
+               :label="label"
+-              :value="data.counts[k] || 0"
++              :value="demoView ? demoRiskSummary[k] : (data.counts[k] || 0)"
+               :icon-component="k === 'PENDING' ? 'Clock' : k === 'LOW' ? 'CircleCheck' : 'Warning'"
+               :icon-color="colors[k]"
+               :icon-bg-color="colors[k] + '15'"
+             />
+           </button>
+-          <button class="kpi" :aria-pressed="tab === 'review'" @click="showReviews">
++          <button class="kpi" :aria-pressed="tab === 'review'" :disabled="demoView" @click="showReviews">
+             <StatsCard
+               label="待复核"
+-              :value="data.reviews"
++              :value="demoView ? demoRiskReviews : data.reviews"
+               icon-component="DocumentChecked"
+               icon-color="#409eff"
+               icon-bg-color="#ecf5ff"
+@@ -120,7 +129,7 @@ function choose(key: string) {
+           </button>
+           <StatsCard
+             label="近 30 天上升"
+-            :value="data.rising"
++            :value="demoView ? demoRiskRising : data.rising"
+             icon-component="TrendCharts"
+             icon-color="#e6a23c"
+             icon-bg-color="#fdf6ec"
+@@ -129,18 +138,28 @@ function choose(key: string) {
+         <div class="care-grid">
+           <section class="care-panel">
+             <h3>风险等级分布</h3>
+-            <RiskChart :counts="data.counts" />
++            
++            <RiskChart :counts="demoView ? demoRiskSummary : data.counts" />
+           </section>
+           <section class="care-panel">
+             <h3>近 30 天每日评估均分</h3>
+-            <small>每人每天取最后一次完整评估</small
+-            ><RiskChart
+-              v-if="Object.keys(data.series).length"
+-              :dates="Object.keys(data.series)"
+-              :scores="Object.values(data.series).map((x) => +x.toFixed(1))"
+-            /><el-empty v-else description="暂无完整评分" :image-size="85" />
++            
++            <RiskChart v-if="demoView || Object.keys(data.series).length" :dates="demoView ? adminDates(30,true) : Object.keys(data.series)" :scores="demoView ? adminRiskScores : Object.values(data.series)" />
++            <el-empty v-else description="暂无完整评分" :image-size="85" />
+           </section>
+         </div>
++        <section v-if="demoView" class="care-panel demo-panel-table">
++          <h3>示例风险评估记录 · 共 {{ demoRiskExamples.length }} 人（只读示例）</h3>
++          <el-table :data="demoRiskExamples" stripe border max-height="384" style="width:100%">
++            <el-table-column prop="name" label="姓名（虚构）" min-width="120" />
++            <el-table-column prop="caregiver" label="样例陪护" min-width="120" />
++            <el-table-column label="风险等级" min-width="110"><template #default="{row}"><b :style="{color:colors[row.grade]}">{{grades[row.grade]}}</b></template></el-table-column>
++            <el-table-column label="示例评分" width="110"><template #default="{row}">{{row.score ?? '待评估'}}</template></el-table-column>
++            <el-table-column prop="trend" label="示例趋势" width="100" />
++            <el-table-column label="示例状态" width="110"><template #default="{row}"><el-tag :type="row.status==='待复核'?'warning':row.status==='待评估'?'info':'success'">{{row.status}}</el-tag></template></el-table-column>
++          </el-table>
++        </section>
++        <el-alert v-if="demoView" :closable="false" type="info" title="以下为实际评估记录 · 只操作实际数据，与上方示例统计独立。" />
+         <el-tabs v-model="tab"
+           ><el-tab-pane name="all" label="老人风险列表" /><el-tab-pane
+             name="review"
+@@ -242,6 +261,11 @@ function choose(key: string) {
+   </CareList>
+ </template>
+ <style scoped>
++.demo-panel-caption {display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:10px 14px;background:#fff6e6;border:1px solid #f2dcad;color:#785516;border-radius:8px;margin-bottom:16px;font-size:13px;}
++.demo-panel-table {background:#fff;padding:16px 18px;border-radius:12px;box-shadow:0 1px 6px rgba(0,0,0,.06);margin-bottom:12px;}
++.demo-panel-table h3 {font-size:16px;margin:0 0 12px;color:#18334f;}
++
++.kpi:disabled {cursor:default;opacity:1}.kpi:disabled :deep(.stat-card) {cursor:default}
+ @media (min-width: 769px) {
+   .care-page :deep(.care-filters .el-input),
+   .care-page :deep(.care-filters .el-select) {
+diff --git a/frontend/src/views/care/Visits.vue b/frontend/src/views/care/Visits.vue
+index 45b3a22..7002fcb 100644
+--- a/frontend/src/views/care/Visits.vue
++++ b/frontend/src/views/care/Visits.vue
+@@ -13,6 +13,7 @@ import {
+   type Resident,
+ } from './api'
+ import { type Visit, states, openVisit } from './visit'
++import DemoCareSamples from "@/components/DemoCareSamples.vue"
+ import CareList from './CareList.vue'
+ import ManagementHeader from '@/components/ManagementHeader.vue'
+ import Plan from './Plan.vue'
+@@ -179,6 +180,7 @@ watch(mode, (m) => {
+         title="今日暂无上门服务。主管派单后，可在这里签到、拍照和上传。"
+         :closable="false"
+       />
++      <DemoCareSamples v-if="role() === 'admin'" kind="visit" :mode="mode" :actual="total" />
+       <el-calendar v-if="mode === 'calendar'" class="care-panel" v-model="calendar" />
+       <div v-if="family" class="care-panel">
+         <div class="care-line">
+diff --git a/frontend/src/views/Echart-device.vue b/frontend/src/views/Echart-device.vue
+index 782e3db..480b2cc 100644
+--- a/frontend/src/views/Echart-device.vue
++++ b/frontend/src/views/Echart-device.vue
+@@ -119,7 +119,7 @@
+       <!-- ===== 故障类型 ===== -->
+       <section class="bs-panel" style="grid-column: span 2; --d: 0.22s">
+         <header class="bs-panel__head">
+-          <span class="bs-panel__title">故障类型分布</span>
++          <span class="bs-panel__title">设备事件类型分布（模拟）</span>
+           <span class="bs-panel__tag">按发生次数排序</span>
+         </header>
+         <div class="bs-panel__body">
+@@ -146,6 +146,7 @@ import { useRouter } from 'vue-router'
+ import * as echarts from 'echarts'
+ import BigScreenShell from '@/components/BigScreenShell.vue'
+ import CountUp from '@/components/CountUp.vue'
++import { demoDates, demoDevice, demoDeviceOnline, demoDeviceAlerts, demoFaults } from '@/utils/screenDemoFixture'
+ import {
+   getDeviceStatistics,
+   getDeviceOnlineTrend,
+@@ -210,6 +211,12 @@ const statusLegend = computed(() => {
+    加载
+    ================================================================ */
+ async function loadChartData() {
++  Object.assign(stat,demoDevice)
++  Object.assign(onlineTrend,{categories:demoDates(),data:[...demoDeviceOnline]})
++  Object.assign(alertTrend,{categories:demoDates(),data:[...demoDeviceAlerts]})
++  Object.assign(faultDist,{categories:[...demoFaults.categories],data:[...demoFaults.data]})
++  nextTick(() => initCharts())
++  return
+   try {
+     const res = await getDeviceStatistics()
+     Object.assign(stat, res.data.data || {})
+diff --git a/frontend/src/views/Echart-export.vue b/frontend/src/views/Echart-export.vue
+index b6d3649..c77182f 100644
+--- a/frontend/src/views/Echart-export.vue
++++ b/frontend/src/views/Echart-export.vue
+@@ -133,6 +133,7 @@ import { useRouter } from 'vue-router'
+ import * as echarts from 'echarts'
+ import BigScreenShell from '@/components/BigScreenShell.vue'
+ import CountUp from '@/components/CountUp.vue'
++import { demoDates, demoExpert, demoExpertTrend, demoExpertTitles, demoExpertField, demoExpertRatings } from '@/utils/screenDemoFixture'
+ import {
+   getExpertStatistics,
+   getExpertTitleDistribution,
+@@ -181,6 +182,13 @@ const barWidth = (v: number) =>
+    加载
+    ================================================================ */
+ async function loadChartData() {
++  Object.assign(stat,demoExpert)
++  titleData.splice(0,titleData.length,...demoExpertTitles)
++  Object.assign(fieldData,{names:[...demoExpertField.names],values:[...demoExpertField.values]})
++  Object.assign(trendData,{categories:demoDates(),values:[...demoExpertTrend]})
++  ratingData.splice(0,ratingData.length,...demoExpertRatings)
++  nextTick(() => initCharts())
++  return
+   try {
+     const res = await getExpertStatistics()
+     Object.assign(stat, res.data.data || {})
+diff --git a/frontend/src/views/Echart-map.vue b/frontend/src/views/Echart-map.vue
+index 0116de7..4fe3ae5 100644
+--- a/frontend/src/views/Echart-map.vue
++++ b/frontend/src/views/Echart-map.vue
+@@ -120,6 +120,7 @@
+           <span v-if="!isAmapLevel" class="bs-panel__tag">{{ currentRegionName }}</span>
+         </header>
+         <div class="bs-panel__body map-side__body">
++          <div v-if="simulatedElderCount" class="map-data-hint" style="color:#ffd16c">人员关联为模拟统计，非实际派单关系</div>
+           <div class="map-stat">
+             <div class="map-stat__item" style="--c: #38e1ff">
+               <span class="map-stat__label"
+@@ -264,6 +265,7 @@ import { useAmapInstance, type MapView } from '@/composables/useAmapInstance'
+ import { useAmapPoints } from '@/composables/useAmapPoints'
+ import type { RegionStat } from '@/utils/screenRegions'
+ import { COUNTRY, createAddressIndex, groupByRegion } from '@/utils/regionIndex'
++import { demoRegionExperts, demoRegionCaregivers } from '@/utils/screenDemoFixture'
+ import { useMapNavigation } from '@/composables/useMapNavigation'
+ import {
+   CAREGIVER_POSITION_COLORS,
+@@ -351,11 +353,12 @@ watch([amapReady, local, indexed], () => {
+ })
+ 
+ const elderCount = computed(() => statElders.value.length)
++const simulatedElderCount = computed(() => statElders.value.filter(e => (e.remark || '').startsWith('决赛大屏模拟数据')).length)
+ const expertCount = computed(
+-  () => new Set(statElders.value.flatMap((e) => (e.experts || []).map((p) => p.id))).size,
++  () => new Set(allExperts.value.map(p => p.id)).size,
+ )
+ const caregiverCount = computed(
+-  () => new Set(statElders.value.flatMap((e) => (e.caregivers || []).map((p) => p.id))).size,
++  () => new Set(allCaregivers.value.map(p => p.id)).size,
+ )
+ 
+ const ratioList = computed(() => {
+@@ -380,8 +383,8 @@ const ratioList = computed(() => {
+    - 每人取字典映射后的中文职称，按人数降序分组
+    ================================================================ */
+ 
+-const allExperts = computed(() => statElders.value.flatMap((e) => e.experts || []))
+-const allCaregivers = computed(() => statElders.value.flatMap((e) => e.caregivers || []))
++const allExperts = computed(() => [...statElders.value.flatMap(e => e.experts || []), ...demoRegionExperts(simulatedElderCount.value)])
++const allCaregivers = computed(() => [...statElders.value.flatMap(e => e.caregivers || []), ...demoRegionCaregivers(simulatedElderCount.value)])
+ 
+ const expertShares = computed(() =>
+   buildTitleShares(allExperts.value, 'expertTitle', EXPERT_TITLE_COLORS),
+diff --git a/frontend/src/views/Echart-monitor.vue b/frontend/src/views/Echart-monitor.vue
+index 1d49814..a36cefa 100644
+--- a/frontend/src/views/Echart-monitor.vue
++++ b/frontend/src/views/Echart-monitor.vue
+@@ -313,6 +313,7 @@ import MonitorVideo from '@/components/MonitorVideo.vue'
+ import { useElderStore } from '@/stores/elderData'
+ import { getMonitorDeviceStatus, getMonitorHeartbeat } from '@/api/stats'
+ import { deviceStatusLabel } from '@/utils/echartLabels'
++import { demoDevice } from '@/utils/screenDemoFixture'
+ import { statusText } from '@/utils/statusText'
+ import {
+   BS_SEMANTIC,
+@@ -435,6 +436,11 @@ function nextAcc(prev: number, t: number) {
+ }
+ 
+ async function loadDeviceStatus() {
++  statusData.splice(0,statusData.length,
++    {name:'在线',value:demoDevice.onlineDevices},
++    {name:'离线',value:demoDevice.offlineDevices},
++    {name:'故障',value:demoDevice.faultDevices})
++  return
+   try {
+     const res = await getMonitorDeviceStatus()
+     // 后端返回设备状态枚举 code（ONLINE/OFFLINE/...），转成中文再交给环形图
+diff --git a/frontend/src/views/elder/ElderHome.vue b/frontend/src/views/elder/ElderHome.vue
+index 61b6312..865fd05 100644
+--- a/frontend/src/views/elder/ElderHome.vue
++++ b/frontend/src/views/elder/ElderHome.vue
+@@ -3,7 +3,7 @@ import { ref, computed, onActivated, onMounted, onUnmounted, nextTick } from 'vu
+ import { ElMessage } from 'element-plus'
+ import * as echarts from 'echarts'
+ import { getElderHealth } from '@/api/elderPortal'
+-import type { ElderHealth } from '@/api/elderPortal'
++import type { ElderHealth, MetricPoint } from '@/api/elderPortal'
+ import { useMenuStore } from '@/stores/menuStore'
+ import { get, stamp, useRefresh, type Items } from '../care/api'
+ import type { Alarm } from '../care/alarm'
+@@ -51,25 +51,76 @@ function cardTime(key: string): string {
+   return health.value?.latest?.[key]?.time || ''
+ }
+ 
++// ===== 仅本隔离答辩前端中的可视化样例，不写入健康数据接口 =====
++const DEMO_DAYS = 7
++const DEMO_VALUES: Record<string, number[]> = {
++  HEART_RATE: [74, 78, 72, 76, 75, 80, 73],
++  BLOOD_SUGAR: [5.8, 6.3, 5.6, 6.1, 5.9, 6.4, 5.7],
++  BLOOD_OXYGEN: [97, 96, 98, 97, 99, 97, 98],
++  TEMPERATURE: [36.4, 36.6, 36.3, 36.5, 36.7, 36.4, 36.5],
++}
++const DEMO_BP_HIGH = [121, 128, 124, 132, 126, 129, 123]
++const DEMO_BP_LOW = [76, 81, 78, 83, 79, 82, 77]
++function demoHistory(key: string): MetricPoint[] {
++  return Array.from({ length: DEMO_DAYS }, (_, i) => {
++    const date = new Date()
++    date.setDate(date.getDate() - (DEMO_DAYS - 1 - i))
++    const time = [
++      date.getFullYear(),
++      String(date.getMonth() + 1).padStart(2, '0'),
++      String(date.getDate()).padStart(2, '0'),
++    ].join('-') + ' 08:00'
++    return key === 'BLOOD_PRESSURE'
++      ? { time, systolic: DEMO_BP_HIGH[i], diastolic: DEMO_BP_LOW[i] }
++      : { time, value: DEMO_VALUES[key]?.[i] }
++  })
++}
++function availableHistory(key: string) {
++  return (health.value?.trend?.[key] || []).filter((p) => p.time &&
++    (key === 'BLOOD_PRESSURE' ? Number.isFinite(p.systolic) && Number.isFinite(p.diastolic) : Number.isFinite(p.value)))
++}
++function chartHistory(key: string) {
++  const actual = availableHistory(key)
++  const simulated = health.value && actual.length < DEMO_DAYS ? demoHistory(key) : []
++  // 接口记录和模拟样例使用各自的系列，避免将虚构的历史曲线连到实际记录上。
++  const categories = [...new Set([...simulated.map(p => p.time), ...actual.map(p => p.time)])].sort()
++  const aligned = (points: MetricPoint[], field: 'value' | 'systolic' | 'diastolic') => {
++    const byTime = new Map(points.map(p => [p.time, p[field]]))
++    return categories.map(time => byTime.get(time) ?? null)
++  }
++  return { actual, simulated, categories, aligned }
++}
++const bpIsDemo = computed(() => !!health.value && availableHistory('BLOOD_PRESSURE').length < DEMO_DAYS)
++const singleIsDemo = computed(() => !!health.value && availableHistory(singleKey.value).length < DEMO_DAYS)
++
+ // ===== 血压趋势图 =====
+ const bpChartRef = ref<HTMLDivElement>()
+ let bpChart: echarts.ECharts | null = null
+-
++const labelDate = (value: string) => value.replace(/^\d{4}-/, '').replace('T', ' ').slice(0, 5)
+ function renderBpChart() {
+-  const trend = health.value?.trend?.BLOOD_PRESSURE || []
++  const { actual, simulated, categories, aligned } = chartHistory('BLOOD_PRESSURE')
+   if (!bpChartRef.value) return
+   if (!bpChart) bpChart = echarts.init(bpChartRef.value)
++  const demo = simulated.length > 0
++  const series: echarts.SeriesOption[] = demo ? [
++    { name: '模拟收缩压', type: 'line', smooth: true, connectNulls: true, data: aligned(simulated,'systolic'), itemStyle: { color: '#f56c6c' }, lineStyle: { type: 'dashed' }, areaStyle: { opacity: 0.1 }, symbol: 'circle', symbolSize: 6 },
++    { name: '模拟舒张压', type: 'line', smooth: true, connectNulls: true, data: aligned(simulated,'diastolic'), itemStyle: { color: '#409eff' }, lineStyle: { type: 'dashed' }, symbol: 'circle', symbolSize: 6 },
++    ...(actual.length ? [
++      { name: '接口收缩压', type: 'scatter' as const, symbol: 'diamond', symbolSize: 10, itemStyle: { color: '#a23b3b' }, data: aligned(actual,'systolic') },
++      { name: '接口舒张压', type: 'scatter' as const, symbol: 'diamond', symbolSize: 10, itemStyle: { color: '#1d4ed8' }, data: aligned(actual,'diastolic') },
++    ] : []),
++  ] : [
++    { name: '接口收缩压', type: 'line', smooth: true, data: aligned(actual,'systolic'), itemStyle: { color: '#f56c6c' }, areaStyle: { opacity: 0.1 } },
++    { name: '接口舒张压', type: 'line', smooth: true, data: aligned(actual,'diastolic'), itemStyle: { color: '#409eff' } },
++  ]
+   bpChart.setOption({
+-    tooltip: { trigger: 'axis' },
+-    legend: { data: ['收缩压', '舒张压'] },
+-    grid: { left: 50, right: 20, top: 40, bottom: 30 },
+-    xAxis: { type: 'category', data: trend.map((p) => p.time), boundaryGap: false },
+-    yAxis: { type: 'value', min: 40, max: 180 },
+-    series: [
+-      { name: '收缩压', type: 'line', smooth: true, data: trend.map((p) => p.systolic), itemStyle: { color: '#f56c6c' }, areaStyle: { opacity: 0.1 } },
+-      { name: '舒张压', type: 'line', smooth: true, data: trend.map((p) => p.diastolic), itemStyle: { color: '#409eff' } },
+-    ],
+-  })
++    tooltip: { trigger: 'axis', confine: true },
++    legend: { type: 'scroll', top: 0, data: series.map(s => String(s.name)) },
++    grid: { left: 42, right: 15, top: 40, bottom: 30 },
++    xAxis: { type: 'category', data: categories, boundaryGap: false, axisLabel: { formatter: labelDate, hideOverlap: true } },
++    yAxis: { type: 'value', scale: true },
++    series,
++  }, { notMerge: true })
+ }
+ 
+ // ===== 单值指标趋势图（心率/血糖/血氧/体温 tab 切换） =====
+@@ -77,35 +128,35 @@ const singleChartRef = ref<HTMLDivElement>()
+ let singleChart: echarts.ECharts | null = null
+ const singleKey = ref('HEART_RATE')
+ const SINGLE_OPTS = [
+-  { key: 'HEART_RATE', label: '心率', unit: 'bpm' },
+-  { key: 'BLOOD_SUGAR', label: '血糖', unit: 'mmol/L' },
+-  { key: 'BLOOD_OXYGEN', label: '血氧', unit: '%' },
+-  { key: 'TEMPERATURE', label: '体温', unit: '℃' },
++  { key: 'HEART_RATE', label: '心率', unit: 'bpm', color: '#43a36f' },
++  { key: 'BLOOD_SUGAR', label: '血糖', unit: 'mmol/L', color: '#b07be5' },
++  { key: 'BLOOD_OXYGEN', label: '血氧', unit: '%', color: '#19a7ce' },
++  { key: 'TEMPERATURE', label: '体温', unit: '℃', color: '#e3984e' },
+ ]
+ 
+ function renderSingleChart() {
+   const opt = SINGLE_OPTS.find((o) => o.key === singleKey.value)
+-  const trend = health.value?.trend?.[singleKey.value] || []
++  const { actual, simulated, categories, aligned } = chartHistory(singleKey.value)
+   if (!singleChartRef.value) return
+   if (!singleChart) singleChart = echarts.init(singleChartRef.value)
++  const demo = simulated.length > 0
++  const label = opt?.label || ''
++  const color = opt?.color || '#43a36f'
++  const series: echarts.SeriesOption[] = demo ? [
++    { name: '模拟' + label, type: 'line', smooth: true, connectNulls: true, data: aligned(simulated,'value'), itemStyle: { color }, lineStyle: { type: 'dashed' }, areaStyle: { opacity: 0.12 }, symbol: 'circle', symbolSize: 6 },
++    ...(actual.length ? [{ name: '接口' + label, type: 'scatter' as const, data: aligned(actual,'value'), itemStyle: { color: '#334155' }, symbol: 'diamond', symbolSize: 10 }] : []),
++  ] : [
++    { name: '接口' + label, type: 'line', smooth: true, data: aligned(actual,'value'), itemStyle: { color }, areaStyle: { opacity: 0.12 } },
++  ]
+   singleChart.setOption({
+-    tooltip: { trigger: 'axis' },
+-    grid: { left: 50, right: 20, top: 30, bottom: 30 },
+-    xAxis: { type: 'category', data: trend.map((p) => p.time), boundaryGap: false },
++    tooltip: { trigger: 'axis', confine: true },
++    legend: { type: 'scroll', top: 0, data: series.map(s => String(s.name)) },
++    grid: { left: 42, right: 15, top: 40, bottom: 30 },
++    xAxis: { type: 'category', data: categories, boundaryGap: false, axisLabel: { formatter: labelDate, hideOverlap: true } },
+     yAxis: { type: 'value', scale: true },
+-    series: [
+-      {
+-        name: opt?.label || '',
+-        type: 'line',
+-        smooth: true,
+-        data: trend.map((p) => p.value),
+-        itemStyle: { color: '#52c41a' },
+-        areaStyle: { opacity: 0.12 },
+-      },
+-    ],
+-  })
++    series,
++  }, { notMerge: true })
+ }
+-
+ async function load() {
+   loading.value = true
+   try {
+@@ -174,6 +225,7 @@ onUnmounted(() => {
+       </div>
+     </section>
+     <h2 class="health-heading">健康数据 <small>模拟数据</small></h2>
++    <p class="demo-health-note">指标卡片保留接口返回值；下方模拟历史仅用于示范趋势，不代表真实健康监测。</p>
+ 
+     <!-- 指标卡片 -->
+     <div class="cards">
+@@ -187,6 +239,7 @@ onUnmounted(() => {
+     <!-- 血压趋势 -->
+     <div class="chart-card">
+       <div class="chart-title">血压趋势（近 7 天）</div>
++      <p v-if="bpIsDemo" class="demo-chart-badge">模拟历史数据 · 仅演示，非真实健康监测</p>
+       <div ref="bpChartRef" class="chart"></div>
+     </div>
+ 
+@@ -198,6 +251,7 @@ onUnmounted(() => {
+           <el-radio-button v-for="o in SINGLE_OPTS" :key="o.key" :value="o.key">{{ o.label }}</el-radio-button>
+         </el-radio-group>
+       </div>
++      <p v-if="singleIsDemo" class="demo-chart-badge">模拟历史数据 · 仅演示，非真实健康监测</p>
+       <div ref="singleChartRef" class="chart"></div>
+     </div>
+   </div>
+@@ -217,6 +271,8 @@ onUnmounted(() => {
+ .family-overview a { display: inline-flex; align-items: center; min-height: 44px; color: #1b5290; font-weight: 650; }
+ .family-links { display: flex; flex-wrap: wrap; gap: 0 18px; }
+ .health-heading { margin-top: 18px; }
++.demo-health-note { color: #536b84; font-size: 13px; line-height: 1.5; margin: 0 0 10px; }
++.demo-chart-badge { width: fit-content; max-width: 100%; background: #fff5e6; color: #805514; border-radius: 6px; padding: 4px 8px; font-size: 12px; line-height: 1.45; margin: 4px 0 10px; box-sizing: border-box; }
+ .health-heading small { margin-left: 4px; font-size: 13px; color: #4b5f76; font-weight: 500; }
+ .cards {
+   display: grid;

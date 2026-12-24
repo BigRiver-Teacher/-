@@ -4,21 +4,18 @@
     <div class="page-header">
       <h2 class="page-title">
         <el-icon><Share /></el-icon>
-        家属推送日志
+        业务推送日志
       </h2>
       <div class="header-actions">
         <el-button type="primary" @click="handleBatchRetry">
           <el-icon><RefreshRight /></el-icon>
-          批量重推
+          批量重试
         </el-button>
         <el-button type="primary" plain @click="refreshData">
           <el-icon><Refresh /></el-icon>
           刷新
         </el-button>
-        <el-button type="success" plain>
-          <el-icon><Download /></el-icon>
-          导出日志
-        </el-button>
+        <ReportButton kind="push" :rows="filteredList" :selected="selectedLogs.map(row=>row.id)">导出 Excel</ReportButton>
       </div>
     </div>
 
@@ -49,7 +46,7 @@
         <div class="stat-info">
           <div class="stat-number">{{ stats.success }}</div>
           <div class="stat-label">推送成功</div>
-          <div class="stat-rate">{{ stats.successRate }}%</div>
+          <div class="stat-rate" title="仅统计成功或失败的真实结果">{{stats.success+stats.failed ? stats.successRate+'%' : '暂无数据'}}</div>
         </div>
       </div>
       <div class="stat-card failed">
@@ -144,25 +141,25 @@
       </div>
 
       <el-table
-        :data="paginatedList"
+        :data="paginatedList" :key="JSON.stringify(filterForm)"
         stripe
         style="width: 100%"
-        row-key="index"
+        row-key="id"
         border
         @selection-change="handleSelectionChange"
       >
-        <el-table-column type="selection" width="45" align="center" />
+        <el-table-column type="selection" reserve-selection width="45" align="center" />
         <el-table-column prop="elderName" label="老人姓名" width="90" align="center" />
-        <el-table-column prop="familyPhone" label="家属电话" width="110" align="center" />
+        <el-table-column prop="recipient" label="接收账号" width="132" align="center" />
         <el-table-column prop="channel" label="推送渠道" width="100" align="center">
           <template #default="{ row }">
             <div class="channel-tag">
-              <el-icon v-if="row.channel === 'APP推送'" color="#409eff"><Iphone /></el-icon>
+              <el-icon v-if="row.channelCode === 'app'" color="#409eff"><Iphone /></el-icon>
               <el-icon v-else-if="row.channel === '微信推送'" color="#67c23a"
                 ><ChatDotSquare
               /></el-icon>
               <el-icon v-else-if="row.channel === '短信推送'" color="#e6a23c"><Message /></el-icon>
-              <el-icon v-else-if="row.channel === '电话语音'" color="#f56c6c"><Phone /></el-icon>
+              <el-icon v-else-if="row.channelCode === 'phone'" color="#f56c6c"><Phone /></el-icon>
               <el-icon v-else-if="row.channel === '邮件推送'" color="#909399"><Message /></el-icon>
               <span>{{ row.channel }}</span>
             </div>
@@ -189,7 +186,7 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="time" label="推送时间" width="160" align="center" />
+        <el-table-column prop="time" label="记录时间" width="160" align="center" />
         <el-table-column label="操作" width="200" fixed="right" align="center">
           <template #default="{ row, $index }">
             <div class="action-buttons">
@@ -205,7 +202,7 @@
                 @click="handleRetry(row)"
               >
                 <el-icon><RefreshRight /></el-icon>
-                重推
+                重试
               </el-button>
             </div>
           </template>
@@ -256,8 +253,8 @@
             <span class="detail-value">{{ detailData.elderName }}</span>
           </div>
           <div class="detail-item">
-            <span class="detail-label">家属电话</span>
-            <span class="detail-value">{{ detailData.familyPhone }}</span>
+            <span class="detail-label">接收账号</span>
+            <span class="detail-value">{{ detailData.recipient }}</span>
           </div>
           <div class="detail-item">
             <span class="detail-label">推送渠道</span>
@@ -276,7 +273,7 @@
             </el-tag>
           </div>
           <div class="detail-item">
-            <span class="detail-label">推送时间</span>
+            <span class="detail-label">记录时间</span>
             <span class="detail-value">{{ detailData.time }}</span>
           </div>
           <div class="detail-item">
@@ -291,6 +288,9 @@
             <span class="detail-label">推送内容</span>
             <div class="content-box">{{ detailData.fullContent || detailData.content }}</div>
           </div>
+          <div v-if="detailData.dueAt" class="detail-item full-width">计划投递时间 {{detailData.dueAt}}</div>
+          <div v-if="detailData.providerRequestId" class="detail-item full-width">服务商请求编号 {{detailData.providerRequestId}}</div>
+          <div v-if="detailData.firstFailure" class="detail-item full-width">首次失败原因 {{detailData.firstFailure}}</div>
           <div v-if="detailData.response" class="detail-item full-width">
             <span class="detail-label">推送响应</span>
             <div class="response-box">{{ detailData.response }}</div>
@@ -304,10 +304,11 @@
               <div v-for="(item, idx) in detailData.retryHistory" :key="idx" class="retry-item">
                 <span class="retry-time">{{ item.time }}</span>
                 <span class="retry-label">第{{ item.attempt }}次尝试</span>
-                <el-tag :type="item.status === 'success' ? 'success' : 'danger'" size="small">
-                  {{ item.status === 'success' ? '成功' : '失败' }}
+                <el-tag :type="getStatusType(item.status)" size="small">
+                  {{ getStatusText(item.status) }}
                 </el-tag>
-                <span v-if="item.error" class="retry-error">{{ item.error }}</span>
+                <span v-if="item.requestId">请求编号 {{ item.requestId }}</span>
+                <span v-if="item.error" :class="{ 'retry-error': item.status === 'failed' }">{{ item.error }}</span>
               </div>
             </div>
           </div>
@@ -326,7 +327,7 @@
           "
         >
           <el-icon><RefreshRight /></el-icon>
-          重新推送
+          重试
         </el-button>
       </template>
     </el-dialog>
@@ -334,7 +335,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import ReportButton from '@/components/ReportButton.vue'
+
+import {collectPages} from '@/utils/reportRows'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Share,
@@ -355,6 +359,7 @@ import {
   Phone,
 } from '@element-plus/icons-vue'
 import { getPushLogList, retryPushLog, batchRetryPushLogs } from '@/api/pushLog'
+import { statusText } from '@/utils/statusText'
 
 // ===== 统计数据 =====
 const stats = reactive({
@@ -365,13 +370,15 @@ const stats = reactive({
   successRate: 0,
 })
 
-// ===== 渠道代码 → 显示名称映射（后端可能返回代码，页面需要中文名） =====
-const channelNameMap: Record<string, string> = {
-  app: 'APP推送',
-  wechat: '微信推送',
-  sms: '短信推送',
-  phone: '电话语音',
-  email: '邮件推送',
+function historyOf(value:unknown) {
+  try {
+    const history=typeof value==='string'?JSON.parse(value):value
+    return Array.isArray(history)?history.filter(item=>item && typeof item==='object'):[]
+  } catch { return [] }
+}
+function normalized(code:unknown,aliases:Record<string,string>){
+  const value=String(code || '').toLowerCase()
+  return aliases[value]||value
 }
 
 // ===== 数据列表 =====
@@ -388,11 +395,12 @@ const filterForm = reactive({
 
 const channelOptions = [
   { label: '全部', value: '' },
-  { label: 'APP推送', value: 'APP推送' },
-  { label: '微信推送', value: '微信推送' },
-  { label: '短信推送', value: '短信推送' },
-  { label: '电话语音', value: '电话语音' },
-  { label: '邮件推送', value: '邮件推送' },
+  // 取值必须是库内编码（app/wechat/sms/phone/email），原来填中文导致筛选永远 0 条
+  { label: 'APP推送', value: 'app' },
+  { label: '微信推送', value: 'wechat' },
+  { label: '短信推送', value: 'sms' },
+  { label: '电话语音', value: 'phone' },
+  { label: '邮件推送', value: 'email' },
 ]
 
 const statusOptions = [
@@ -400,6 +408,8 @@ const statusOptions = [
   { label: '成功', value: 'success' },
   { label: '失败', value: 'failed' },
   { label: '发送中', value: 'sending' },
+  {label:'待发送',value:'pending'},
+  {label:'模拟发送',value:'simulated'},
 ]
 
 // ===== 分页 =====
@@ -410,32 +420,59 @@ const pageSize = ref(5)
 const detailVisible = ref(false)
 const detailData = ref(null)
 
-// ===== 加载推送日志 =====
+// ===== 加载推送日志（筛选条件下推后端，不再只过滤已加载的 1000 条） =====
 async function loadLogs() {
   try {
-    const res = await getPushLogList({ page: 1, size: 1000 })
-    const data = res.data.data
-    const list = data?.list ?? []
+    const params: Record<string, any> = { page: 1, size: 1000 }
+    if (filterForm.elderName) params.elderName = filterForm.elderName
+    if (filterForm.channel) params.channel = filterForm.channel
+    if (filterForm.status) params.status = filterForm.status
+    if (filterForm.dateRange && filterForm.dateRange.length === 2) {
+      params.startDate = filterForm.dateRange[0]
+      params.endDate = filterForm.dateRange[1]
+    }
+    const list=await collectPages(getPushLogList,params)
     pushList.value = list.map((item) => ({
       id: item.id,
       elderName: item.elderName || '',
-      familyPhone: item.familyPhone || '',
-      channel: channelNameMap[item.channel] || item.channel || '',
+      recipient: item.recipientUser
+        ? (item.recipientElder ? '家属 #' : '账号 #') + item.recipientUser
+        : item.familyPhone || '历史记录未提供',
+      // 库里是 APP/SMS/WECHAT 大写码，映射表是小写键，取不到就会显示英文码
+      channelCode: normalized(item.channel,{voice:'phone',push:'app'}),
+      channel: statusText(item.channel, 'pushChannel'),
       scene: item.scence || (item as any).scene || '',
       content: item.content || '',
       fullContent: item.fullContent || '',
-      status: String(item.status || '').toLowerCase(),
+      status: normalized(item.status,{fail:'failed',retrying:'sending'}),
       time: item.time ? String(item.time).replace('T', ' ') : item.time || '',
       duration: item.duration || '',
       retryCount: item.retryCount ?? 0,
+      firstFailure: item.firstFailure,
+      providerRequestId: item.providerRequestId,
+      dueAt: item.dueAt?.replace('T',' '),
       response: item.response || '',
-      retryHistory: [],
+      retryHistory: historyOf(item.retryHistory),
     }))
     updateStats()
   } catch {
     // 请求失败时由响应拦截器统一提示
   }
 }
+
+// 筛选条件变化后 300ms 重新向后端要数据（避免每敲一个字打一次接口）
+let filterTimer: ReturnType<typeof setTimeout> | null = null
+watch(
+  filterForm,
+  () => {
+    if (filterTimer) clearTimeout(filterTimer)
+    filterTimer = setTimeout(() => {
+      currentPage.value = 1
+      loadLogs()
+    }, 300)
+  },
+  { deep: true },
+)
 
 // ===== 初始化数据 =====
 function initData() {
@@ -444,13 +481,13 @@ function initData() {
 
 // ===== 更新统计数据 =====
 function updateStats() {
-  const list = pushList.value
+  const list = filteredList.value
   stats.total = list.length
-  const today = new Date().toISOString().split('T')[0]
+  const today = new Date().toLocaleDateString('sv-SE')
   stats.today = list.filter((item) => (item.time || '').startsWith(today)).length
   stats.success = list.filter((item) => item.status === 'success').length
   stats.failed = list.filter((item) => item.status === 'failed').length
-  stats.successRate = stats.total > 0 ? Math.round((stats.success / stats.total) * 100) : 0
+  stats.successRate = (stats.success + stats.failed) > 0 ? Math.round((stats.success / (stats.success + stats.failed)) * 100) : 0
 }
 
 // ===== 筛选数据 =====
@@ -458,17 +495,18 @@ const filteredList = computed(() => {
   let list = [...pushList.value]
 
   if (filterForm.elderName) {
-    list = list.filter((item) => item.elderName.includes(filterForm.elderName))
+    list = list.filter((item) => String(item.elderName || '').includes(filterForm.elderName))
   }
   if (filterForm.channel) {
-    list = list.filter((item) => item.channel === filterForm.channel)
+    // 显示的是中文名，比较要用编码
+    list = list.filter((item) => item.channelCode === filterForm.channel)
   }
   if (filterForm.status) {
     list = list.filter((item) => item.status === filterForm.status)
   }
   if (filterForm.dateRange && filterForm.dateRange.length === 2) {
     list = list.filter((item) => {
-      const date = item.time.split(' ')[0]
+      const date = String(item.time || '').split(' ')[0]
       return date >= filterForm.dateRange[0] && date <= filterForm.dateRange[1]
     })
   }
@@ -477,6 +515,7 @@ const filteredList = computed(() => {
   return list.sort((a, b) => new Date(b.time) - new Date(a.time))
 })
 
+watch(filteredList,updateStats)
 const total = computed(() => filteredList.value.length)
 
 const paginatedList = computed(() => {
@@ -496,12 +535,7 @@ function getStatusType(status) {
 }
 
 function getStatusText(status) {
-  const map = {
-    success: '成功',
-    failed: '失败',
-    sending: '发送中',
-  }
-  return map[status] || status
+  return statusText(status, 'pushStatus')
 }
 
 const SCENE_TEXT = {
@@ -533,6 +567,12 @@ function handleView(row) {
   detailVisible.value = true
 }
 
+function showRetry(status:string) {
+  if (status==='SIMULATED') ElMessage.info('仅模拟，未向外部发送。需部署服务商适配器、凭据和审核模板。')
+  else if(status==='PENDING') ElMessage.info('重试已排队，请刷新查看服务商结果')
+  else if(status==='MIXED') ElMessage.info('部分排队，部分仅模拟，请刷新查看各条结果')
+  else ElMessage.warning('请刷新核实重试结果')
+}
 function handleRetry(row) {
   // 检查重试次数
   if (row.retryCount >= 3) {
@@ -541,18 +581,19 @@ function handleRetry(row) {
   }
 
   ElMessageBox.confirm(
-    `确定要重新推送该消息吗？（当前已重试 ${row.retryCount} 次）`,
-    '重新推送确认',
+    `已接入网关的渠道会实际发送，未接入的仅模拟。确定重试吗？（当前已重试 ${row.retryCount} 次）`,
+    '重试确认',
     {
-      confirmButtonText: '确定重推',
+      confirmButtonText: '确认重试',
       cancelButtonText: '取消',
       type: 'info',
     },
   )
     .then(async () => {
       try {
-        await retryPushLog(row.id)
-        ElMessage.success('重新推送成功')
+        const result = await retryPushLog(row.id)
+        showRetry(result.data.data)
+        detailVisible.value = false
         await loadLogs()
       } catch {
         // 失败提示由拦截器统一处理
@@ -579,16 +620,16 @@ function handleBatchRetry() {
     return
   }
 
-  ElMessageBox.confirm(`确定要批量重推 ${canRetry.length} 条推送吗？`, '批量重推确认', {
-    confirmButtonText: '确定重推',
+  ElMessageBox.confirm(`已接入网关的渠道会实际发送，未接入的仅模拟。确定要批量重试 ${canRetry.length} 条推送吗？`, '批量重试确认', {
+    confirmButtonText: '确认重试',
     cancelButtonText: '取消',
     type: 'info',
   })
     .then(async () => {
       try {
         const ids = canRetry.map((item) => item.id).filter((id) => id != null)
-        await batchRetryPushLogs(ids)
-        ElMessage.success(`已发起 ${ids.length} 条推送的批量重推`)
+        const result = await batchRetryPushLogs(ids)
+        showRetry(result.data.data)
         selectedLogs.value = []
         await loadLogs()
       } catch {
@@ -618,6 +659,7 @@ function refreshData() {
 onMounted(() => {
   initData()
 })
+watch(filterForm,()=>{selectedLogs.value=[]},{deep:true})
 </script>
 
 <style scoped>

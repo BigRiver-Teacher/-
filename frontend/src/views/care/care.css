@@ -1,0 +1,310 @@
+/* 继承原管理页及 Element Plus 的字体、主题和间距 */
+.care-page {
+  min-width: 0;
+  min-height: 100%;
+  padding: 20px;
+  color: var(--el-text-color-regular);
+  background: var(--content-bg);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.care-page :is(h3, b, strong),
+.care-overlay :is(h3, b, strong) {
+  font-weight: 600;
+}
+.care-page h3,
+.care-overlay h3 {
+  font-size: 15px;
+  color: #333;
+}
+.care-page small,
+.care-overlay small {
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+.care-page .filter-title .el-icon {
+  font-size: 18px;
+  color: var(--el-color-primary);
+}
+.care-page .el-table .cell {
+  padding: 0 8px;
+  text-align: center;
+}
+.care-page .el-table .is-left .cell {
+  text-align: left;
+}
+.care-page .el-table {
+  width: 100%;
+}
+.care-page .el-alert {
+  margin-bottom: 16px;
+}
+.care-page .filter-body .care-filters .el-form-item {
+  margin-bottom: 18px;
+  max-width: 100%;
+  margin-right: 24px;
+}
+.care-filters :is(.el-input, .el-select, .el-date-editor.el-input) {
+  width: 180px;
+}
+.care-page .el-pagination {
+  justify-content: flex-end;
+  border-top: 1px solid var(--el-border-color-lighter);
+  padding-top: 16px;
+  margin-top: 16px;
+  max-width: 100%;
+  overflow: auto;
+}
+.care-line,
+.care-tools,
+.care-tile {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.care-line {
+  justify-content: space-between;
+}
+.care-tools {
+  margin: 14px 0;
+}
+.care-tools:last-child {
+  margin-bottom: 0;
+}
+.care-tools > .el-button + .el-button {
+  margin-left: 0;
+}
+.care-tools > :is(.el-select, .el-input) {
+  width: 180px;
+}
+.care-panel,
+.care-tile {
+  min-width: 0;
+  background: #fff;
+  border-radius: 12px;
+  padding: 16px 20px;
+  margin-bottom: 16px;
+  box-shadow: var(--card-shadow);
+  overflow-wrap: anywhere;
+}
+.care-panel > h3:first-child,
+.care-panel > .care-line:first-child:not(:only-child) {
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid #f0f0f0;
+}
+.care-panel p + p {
+  margin-top: 6px;
+}
+.care-panel a {
+  color: var(--el-color-primary);
+}
+.care-tile > div:first-child {
+  flex: 1;
+  min-width: min(150px, 100%);
+}
+.care-tile.emergency {
+  border-left: 4px solid var(--el-color-danger);
+}
+.care-page .late,
+.care-page .emergency strong,
+.work-summary .late {
+  color: #c42e40;
+}
+.care-page .soon,
+.work-summary .soon {
+  color: #ae5a00;
+}
+.care-grid,
+.care-kpis {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+}
+.care-grid > .care-panel,
+.care-kpis > .care-panel {
+  margin: 0;
+}
+.care-kpis {
+  grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+  margin-bottom: 20px;
+}
+.care-kpis .stat-card {
+  min-width: 0;
+  cursor: default;
+}
+.care-kpis .stat-icon {
+  font-size: 24px;
+}
+.care-page .care-kpis .stat-number {
+  font-size: 28px;
+}
+.care-kpis .stat-number {
+  font-variant-numeric: tabular-nums;
+}
+.care-kpis .stat-card:hover {
+  transform: none;
+  box-shadow: var(--card-shadow);
+}
+.care-page.care-cards .table-section {
+  background: none;
+  box-shadow: none;
+  padding: 0;
+  overflow: visible;
+}
+.care-page.care-cards .table-header {
+  border-bottom: none;
+  margin-bottom: 12px;
+  padding-bottom: 0;
+}
+.care-page .el-dialog,
+.care-overlay.el-dialog {
+  max-width: calc(100vw - 24px);
+}
+.care-page .el-drawer,
+.care-overlay.el-drawer {
+  max-width: 100vw;
+}
+.care-page .el-drawer__header,
+.care-overlay .el-drawer__header {
+  margin-bottom: 4px;
+}
+.care-page :is(.el-dialog__title, .el-drawer__title),
+.care-overlay :is(.el-dialog__title, .el-drawer__title) {
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+.care-page :is(.el-input, .el-select, .el-date-editor, .el-radio-group, .el-form-item__content) {
+  min-width: 0;
+  max-width: 100%;
+}
+.care-page .el-button.is-link {
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.care-page .el-button.is-link span {
+  min-width: 0;
+}
+@media (max-width: 768px) {
+  .care-tile > div:first-child {
+    flex-basis: 100%;
+  }
+  .care-tile > .el-button {
+    margin-left: auto;
+  }
+  .care-page {
+    padding: 12px;
+  }
+  .care-page.list-manage-page .filter-section,
+  .care-panel,
+  .care-tile {
+    padding: 14px;
+  }
+  .care-page .el-button,
+  .work-summary .el-button:not(.is-link),
+  .care-overlay .el-button:not(.is-link) {
+    min-height: 42px;
+  }
+  .care-page :is(.el-input__wrapper, .el-select__wrapper),
+  .care-overlay .el-select__wrapper {
+    min-height: 42px;
+  }
+  .care-page .filter-body .care-filters .el-form-item {
+    margin-bottom: 8px;
+    width: 100%;
+    margin-right: 0;
+  }
+  .care-filters .el-form-item__label {
+    width: 72px;
+    line-height: 42px;
+    height: 42px;
+  }
+  .care-filters :is(.el-input, .el-select, .el-date-editor.el-input),
+  .care-tools > :is(.el-input, .el-select) {
+    width: 100%;
+  }
+  .care-page .el-tabs__item {
+    padding: 0 9px;
+  }
+  .care-page .el-radio {
+    margin-right: 14px;
+  }
+  .care-page .el-pagination {
+    justify-content: safe center;
+    --el-pagination-button-width: 28px;
+    --el-pagination-item-gap: 2px;
+  }
+  .care-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .care-kpis .stat-card {
+    padding: 14px 12px;
+  }
+  .care-page .care-kpis .stat-number {
+    font-size: 22px;
+  }
+  .care-kpis .stat-icon {
+    width: 32px;
+    height: 32px;
+    font-size: 20px;
+    margin-right: 8px;
+    border-radius: 8px;
+  }
+  .care-kpis .stat-label {
+    font-size: 13px;
+  }
+  .care-page .el-dialog__footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .care-page .el-dialog__footer .el-button {
+    margin: 0;
+  }
+}
+@media (max-width: 480px) {
+  .care-kpis .stat-icon {
+    display: none;
+  }
+  .care-kpis .stat-card {
+    text-align: center;
+  }
+}
+
+/* Calm-blue mobile card surfaces, scoped to the care/family shell. */
+@media (max-width: 768px) {
+  .mobile-care-shell .care-page, .mobile-care-shell .care-page.list-manage-page { background: #eff6fb; }
+  .mobile-care-shell .care-page.list-manage-page .filter-section,
+  .mobile-care-shell .care-page .care-panel {
+    border-radius: 17px;
+    border: 1px solid #e1ebf3;
+    box-shadow: 0 4px 16px rgba(27, 78, 119, 0.045);
+  }
+  .mobile-care-shell .care-page .care-tile {
+    border-radius: 13px; border: 1px solid #dfeaf4;
+    box-shadow: 0 3px 10px rgba(27, 78, 119, 0.045);
+  }
+  .mobile-care-shell .care-page .care-tile.emergency {
+    border-left: 4px solid var(--el-color-danger);
+    background: #fff8f8;
+  }
+  .mobile-care-shell .care-page .urgent-family-card {
+    border-color: #f3d19e;
+  }
+  .mobile-care-shell .care-page .care-panel > h3:first-child,
+  .mobile-care-shell .care-page .care-panel > .care-line:first-child:not(:only-child) {
+    border-bottom-color: #e6eef6;
+  }
+  .mobile-care-shell .care-page .care-kpis .stat-card {
+    border-radius: 14px; box-shadow: 0 3px 12px rgba(27, 78, 119, 0.045);
+  }
+  .mobile-care-shell .care-page .el-button:not(.is-link):not(.is-text) {
+    border-radius: 10px;
+  }
+  .mobile-care-shell .care-page :is(.el-input__wrapper, .el-select__wrapper) { border-radius: 10px; }
+}

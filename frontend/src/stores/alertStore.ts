@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import {
   getAlertList,
+  fetchAlertPages,
   processAlert,
   ignoreAlert,
   markAlertRead,
@@ -18,48 +19,57 @@ export const useAlertStore = defineStore('alertStore', () => {
 
   // ===== Getters =====
   const pendingCount = computed(() => alertList.value.filter((a) => a.status === 'pending').length)
-  const processingCount = computed(() => alertList.value.filter((a) => a.status === 'processing').length)
-  const resolvedCount = computed(() => alertList.value.filter((a) => a.status === 'resolved').length)
+  const processingCount = computed(
+    () => alertList.value.filter((a) => a.status === 'processing').length,
+  )
+  const resolvedCount = computed(
+    () => alertList.value.filter((a) => a.status === 'resolved').length,
+  )
 
   // ===== Actions =====
 
+  let revision = 0
   /** 加载告警列表（分页+筛选） */
   async function fetchAlerts(params?: AlertQueryDTO): Promise<void> {
+    const current = ++revision
     loading.value = true
     try {
-      const res = await getAlertList(params || {})
+      if (!params) {
+        const rows = await fetchAlertPages()
+        if (current !== revision) return
+        alertList.value = rows
+        total.value = alertList.value.length
+        return
+      }
+      const res = await getAlertList(params)
+      if (current !== revision) return
       const data = res.data.data
       alertList.value = data.list ?? []
       total.value = data.total ?? 0
     } finally {
-      loading.value = false
+      if (current === revision) loading.value = false
     }
   }
 
   /** 处理告警 */
-  async function handleAlert(id: number, data: { process: string; result: string }): Promise<void> {
+  async function handleAlert(
+    id: string | number,
+    data: { handler?: string; handleNote: string },
+  ): Promise<void> {
     await processAlert(id, data)
-    // 更新本地状态
-    const item = alertList.value.find((a) => a.id === id)
-    if (item) {
-      item.status = 'resolved'
-      item.handler = '管理员'
-      item.handleTime = new Date().toLocaleString('zh-CN', {
-        year: 'numeric', month: '2-digit', day: '2-digit',
-        hour: '2-digit', minute: '2-digit', second: '2-digit',
-      }).replace(/\//g, '-')
-    }
+    window.dispatchEvent(new CustomEvent('care-changed', { detail: 'alert-store' }))
+    await fetchAlerts()
   }
 
   /** 忽略告警 */
-  async function ignoreAlertById(id: number): Promise<void> {
+  async function ignoreAlertById(id: string | number): Promise<void> {
     await ignoreAlert(id)
-    const item = alertList.value.find((a) => a.id === id)
-    if (item) item.status = 'ignored'
+    window.dispatchEvent(new CustomEvent('care-changed', { detail: 'alert-store' }))
+    await fetchAlerts()
   }
 
   /** 标记已读 */
-  async function markRead(id: number): Promise<void> {
+  async function markRead(id: string | number): Promise<void> {
     await markAlertRead(id)
   }
 

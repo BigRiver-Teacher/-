@@ -8,6 +8,7 @@ import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import java.io.File;
+import com.example.elderly.monitoring.ApiMetricsInterceptor;
 
 /**
  * Web MVC 配置：将本地附件目录映射为静态资源，供聊天图片/附件访问。
@@ -18,6 +19,7 @@ import java.io.File;
 public class WebConfig implements WebMvcConfigurer {
 
     private final RoleAuthInterceptor roleAuthInterceptor;
+    private final ApiMetricsInterceptor apiMetricsInterceptor;
 
     @Value("${app.upload.dir:uploads}")
     private String uploadDir;
@@ -40,5 +42,8 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addInterceptor(roleAuthInterceptor)
                 .addPathPatterns("/api/**")
                 .excludePathPatterns("/api/auth/**", "/uploads/**");
+        registry.addInterceptor(apiMetricsInterceptor)
+                .addPathPatterns("/api/**")
+                .excludePathPatterns("/uploads/**");
     }
 }

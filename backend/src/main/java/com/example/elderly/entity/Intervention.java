@@ -26,8 +26,22 @@ public class Intervention {
     private String type;
     @Schema(description = "优先级 urgent/important/normal")
     private String priority;
-    @Schema(description = "方案状态 draft/pending/approved/ongoing/completed/terminated")
+    @Schema(description = "方案状态 draft/pending/approved/ongoing/paused/completed/terminated")
     private String status;
+    private LocalDateTime actualStartTime;
+    @TableField(updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.ALWAYS)
+    private LocalDateTime pausedAt;
+    private Integer pausedDays;
+    private String summary;
+    private LocalDateTime completedAt;
+    private Long completedBy;
+    private String terminationReason;
+    private LocalDateTime terminatedAt;
+    private Long terminatedBy;
+
+    public record Review(String status, String reviewNote, Long reviewerId, String reviewerName, LocalDateTime reviewedAt) {}
+    @TableField(exist = false)
+    private List<Review> reviews;
     @Schema(description = "负责人")
     private String leader;
     @Schema(description = "负责人账号ID(user.id)")
@@ -58,6 +72,7 @@ public class Intervention {
     @Schema(description = "总体评分 1-5")
     private Integer rating;
     @Schema(description = "平均执行评分")
+    @TableField(updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.ALWAYS)
     private Double avgExecRating;
     @Schema(description = "执行进度0-100")
     private Integer progress;

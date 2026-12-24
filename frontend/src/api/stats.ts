@@ -133,6 +133,9 @@ export function getExpertConsultationTrend() {
 
 // ===== 系统概览（注册用户/生成报告等） =====
 export interface SystemOverviewVO {
+  totalElders: number
+  totalDevices: number
+  offlineOrFault: number
   registeredUsers: number
   generatedReports: number
   onlineDevices: number

@@ -26,28 +26,28 @@
     <div class="stats-grid">
       <StatsCard
         icon-component="Menu"
-        :value="menuStore.totalCount"
+        :value="draggableMenuList.length"
         label="菜单总数"
         icon-bg-color="#e6f7ff"
         icon-color="#409eff"
       />
       <StatsCard
         icon-component="View"
-        :value="menuStore.visibleCount"
+        :value="visibleCount"
         label="已显示"
         icon-bg-color="#f0f9eb"
         icon-color="#67c23a"
       />
       <StatsCard
         icon-component="Hide"
-        :value="menuStore.hiddenCount"
+        :value="draggableMenuList.length - visibleCount"
         label="已隐藏"
         icon-bg-color="#fdf6ec"
         icon-color="#e6a23c"
       />
       <StatsCard
         icon-component="Grid"
-        :value="Object.keys(menuStore.parentGroups).length"
+        :value="Object.keys(groups).length"
         label="分组数"
         icon-bg-color="#f0f9eb"
         icon-color="#67c23a"
@@ -67,19 +67,17 @@
           </el-button>
         </div>
         <div class="group-list">
-          <div v-for="(group, groupId) in menuStore.parentGroups" :key="groupId" class="group-item">
+          <div v-for="(group, groupId) in groups" :key="groupId" class="group-item">
             <div class="group-info">
-              <el-icon class="drag-icon"><Rank /></el-icon>
+              <el-icon><Grid /></el-icon>
               <el-input
-                :model-value="group.name"
+                v-model="group.name"
+                maxlength="32"
                 size="small"
                 placeholder="分组名称"
                 style="width: 150px"
-                @change="(val) => updateGroupName(groupId, val)"
               />
-              <el-tag size="small" type="info">
-                {{ getGroupItemCount(groupId) }} 项
-              </el-tag>
+              <el-tag size="small" type="info"> {{ getGroupItemCount(groupId) }} 项 </el-tag>
             </div>
             <div class="group-actions">
               <el-button size="small" type="danger" link @click="deleteGroup(groupId)">
@@ -116,7 +114,6 @@
             handle=".drag-handle"
             ghost-class="dt-ghost"
             :animation="200"
-            @change="onDragChange"
           >
             <template #item="{ element }">
               <div class="dt-row">
@@ -128,11 +125,11 @@
                 </span>
                 <span class="dt-cell dt-name">
                   <el-input
-                    :model-value="element.name"
+                    v-model="element.name"
+                    maxlength="32"
                     size="small"
                     placeholder="请输入菜单名称"
                     style="width: 180px"
-                    @change="(val) => menuStore.updateName(element.id, val)"
                   />
                 </span>
                 <span class="dt-cell dt-group">
@@ -145,7 +142,7 @@
                   >
                     <el-option label="无分组" value="" />
                     <el-option
-                      v-for="(group, groupId) in menuStore.parentGroups"
+                      v-for="(group, groupId) in groups"
                       :key="groupId"
                       :label="group.name"
                       :value="groupId"
@@ -153,19 +150,14 @@
                   </el-select>
                 </span>
                 <span class="dt-cell dt-visible">
-                  <el-switch
-                    :model-value="element.visible"
-                    size="small"
-                    @change="() => menuStore.toggleVisible(element.id)"
-                  />
+                  <el-switch v-model="element.visible" size="small" />
                 </span>
                 <span class="dt-cell dt-icon-select">
                   <el-select
-                    :model-value="element.icon"
+                    v-model="element.icon"
                     size="small"
                     placeholder="选择图标"
                     style="width: 110px"
-                    @change="(val) => menuStore.setIcon(element.id, val)"
                   >
                     <el-option
                       v-for="icon in iconOptions"
@@ -188,7 +180,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { personalize } from '@/utils/adminSidebar'
+import { ref, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useMenuStore } from '@/stores/menuStore'
 import { getSidebarConfig, saveSidebarConfig, resetSidebarConfig } from '@/api/custom'
@@ -221,19 +214,21 @@ import {
 } from '@element-plus/icons-vue'
 
 const menuStore = useMenuStore()
-
-// ===== vuedraggable 使用的计算属性（支持 v-model 双向绑定） =====
-const draggableMenuList = computed({
-  get: () => menuStore.menuItems,
-  set: (val) => {
-    // vuedraggable 拖拽后触发 setter，更新 order 并持久化
-    menuStore.reorderItems(val.map((item) => item.id))
-  },
-})
-
-// ===== 图标选项（仅使用 Element Plus 自带图标库） =====
+const draggableMenuList = ref<ReturnType<typeof personalize>['rows']>([])
+const groups = ref<ReturnType<typeof personalize>['groups']>({})
+const visibleCount = computed(() => draggableMenuList.value.filter((x) => x.visible).length)
+function populate() {
+  const draft = personalize(menuStore.defaults, menuStore.saved)
+  draggableMenuList.value = draft.rows
+  groups.value = draft.groups
+  updateGroupCounter()
+}
 const iconOptions = [
   { label: '首页', value: 'HomeFilled' },
+  { label: '菜单', value: 'Menu' },
+  { label: '网格', value: 'Grid' },
+  { label: '视频', value: 'VideoCamera' },
+  { label: '相机', value: 'Camera' },
   { label: '警告', value: 'Warning' },
   { label: '用户', value: 'User' },
   { label: '分析', value: 'DataAnalysis' },
@@ -259,70 +254,54 @@ const iconOptions = [
   { label: '定位', value: 'Location' },
 ]
 
-// ===== 拖拽排序变化回调 =====
-function onDragChange(): void {
-  // draggableMenuList 的 setter 已自动触发，此处仅做日志
-}
-
 // ===== 获取分组下菜单项数量 =====
 function getGroupItemCount(groupId: string): number {
-  return menuStore.menuItems.filter((item) => item.parentId === groupId).length
+  return draggableMenuList.value.filter((item) => item.parentId === groupId).length
 }
 
 // ===== 更新菜单项所属分组 =====
 function updateItemGroup(itemId: string, groupId: string): void {
-  const item = menuStore.menuItems.find((m) => m.id === itemId)
+  const item = draggableMenuList.value.find((m) => m.id === itemId)
   if (item) {
     item.parentId = groupId || null
-    menuStore.saveConfig()
   }
 }
 
-// ===== 更新分组名称 =====
-function updateGroupName(groupId: string, name: string): void {
-  if (menuStore.parentGroups[groupId]) {
-    menuStore.parentGroups[groupId].name = name
-    menuStore.saveConfig()
-  }
-}
-
-// ★ let 替换为可变的 ref 计数器
-let groupIdCounter = ref(4)
+const groupIdCounter = ref(1)
 
 // ===== 添加分组 =====
 function addGroup(): void {
   const newId = `group-${groupIdCounter.value}`
-  menuStore.parentGroups[newId] = {
-    name: `新分组 ${groupIdCounter.value - 3}`,
+  groups.value[newId] = {
+    name: `新分组 ${groupIdCounter.value}`,
     icon: 'Grid',
-    order: Object.keys(menuStore.parentGroups).length + 1,
   }
   groupIdCounter.value++
-  menuStore.saveConfig()
+
   ElMessage.success('分组已添加')
 }
 
 // ===== 删除分组 =====
 function deleteGroup(groupId: string): void {
-  if (Object.keys(menuStore.parentGroups).length <= 1) {
+  if (Object.keys(groups.value).length <= 1) {
     ElMessage.warning('至少保留一个分组')
     return
   }
-  ElMessageBox.confirm(`确定要删除分组 "${menuStore.parentGroups[groupId].name}" 吗？`, '删除确认', {
+  ElMessageBox.confirm(`确定要删除分组 "${groups.value[groupId].name}" 吗？`, '删除确认', {
     confirmButtonText: '确定删除',
     cancelButtonText: '取消',
     type: 'warning',
   })
     .then(() => {
       // 将属于该分组的菜单移到第一个分组
-      const firstGroupId = Object.keys(menuStore.parentGroups)[0]
-      menuStore.menuItems.forEach((item) => {
+      const firstGroupId = Object.keys(groups.value).find((id) => id !== groupId) || null
+      draggableMenuList.value.forEach((item) => {
         if (item.parentId === groupId) {
           item.parentId = firstGroupId
         }
       })
-      delete menuStore.parentGroups[groupId]
-      menuStore.saveConfig()
+      delete groups.value[groupId]
+
       ElMessage.success('分组已删除')
     })
     .catch(() => {})
@@ -330,20 +309,21 @@ function deleteGroup(groupId: string): void {
 
 // ===== 更新分组计数器（保证新增分组 id 不冲突） =====
 function updateGroupCounter(): void {
-  const nums = Object.keys(menuStore.parentGroups)
+  const nums = Object.keys(groups.value)
     .map((id) => parseInt(id.replace(/^group-/, ''), 10))
     .filter((n) => !Number.isNaN(n))
-  groupIdCounter.value = (nums.length > 0 ? Math.max(...nums) : Object.keys(menuStore.parentGroups).length) + 1
+  groupIdCounter.value =
+    (nums.length > 0 ? Math.max(...nums) : Object.keys(groups.value).length) + 1
 }
 
 // ===== 组装后端保存所需的数据结构 =====
 function buildSidebarPayload() {
   return {
-    groups: Object.entries(menuStore.parentGroups).map(([id, group]) => ({
+    groups: Object.entries(groups.value).map(([id, group]) => ({
       id,
       name: group.name,
     })),
-    items: menuStore.menuItems.map((item) => ({
+    items: draggableMenuList.value.map((item) => ({
       id: item.id,
       name: item.name,
       icon: item.icon,
@@ -353,110 +333,35 @@ function buildSidebarPayload() {
   }
 }
 
-// ===== 从后端加载侧边栏配置（失败返回 false，由调用方回退） =====
-async function loadConfigFromApi(): Promise<boolean> {
-  try {
-    const res = await getSidebarConfig()
-    const data = res.data.data
-    if (!data || !Array.isArray(data.groups) || !Array.isArray(data.items)) {
-      return false
-    }
-    // 先以默认/本地配置兜底，保证后端缺失的 route 等字段完整
-    if (menuStore.menuItems.length === 0) {
-      menuStore.loadConfig()
-    }
-    const routeMap = new Map(menuStore.menuItems.map((m) => [m.id, m.route]))
-    const iconMap = new Map(menuStore.menuItems.map((m) => [m.id, m.icon]))
-
-    // 字段映射：后端 groups:[{id,name}] -> parentGroups:{[id]:{name,icon,order}}
-    const groups: Record<string, { name: string; icon: string; order: number }> = {}
-    data.groups.forEach((group, index) => {
-      if (group && group.id != null) {
-        const prev = menuStore.parentGroups[String(group.id)]
-        groups[String(group.id)] = {
-          name: group.name ?? '',
-          icon: prev?.icon || 'Grid',
-          order: index + 1,
-        }
-      }
-    })
-    menuStore.parentGroups = groups
-
-    // 字段映射：后端 items:[{id,name,icon,group,visible}] -> menuItems（保留默认 route）
-    menuStore.menuItems = data.items.map((item, index) => {
-      const id = String(item.id)
-      return {
-        id,
-        name: item.name ?? '',
-        icon: item.icon || iconMap.get(id) || 'Menu',
-        route: routeMap.get(id) || '/',
-        visible: item.visible !== false,
-        order: index + 1,
-        parentId: item.group != null && item.group !== '' ? String(item.group) : null,
-      }
-    })
-    updateGroupCounter()
-    return true
-  } catch (e) {
-    return false
-  }
+async function saveConfig() {
+  if (!menuStore.ready || !draggableMenuList.value.length)
+    return ElMessage.warning('请等待授权菜单加载')
+  const payload = buildSidebarPayload()
+  if (payload.items.some((x) => !x.name.trim()) || payload.groups.some((x) => !x.name.trim()))
+    return ElMessage.warning('名称不能为空')
+  await saveSidebarConfig(payload)
+  menuStore.saved = structuredClone(payload)
+  ElMessage.success('侧边栏配置已保存')
 }
-
-// ===== 保存配置（PUT 到后端，并同步本地缓存） =====
-async function saveConfig(): Promise<void> {
-  try {
-    await saveSidebarConfig(buildSidebarPayload())
-    menuStore.saveConfig()
-    ElMessage.success('侧边栏配置已保存')
-  } catch {
-    ElMessage.error('保存失败，请稍后重试')
-  }
+async function resetDefault() {
+  if (!(await ElMessageBox.confirm('恢复默认分组、名称和顺序？', '恢复默认').catch(() => false)))
+    return
+  await resetSidebarConfig()
+  menuStore.saved = {}
+  populate()
+  ElMessage.success('已恢复默认菜单')
 }
-
-// ===== 恢复默认（POST 后端重置，失败时回退本地默认） =====
-function resetDefault(): void {
-  ElMessageBox.confirm('确定要恢复侧边栏到默认配置吗？', '恢复默认确认', {
-    confirmButtonText: '确定恢复',
-    cancelButtonText: '取消',
-    type: 'warning',
-  })
-    .then(async () => {
-      let restored = false
-      try {
-        await resetSidebarConfig()
-        restored = await loadConfigFromApi()
-      } catch {
-        restored = false
-      }
-      if (!restored) {
-        menuStore.resetDefault()
-      }
-      updateGroupCounter()
-      ElMessage.success('已恢复默认配置')
-    })
-    .catch(() => {})
+async function refreshData() {
+  menuStore.saved = (await getSidebarConfig()).data.data || {}
+  populate()
 }
-
-// ===== 刷新（优先加载后端配置） =====
-async function refreshData(): Promise<void> {
-  const ok = await loadConfigFromApi()
-  if (ok) {
-    ElMessage.success('数据已刷新')
-  } else {
-    menuStore.loadConfig()
-    updateGroupCounter()
-    ElMessage.warning('加载后端配置失败，已使用本地配置')
-  }
-}
-
-// ===== 生命周期 =====
-onMounted(async () => {
-  const ok = await loadConfigFromApi()
-  if (!ok) {
-    menuStore.loadConfig()
-  }
-  updateGroupCounter()
-})
+watch(
+  () => menuStore.ready,
+  (ready) => {
+    if (ready) populate()
+  },
+  { immediate: true },
+)
 </script>
 
 <style scoped>

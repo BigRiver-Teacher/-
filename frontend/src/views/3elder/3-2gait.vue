@@ -1,6 +1,10 @@
 <template>
   <div class="gait-page">
     <!-- ===== 页面标题 ===== -->
+    <el-alert v-if="elderId !== undefined" type="info" :closable="false" style="margin-bottom: 12px">
+      {{ elderId ? '仅显示老人档案 #' + elderId + ' 的记录' : '档案编号无效' }}
+      <el-button link type="primary" @click="showAll">查看全部老人</el-button>
+    </el-alert>
     <div class="page-header">
       <h2 class="page-title">
         <el-icon><TrendCharts /></el-icon>
@@ -15,10 +19,7 @@
           <el-icon><Refresh /></el-icon>
           刷新
         </el-button>
-        <el-button type="success" plain>
-          <el-icon><Download /></el-icon>
-          导出
-        </el-button>
+        <ReportButton kind="gait" :rows="filteredList" :selected="selectedForExport">导出 Excel</ReportButton>
       </div>
     </div>
 
@@ -39,8 +40,8 @@
         </div>
         <div class="stat-info">
           <div class="stat-number">
-            {{ stats.avgSpeed }}
-            <span style="font-size: 16px; color: #999">m/s</span>
+            {{ stats.avgSpeed ?? '暂无数据' }}
+            <span v-if="stats.avgSpeed != null" style="font-size: 16px; color: #999">m/s</span>
           </div>
           <div class="stat-label">平均步速</div>
         </div>
@@ -138,7 +139,9 @@
         </div>
       </div>
 
-      <el-table :data="paginatedList" stripe style="width: 100%" row-key="id" border>
+      <el-table :data="paginatedList" :key="JSON.stringify(filterForm)" stripe style="width: 100%" row-key="id" border @selection-change="rows=>selectedForExport=rows.map(r=>r.id)">
+        <el-table-column type="selection" reserve-selection width="44"/>
+        <el-table-column prop="elderId" label="档案编号" width="96" align="center" />
         <el-table-column prop="name" label="老人姓名" width="100" align="center" />
         <el-table-column prop="date" label="测量日期" width="160" align="center" />
         <el-table-column prop="speed" label="步速(m/s)" width="100" align="center" />
@@ -147,10 +150,10 @@
         <el-table-column prop="score" label="步态评分" width="100" align="center">
           <template #default="{ row }">
             <el-tag
-              :type="row.score >= 80 ? 'success' : row.score >= 60 ? 'warning' : 'danger'"
+              :type="row.score == null ? 'info' : row.score >= 80 ? 'success' : row.score >= 60 ? 'warning' : 'danger'"
               size="small"
             >
-              {{ row.score }}
+              {{ row.score ?? '未测' }}
             </el-tag>
           </template>
         </el-table-column>
@@ -162,7 +165,7 @@
               "
               size="small"
             >
-              {{ row.result }}
+              {{ statusText(row.result, 'evaluateResult') }}
             </el-tag>
           </template>
         </el-table-column>
@@ -225,8 +228,8 @@
       :close-on-click-modal="false"
     >
       <el-form ref="formRef" :model="formData" label-width="100px" :rules="formRules">
-        <el-form-item label="老人姓名" prop="name">
-          <el-input v-model="formData.name" placeholder="请输入老人姓名" />
+        <el-form-item label="老人档案" prop="elderId">
+          <ElderPicker v-model="formData.elderId" :disabled="elderId !== undefined" @selected="row => formData.name = row.name" />
         </el-form-item>
         <el-form-item label="测量日期" prop="date">
           <el-date-picker
@@ -268,6 +271,7 @@
         <el-form-item label="评估结果" prop="result">
           <el-select v-model="formData.result" style="width: 100%">
             <el-option label="正常" value="正常" />
+            <el-option label="临界" value="临界" />
             <el-option label="异常" value="异常" />
             <el-option label="高风险" value="高风险" />
           </el-select>
@@ -304,7 +308,7 @@
         </div>
         <div class="detail-item">
           <span class="detail-label">步态评分</span>
-          <span class="detail-value">{{ detailData.score }}</span>
+          <span class="detail-value">{{ detailData.score ?? '未测' }}</span>
         </div>
         <div class="detail-item full-width">
           <span class="detail-label">评估结果</span>
@@ -330,7 +334,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, markRaw, nextTick } from 'vue'
+import ReportButton from '@/components/ReportButton.vue'
+const selectedForExport=ref<(number|string)[]>([])
+
+import ElderPicker from '@/components/ElderPicker.vue'
+import { loadHistory, useElderHistory } from '@/composables/useElderHistory'
+import { ref, reactive, computed, watch, onMounted, onUnmounted, markRaw, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as echarts from 'echarts'
 import {
@@ -346,11 +355,12 @@ import {
   TrendCharts,
 } from '@element-plus/icons-vue'
 import { getGaitList, addGait, deleteGait } from '@/api/gait'
+import { statusText } from '@/utils/statusText'
 
 // ===== 统计数据 =====
 const stats = reactive({
   total: 0,
-  avgSpeed: 0,
+  avgSpeed: null as number | null,
   abnormalCount: 0,
   lastAssessment: '',
 })
@@ -367,25 +377,25 @@ const RESULT_TEXT_MAP = {
   NORMAL: '正常',
   ABNORMAL: '异常',
   HIGH_RISK: '高风险',
-  BORDERLINE: '异常',
+  BORDERLINE: '临界',
 }
 
 // ===== 评估结果枚举映射（页面中文 → 后端 code） =====
 const RESULT_CODE_MAP = {
   正常: 'NORMAL',
+  临界: 'BORDERLINE',
   异常: 'ABNORMAL',
   高风险: 'HIGH_RISK',
 }
 
-// ===== 老人姓名 → elderId 映射（新增时后端要求 elderId） =====
-const elderIdMap = computed(() => {
-  const map = {}
-  gaitList.value.forEach((item) => {
-    if (item.elderId != null && !map[item.name]) {
-      map[item.name] = item.elderId
-    }
-  })
-  return map
+let requestId = 0
+const { elderId, showAll } = useElderHistory(() => {
+  dialogVisible.value = false
+  detailVisible.value = false
+  resetFilter()
+  chartInstance?.clear()
+  gaitList.value = []
+  initData()
 })
 
 // ===== 日期格式转换（页面 'YYYY-MM-DD HH:mm' → 后端 'YYYY-MM-DDTHH:mm:ss'） =====
@@ -400,30 +410,33 @@ function toBackendDateTime(value) {
 
 // ===== 初始化数据（从后端加载） =====
 async function initData() {
+  const current = ++requestId
+  const target = elderId.value
+  if (target === 0) return false
   try {
-    const res = await getGaitList({ page: 1, size: 10000 })
-    const data = res.data.data
-    gaitList.value = (data?.list || []).map((item) => ({
+    const rows = await loadHistory(getGaitList, target, () => current !== requestId)
+    if (current !== requestId) return false
+    gaitList.value = rows.map((item) => ({
       ...item,
       date: item.date ? String(item.date).replace('T', ' ') : item.date,
       result: RESULT_TEXT_MAP[item.result] || item.result,
     }))
-    updateStats()
-    nextTick(() => {
-      setTimeout(initChart, 300)
-    })
+    return true
   } catch (e) {
-    // 错误提示已由响应拦截器统一处理
+    return false
   }
 }
 
 // ===== 更新统计数据 =====
 function updateStats() {
-  const list = gaitList.value
+  const list = filteredList.value
   stats.total = list.length
+  stats.avgSpeed = null
+  stats.abnormalCount = 0
+  stats.lastAssessment = '-'
   if (list.length > 0) {
-    const totalSpeed = list.reduce((sum, item) => sum + item.speed, 0)
-    stats.avgSpeed = parseFloat((totalSpeed / list.length).toFixed(2))
+    const speeds = list.filter(row => row.speed != null && row.speed !== '').map(row => Number(row.speed)).filter(Number.isFinite)
+    if (speeds.length) stats.avgSpeed = Number((speeds.reduce((a,b) => a+b,0) / speeds.length).toFixed(2))
     stats.abnormalCount = list.filter(
       (item) => item.result === '异常' || item.result === '高风险',
     ).length
@@ -439,8 +452,8 @@ function initChart() {
     chartInstance = null
   }
 
-  const list = gaitList.value.slice(0, 10)
-  const dates = list.map((item) => item.date.split(' ')[0])
+  const list = filteredList.value.slice(0, 10)
+  const dates = list.map((item) => (item.date || '').split(' ')[0])
   const speeds = list.map((item) => item.speed)
   const scores = list.map((item) => item.score)
 
@@ -511,15 +524,15 @@ function initChart() {
       },
     ],
   })
-
-  const resizeHandler = () => {
-    if (chartInstance) {
-      chartInstance.resize()
-    }
-  }
-  window.removeEventListener('resize', resizeHandler)
-  window.addEventListener('resize', resizeHandler)
 }
+
+const resizeHandler = () => chartInstance?.resize()
+onMounted(() => window.addEventListener('resize', resizeHandler))
+onUnmounted(() => {
+  window.removeEventListener('resize', resizeHandler)
+  chartInstance?.dispose()
+  chartInstance = null
+})
 
 // ===== 筛选条件 =====
 const filterForm = reactive({
@@ -531,6 +544,7 @@ const filterForm = reactive({
 const resultOptions = [
   { label: '全部', value: '' },
   { label: '正常', value: '正常' },
+  { label: '临界', value: '临界' },
   { label: '异常', value: '异常' },
   { label: '高风险', value: '高风险' },
 ]
@@ -538,6 +552,7 @@ const resultOptions = [
 // ===== 分页 =====
 const currentPage = ref(1)
 const pageSize = ref(5)
+watch(filterForm, () => { currentPage.value = 1 })
 
 // ===== 详情弹框 =====
 const detailVisible = ref(false)
@@ -546,6 +561,7 @@ const detailData = ref(null)
 // ===== 新增弹框 =====
 const dialogVisible = ref(false)
 const formData = reactive({
+  elderId: undefined as number | undefined,
   name: '',
   date: '',
   speed: null as number | null,
@@ -555,7 +571,7 @@ const formData = reactive({
 })
 
 const formRules = {
-  name: [{ required: true, message: '请输入老人姓名', trigger: 'blur' }],
+  elderId: [{ required: true, message: '请选择老人档案', trigger: 'change' }],
   date: [{ required: true, message: '请选择测量日期', trigger: 'change' }],
   speed: [{ required: true, message: '请输入步速', trigger: 'blur' }],
   frequency: [{ required: true, message: '请输入步频', trigger: 'blur' }],
@@ -570,14 +586,14 @@ const filteredList = computed(() => {
   let list = [...gaitList.value]
 
   if (filterForm.name) {
-    list = list.filter((item) => item.name.includes(filterForm.name))
+    list = list.filter((item) => (item.name || '').includes(filterForm.name))
   }
   if (filterForm.result) {
     list = list.filter((item) => item.result === filterForm.result)
   }
   if (filterForm.dateRange && filterForm.dateRange.length === 2) {
     list = list.filter((item) => {
-      const date = item.date.split(' ')[0]
+      const date = (item.date || '').split(' ')[0]
       return date >= filterForm.dateRange[0] && date <= filterForm.dateRange[1]
     })
   }
@@ -585,6 +601,7 @@ const filteredList = computed(() => {
   return list
 })
 
+watch(filteredList, () => { updateStats(); nextTick(initChart) })
 const total = computed(() => filteredList.value.length)
 
 const paginatedList = computed(() => {
@@ -601,6 +618,7 @@ function handleView(row) {
 
 function handleAdd() {
   Object.assign(formData, {
+    elderId: elderId.value,
     name: '',
     date: '',
     speed: '',
@@ -608,7 +626,7 @@ function handleAdd() {
     stepLength: '',
     result: '',
   })
-  formRef.value?.resetFields()
+  formRef.value?.clearValidate()
   dialogVisible.value = true
 }
 
@@ -633,9 +651,8 @@ function resetFilter() {
   currentPage.value = 1
 }
 
-function refreshData() {
-  initData()
-  ElMessage.success('数据已刷新')
+async function refreshData() {
+  if (await initData()) ElMessage.success('数据已刷新')
 }
 
 // ===== 提交表单 =====
@@ -643,21 +660,14 @@ async function submitForm() {
   formRef.value?.validate(async (valid) => {
     if (!valid) return
 
-    const elderId = elderIdMap.value[formData.name]
-    if (elderId == null) {
-      ElMessage.warning('未找到该老人的档案信息，无法添加步态记录')
-      return
-    }
-
-    const score = Math.floor(Math.random() * 30 + 50)
+    if (!formData.elderId) return ElMessage.warning('请选择有效的老人档案')
     const payload = {
       name: formData.name,
-      elderId: elderId,
+      elderId: formData.elderId,
       date: toBackendDateTime(formData.date),
       speed: formData.speed,
       frequency: formData.frequency,
       stepLength: formData.stepLength,
-      score: score,
       result: RESULT_CODE_MAP[formData.result] || formData.result,
     }
 
@@ -676,6 +686,7 @@ async function submitForm() {
 onMounted(() => {
   initData()
 })
+watch([filterForm,elderId],()=>{selectedForExport.value=[]},{deep:true})
 </script>
 
 <style scoped>

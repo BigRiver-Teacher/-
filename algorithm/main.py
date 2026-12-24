@@ -13,14 +13,15 @@
 from __future__ import annotations
 
 import logging
-import os
 from contextlib import asynccontextmanager
 from pathlib import Path
+import threading
+import time
+from collections import defaultdict
 from typing import AsyncIterator
 
 from datetime import datetime
 
-from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -29,9 +30,9 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from fall_detection_routes import router as fall_detection_router
 from fall_detection_service import FallDetectionService
-
-# 加载 .env 环境变量（若存在）
-load_dotenv()
+from camera_stream_routes import router as camera_stream_router, shutdown as shutdown_stream
+from camera_stream_service import CameraStreamService
+from settings import AlgorithmSettings, load_settings
 
 logging.basicConfig(
     level=logging.INFO,
@@ -40,38 +41,52 @@ logging.basicConfig(
 logger = logging.getLogger("fall-detection-app")
 
 
-def build_service() -> FallDetectionService:
+def build_service(settings: AlgorithmSettings | None = None) -> FallDetectionService:
     """根据环境变量构造摔倒检测服务实例。"""
-    model_dir = os.getenv(
-        "FALL_MODEL_DIR",
-        "models",
-    )
+    settings = settings or load_settings()
+    model_dir = settings.model_dir
     # 默认检查点为 v2（八特征二分类）；v2 缺失时自动回退 v1 best.pth，保持开箱可用
     lstm_default = "models/checkpoints/v2_hard_samples_20260903/last.pth"
-    lstm_ckpt = os.getenv("FALL_LSTM_CHECKPOINT") or lstm_default
+    lstm_ckpt = settings.lstm_checkpoint or lstm_default
     if lstm_ckpt == lstm_default:
-        v1_path = Path(model_dir) / "models/checkpoints/best.pth"
+        v1_checkpoint = Path("models/checkpoints/best.pth")
+        v1_path = Path(model_dir) / v1_checkpoint
         if not (Path(model_dir) / lstm_default).exists() and v1_path.exists():
             logger.warning("v2 检查点缺失，已回退使用 v1 检查点 %s", v1_path)
-            lstm_ckpt = "models/checkpoints/best.pth"
+            lstm_ckpt = str(v1_checkpoint)
     return FallDetectionService(
         model_dir=model_dir,
-        yolo_model=os.getenv("FALL_YOLO_MODEL", "yolo11n-pose-fallen.pt"),
+        # 默认原版权重：v2 微调版只认躺地人体，对坐姿/站姿真人 0 检出，
+        # 不适合作为实时演示的默认值。
+        yolo_model=settings.yolo_model,
         lstm_checkpoint=lstm_ckpt,
-        device=os.getenv("FALL_DEVICE") or None,
-        confidence_threshold=float(os.getenv("FALL_CONFIDENCE_THRESHOLD", "0.40")),
-        cooldown_frames=int(os.getenv("FALL_COOLDOWN_FRAMES", "90")),
-        tracker_config=os.getenv("FALL_TRACKER_CONFIG", "configs/botsort.yaml"),
-        upload_dir=os.getenv("FALL_UPLOAD_DIR", "uploads"),
-        output_dir=os.getenv("FALL_OUTPUT_DIR", "outputs"),
-        max_workers=int(os.getenv("FALL_MAX_WORKERS", "1")),
+        device=settings.device,
+        confidence_threshold=settings.confidence_threshold,
+        cooldown_frames=settings.cooldown_frames,
+        tracker_config=settings.tracker_config,
+        upload_dir=settings.upload_dir,
+        output_dir=settings.output_dir,
+        max_workers=settings.max_workers,
+        hud_mode=settings.hud_mode,
+        settings=settings,
     )
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """应用生命周期：启动时预加载模型，退出时释放资源。"""
-    service = build_service()
+    settings = load_settings()
+    app.state.settings = settings
+    try:
+        settings.validate_runtime()
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"算法运行时配置无效: {exc}") from exc
+    logger.info("算法运行时配置已校验: %s", settings.public_summary())
+    service = build_service(settings)
+    app.state.fall_detection_service = service
+    app.state.camera_stream_service = CameraStreamService(service)
+    app.state.stream_peers = {}
+    app.state.stream_peers_lock = threading.Lock()
     # 将单例注入模块级访问入口，保证路由使用同一实例
     import fall_detection_service as svc
 
@@ -79,12 +94,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     try:
         service.load()
+        if settings.stream_preload:
+            service.warm_stream()
         logger.info("模型预加载成功: %s", service.model_status())
     except Exception as exc:  # noqa: BLE001 —— 模型缺失时服务仍可启动，接口会返回明确错误
         logger.error("模型预加载失败: %s", exc)
-    yield
-    service.shutdown()
-    logger.info("摔倒检测服务已退出")
+    try:
+        yield
+    finally:
+        await shutdown_stream(app)
+        service.shutdown()
+        logger.info("摔倒检测服务已退出")
 
 
 def _result(code: int, message: str, data=None) -> dict:
@@ -100,12 +120,13 @@ def _result(code: int, message: str, data=None) -> dict:
 # 阶段3：算法接口鉴权中间件。
 # FALL_API_KEY 未配置时不启用鉴权（保持本地演示零配置可用）；配置后除 /health 与文档外均需 X-API-Key。
 class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
-    PUBLIC_PATHS = ("/", "/health", "/api/fall-detection/health", "/docs", "/redoc", "/openapi.json")
+    PUBLIC_PATHS = ("/health", "/api/fall-detection/health")
 
     async def dispatch(self, request: Request, call_next):
-        api_key = os.getenv("FALL_API_KEY", "").strip()
+        settings = getattr(request.app.state, "settings", None)
+        api_key = settings.api_key if settings else load_settings().api_key
         path = request.url.path
-        if api_key and path not in self.PUBLIC_PATHS and not path.startswith("/docs"):
+        if api_key and path not in self.PUBLIC_PATHS:
             supplied = request.headers.get("X-API-Key", "")
             if supplied != api_key:
                 return JSONResponse(
@@ -113,6 +134,23 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
                     content=_result(401, "无效的 API Key"),
                 )
         return await call_next(request)
+
+
+class RequestMetricsMiddleware(BaseHTTPMiddleware):
+    """低基数请求计数与耗时聚合，不保存查询参数或原始路径。"""
+
+    async def dispatch(self, request: Request, call_next):
+        started = time.perf_counter()
+        response = await call_next(request)
+        route_info = request.scope.get("route")
+        route = getattr(route_info, "path", request.url.path)
+        key = f"{request.method} {route} {response.status_code}"
+        metrics = request.app.state.request_metrics
+        aggregate = metrics.setdefault(key, {"requests": 0, "errors": 0, "duration_total_ms": 0})
+        aggregate["requests"] += 1
+        aggregate["errors"] += int(response.status_code >= 400)
+        aggregate["duration_total_ms"] += int((time.perf_counter() - started) * 1000)
+        return response
 
 
 # 创建应用
@@ -123,15 +161,17 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+app.state.request_metrics = defaultdict(dict)
 
 # 阶段3：接口鉴权。先于 CORS 添加，使其位于中间件栈内层
 # （CORS 后添加成为最外层，保证 401 响应同样带 CORS 头）。
 app.add_middleware(ApiKeyAuthMiddleware)
+app.add_middleware(RequestMetricsMiddleware)
 
 # CORS：允许前端（Vue dev server 及生产域名）跨域调用
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # 生产环境请改为具体域名白名单
+    allow_origins=list(load_settings().cors_origins),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -139,6 +179,17 @@ app.add_middleware(
 
 # 挂载摔倒检测路由
 app.include_router(fall_detection_router)
+app.include_router(camera_stream_router)
+
+
+@app.get("/metrics", summary="接口运行指标")
+async def request_metrics(request: Request) -> dict:
+    """返回进程内聚合，不包含令牌、请求体、文件名或查询参数。"""
+    snapshot = {
+        key: {**value, "duration_average_ms": value["duration_total_ms"] // value["requests"]}
+        for key, value in sorted(request.app.state.request_metrics.items())
+    }
+    return _result(200, "操作成功", {"requests": snapshot})
 
 
 @app.exception_handler(HTTPException)
@@ -189,9 +240,10 @@ async def root() -> dict:
 if __name__ == "__main__":
     import uvicorn
 
+    settings = load_settings()
     uvicorn.run(
         "main:app",
-        host=os.getenv("FALL_HOST", "0.0.0.0"),
-        port=int(os.getenv("FALL_PORT", "8001")),
-        reload=os.getenv("FALL_RELOAD", "false").lower() == "true",
+        host=settings.host,
+        port=settings.port,
+        reload=settings.reload,
     )

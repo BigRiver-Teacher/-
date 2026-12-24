@@ -2,7 +2,19 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
 import layout from '../views/layout.vue'
-import placeholder from '../views/placeholder.vue'
+import { useUserStore } from '@/stores/user'
+import type { UserInfoVO } from '@/api/auth'
+import { clearTabs } from '@/utils/tabSession'
+import { setBigScreenOrigin, clearBigScreenOrigin } from '../utils/bigScreenOrigin'
+
+/** 大屏模块路径 → 展示名称（用于右下角返回按钮的提示文案） */
+const BIG_SCREEN_LABELS: Record<string, string> = {
+  '/echart/monitor': '监控管理',
+  '/echart/device': '设备管理',
+  '/echart/person': '人员管理',
+  '/echart/export': '专家管理',
+  '/echart/map': '地图预览',
+}
 
 // 角色 → 默认首页（登录后按此重定向）
 const ROLE_HOME: Record<string, string> = {
@@ -12,6 +24,7 @@ const ROLE_HOME: Record<string, string> = {
   caregiver: '/caregiver/workbench',
   supervisor: '/caregiver/workbench',
   elder: '/elder/home',
+  resident: '/resident',
 }
 
 const routes: RouteRecordRaw[] = [
@@ -25,6 +38,11 @@ const routes: RouteRecordRaw[] = [
       const role = localStorage.getItem('role') || 'admin'
       return ROLE_HOME[role] || '/home/management'
     },
+  },
+  {
+    path: '/mobile',
+    component: () => import('../views/MobilePreview.vue'),
+    meta: { title: '移动端演示', public: true },
   },
   {
     path: '/login',
@@ -55,13 +73,18 @@ const routes: RouteRecordRaw[] = [
     component: () => import('../views/Echart-export.vue'),
     meta: { roles: ['admin', 'staff'] },
   },
+  {
+    path: '/echart/map',
+    component: () => import('../views/Echart-map.vue'),
+    meta: { title: '地图预览', roles: ['admin', 'staff'] },
+  },
   // ===== 管理员端 =====
   {
     path: '/home',
     component: layout,
     meta: { roles: ['admin', 'staff'] },
     children: [
-      { path: 'management', component: () => import('../views/1management.vue'), meta: { title: '管理主页' } },
+      { path: 'management', component: () => import('../views/1management.vue'), meta: { title: '工作台' } },
       { path: 'warning', component: () => import('../views/2warning.vue'), meta: { title: '跌倒预警' } },
       { path: 'elder/base', component: () => import('../views/3elder/3-1base.vue'), meta: { title: '基础档案' } },
       { path: 'elder/gait', component: () => import('../views/3elder/3-2gait.vue'), meta: { title: '步态历史' } },
@@ -83,6 +106,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'system/backup', component: () => import('../views/14system/14-3backup.vue'), meta: { title: '数据备份' } },
       { path: 'system/model', component: () => import('../views/14system/14-4model.vue'), meta: { title: '模型参数设置' } },
       { path: 'chat-monitor', component: () => import('../views/AdminChatMonitor.vue'), meta: { title: '对话监管' } },
+      { path: 'algo-test', component: () => import('../views/ai/AlgoTestDashboard.vue'), meta: { title: '算法测试' } },
       { path: 'custom/sidebar', component: () => import('../views/15custom/15-1sidebar.vue'), meta: { title: '侧边栏自定义' } },
       { path: 'custom/dashboard', component: () => import('../views/15custom/15-2dashboard.vue'), meta: { title: '首页看板布局' } },
       { path: 'custom/mobile', component: () => import('../views/15custom/15-3mobile.vue'), meta: { title: '移动端导航设置' } },
@@ -139,13 +163,40 @@ const routes: RouteRecordRaw[] = [
     redirect: '/elder/home',
     meta: { roles: ['elder'] },
     children: [
-      { path: 'home', component: () => import('../views/elder/ElderHome.vue'), meta: { title: '首页健康概览' } },
+      { path: 'home', component: () => import('../views/elder/ElderHome.vue'), meta: { title: '家人概况' } },
       { path: 'consult', component: () => import('../views/elder/ElderConsult.vue'), meta: { title: '在线咨询' } },
       { path: 'caregiver', component: () => import('../views/elder/ElderCaregiverChat.vue'), meta: { title: '联系陪护' } },
       { path: 'relation', component: () => import('../views/elder/ElderRelation.vue'), meta: { title: '我的护工与家人' } },
       { path: 'reminder', component: () => import('../views/elder/ElderReminder.vue'), meta: { title: '用药与日程提醒' } },
       { path: 'profile', component: () => import('../views/elder/ElderProfile.vue'), meta: { title: '个人档案' } },
     ],
+  },
+  {
+    path: '/resident',
+    component: () => import('../views/resident/ResidentHome.vue'),
+    meta: { title: '老人本人端', roles: ['resident'] },
+  },
+  {
+    path: '/care', component: layout, redirect: '/care/work',
+    meta: {roles: ['admin','staff','supervisor','caregiver','expert','elder']},
+    children: [
+      {path:'risk',component:()=>import('../views/care/Risk.vue'),meta:{title:'老人风险管理',roles:['admin','staff','caregiver','supervisor','expert']}},
+      {path:'alerts',component:()=>import('../views/care/Alarms.vue'),meta:{title:'告警处置',roles:['admin','staff','caregiver','supervisor','elder']}},
+      {path:'visits',component:()=>import('../views/care/Visits.vue'),meta:{title:'陪护服务',roles:['admin','staff','caregiver','supervisor','elder']}},
+      {path:'cases/:id',component:()=>import('../views/care/CareCase.vue'),meta:{title:'事件照护档案',roles:['admin','staff','supervisor','caregiver','expert','elder']}},
+      {path:'consent',component:()=>import('../views/care/Consent.vue'),meta:{title:'照片授权',roles:['admin','staff','supervisor']}},
+      {path:'work',component:()=>import('../views/care/Work.vue'),meta:{title:'工作中心'}},
+      {path:'primary',component:()=>import('../views/care/Primary.vue'),meta:{title:'主责护工', roles:['admin','staff','supervisor']}},
+    ],
+  },
+  // ===== 兜底 404 =====
+  // 必须放在最后：通知/邮件里的历史链接（如 /health/weekly-report）可能指向已下线页面，
+  // 没有这条规则时 router 匹配不到任何路由，router-view 渲染空白，表现为整页白屏/黑屏。
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'NotFound',
+    component: () => import('../views/NotFound.vue'),
+    meta: { title: '页面不存在', public: true },
   },
 ]
 
@@ -154,80 +205,81 @@ const router = createRouter({
   routes,
 })
 
-// 阶段1：角色以后端 /api/user/profile 返回值为准，localStorage.role 仅作缓存展示，不作为授权依据
-let authoritativeRole: string | null = null
-let authoritativeToken: string | null = null
-let roleFetchPromise: Promise<string | null> | null = null
+// 首次进入和刷新时，使用后端确认的账号与角色恢复导航，不信任本地身份缓存。
+let verified: { token: string; role: string } | null = null
+let pending: { token: string; profile: Promise<UserInfoVO | null> } | null = null
 
-async function resolveAuthoritativeRole(token: string): Promise<string | null> {
-  if (authoritativeToken === token && authoritativeRole) return authoritativeRole
-  if (roleFetchPromise) return roleFetchPromise
-  roleFetchPromise = (async () => {
-    try {
-      // 直接使用 fetch，避免通过 request 拦截器在守卫中触发 401 重定向造成死循环
-      const resp = await fetch('/api/user/profile', {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      const body = await resp.json()
-      const role = body?.data?.role
-      if (resp.ok && body?.code === 200 && typeof role === 'string' && role) {
-        authoritativeToken = token
-        authoritativeRole = role
-        localStorage.setItem('role', role) // 仅刷新展示缓存
-        return role
-      }
-      return null
-    } catch {
-      return null
-    } finally {
-      roleFetchPromise = null
-    }
-  })()
-  return roleFetchPromise
+async function fetchProfile(token: string): Promise<UserInfoVO | null> {
+  try {
+    const resp = await fetch('/api/user/profile', {
+      headers: { Authorization: 'Bearer ' + token },
+    })
+    const body = await resp.json()
+    return resp.ok && body?.code === 200 ? body.data : null
+  } catch {
+    return null
+  }
 }
 
-router.beforeEach(async (to, _from, next) => {
+router.beforeEach(async (to) => {
+  // This outer shell contains no user data. The framed application authenticates independently.
+  if (to.path === '/mobile') return
   const token = localStorage.getItem('token')
-  if (to.path === '/login') {
-    next()
-    return
-  }
   if (!token) {
-    next('/login')
-    return
+    verified = null
+    clearTabs()
   }
-  const role = await resolveAuthoritativeRole(token)
-  if (!role) {
-    // 权威角色获取失败（token 失效 / 网络异常）→ 退回登录页
-    localStorage.removeItem('token')
-    localStorage.removeItem('role')
-    authoritativeToken = null
-    authoritativeRole = null
-    next('/login')
-    return
+  if (to.path === '/login') return
+  if (!token) return '/login'
+
+  const user = useUserStore()
+  if (verified?.token !== token || !user.userInfo) {
+    if (pending?.token !== token) pending = { token, profile: fetchProfile(token) }
+    const profile = await pending.profile
+    if (pending?.token === token) pending = null
+    if (token !== localStorage.getItem('token')) return false
+    if (!profile || !Object.prototype.hasOwnProperty.call(ROLE_HOME, profile.role)) {
+      verified = null
+      user.clearToken()
+      return '/login'
+    }
+    user.token = token
+    user.userInfo = profile
+    verified = { token, role: profile.role }
+    localStorage.setItem('role', profile.role)
   }
-  const knownRole = Object.prototype.hasOwnProperty.call(ROLE_HOME, role)
-  if (!knownRole) {
-    // 待激活/未知角色：无可用端，退回登录页并清理本地登录态
-    localStorage.removeItem('token')
-    localStorage.removeItem('role')
-    authoritativeToken = null
-    authoritativeRole = null
-    next('/login')
-    return
-  }
+  const role = verified.role
   const home = ROLE_HOME[role]
-  if (to.path === '/' || to.path === '/home') {
-    next(home)
-    return
-  }
+  if (to.path === '/' || to.path === '/home') return home
+  if (role === 'resident' && to.path !== home) return home
   // 按路由 meta.roles 拦截越权访问，重定向到本端首页
   const allowed = to.meta?.roles as string[] | undefined
-  if (allowed && !allowed.includes(role)) {
-    next(home)
+  if (allowed && !allowed.includes(role)) return home
+})
+
+/**
+ * 记录/清理“返回大屏”来源：
+ * - 从 /echart/* 跳到后台页面时记录来源模块；
+ * - 在后台页内部切换到其他页面（左侧导航）时清除，按钮随之消失；
+ * - 仅清理 query 的同页跳转（如基础档案消费 elderId）不清除。
+ */
+router.afterEach((to, from) => {
+  const fromBigScreen = from.path.startsWith('/echart')
+  const toBigScreen = to.path.startsWith('/echart')
+  if (fromBigScreen && !toBigScreen && to.path.startsWith('/home')) {
+    setBigScreenOrigin({
+      path: from.path,
+      label: BIG_SCREEN_LABELS[from.path] || '数据',
+    })
     return
   }
-  next()
+  if (to.path === '/login') {
+    clearBigScreenOrigin()
+    return
+  }
+  if (!fromBigScreen && !toBigScreen && to.path !== from.path) {
+    clearBigScreenOrigin()
+  }
 })
 
 export default router

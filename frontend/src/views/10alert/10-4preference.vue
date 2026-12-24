@@ -28,7 +28,7 @@
         <span class="section-title"
           ><el-icon><Iphone /></el-icon>推送渠道</span
         >
-        <span class="section-desc">配置各推送渠道的开启状态</span>
+        <span class="section-desc">管理端共享设置 · APP 写入站内信。外部渠道需部署适配器、凭据及审核模板，否则仅模拟。</span>
       </div>
       <div class="channel-grid">
         <div
@@ -44,7 +44,8 @@
             <div class="channel-name">{{ channel.name }}</div>
             <div class="channel-desc">{{ channel.desc }}</div>
           </div>
-          <el-switch v-model="channel.enabled" size="large" />
+          <el-switch v-if="supportedChannel(channel.key)" v-model="channel.enabled" size="large" />
+          <span v-else>未接入</span>
         </div>
       </div>
     </div>
@@ -89,7 +90,7 @@
         <span class="section-title"
           ><el-icon><List /></el-icon>推送场景配置</span
         >
-        <span class="section-desc">按场景单独配置推送开关、渠道和延迟时间</span>
+        <span class="section-desc">仅投递场景、等级和全局同时选中的渠道。普通消息仅支持 APP，紧急告警跳过延迟和静默。</span>
       </div>
       <div class="scene-table-wrapper">
         <el-table :data="sceneSettings" border style="width: 100%">
@@ -102,13 +103,15 @@
           </el-table-column>
           <el-table-column label="推送开关" width="90" align="center">
             <template #default="{ row }">
-              <el-switch v-model="row.enabled" size="small" />
+              <el-switch v-if="activeScene(row.scene)" v-model="row.enabled" size="small" />
+              <span v-else>未接入</span>
             </template>
           </el-table-column>
           <el-table-column label="推送渠道" min-width="280">
             <template #default="{ row }">
-              <el-checkbox-group v-model="row.channels" :disabled="!row.enabled">
-                <el-checkbox v-for="ch in availableChannels" :key="ch.key" :label="ch.key">
+              <el-checkbox-group v-model="row.channels" :disabled="!row.enabled || !activeScene(row.scene)">
+                <el-checkbox v-for="ch in availableChannels" :key="ch.key" :label="ch.key"
+                  :disabled="['聊天消息','排班审批'].includes(row.scene) && ch.key !== 'app'">
                   <el-icon><component :is="ch.icon" /></el-icon>
                   {{ ch.name }}
                 </el-checkbox>
@@ -122,7 +125,7 @@
                 v-model="row.delayMinutes"
                 :min="0"
                 :max="120"
-                :disabled="!row.enabled"
+                :disabled="!row.enabled || !activeScene(row.scene)"
                 size="small"
                 controls-position="right"
                 style="width: 100px"
@@ -132,9 +135,7 @@
           </el-table-column>
           <el-table-column label="静音时段" width="100" align="center">
             <template #default="{ row }">
-              <el-tag :type="row.silentMode ? 'warning' : 'success'" size="small">
-                {{ row.silentMode ? '延迟推送' : '即时推送' }}
-              </el-tag>
+              <el-switch v-model="row.silentMode" :disabled="!row.enabled || !activeScene(row.scene)" />
             </template>
           </el-table-column>
         </el-table>
@@ -147,7 +148,7 @@
         <span class="section-title"
           ><el-icon><Timer /></el-icon>静音时段</span
         >
-        <span class="section-desc">设置静音时段，仅静音声音但保留通知横幅</span>
+        <span class="section-desc">启用静默的非紧急场景在延迟后检查时段，命中则顺延到结束时间。</span>
       </div>
       <div class="silent-section">
         <div v-for="(item, index) in silentPeriods" :key="index" class="silent-item">
@@ -179,7 +180,7 @@
             />
           </div>
           <div class="silent-desc">
-            <el-tag size="small" type="info"> {{ item.start }} - {{ item.end }} 仅静音声音 </el-tag>
+            <el-tag size="small" type="info"> {{ item.start }} - {{ item.end }} 静默 </el-tag>
           </div>
           <el-button type="danger" size="small" link @click="removeSilentPeriod(index)">
             <el-icon><Delete /></el-icon>
@@ -199,7 +200,7 @@
         <span class="section-title"
           ><el-icon><Document /></el-icon>推送模板管理</span
         >
-        <span class="section-desc">编辑各场景的推送模板内容，支持变量替换</span>
+        <span class="section-desc">缺失变量显示“未提供”。外部渠道使用同一模板，请勿填写敏感信息。</span>
       </div>
       <div class="template-table-wrapper">
         <el-table :data="templateSettings" border style="width: 100%">
@@ -217,9 +218,10 @@
           </el-table-column>
           <el-table-column label="变量" width="160" align="center">
             <template #default="{ row }">
-              <el-popover placement="top" title="支持的变量" :width="280" trigger="hover">
+              <span v-if="!activeScene(row.scene)">未接入</span>
+              <el-popover v-else placement="top" title="支持的变量" :width="280" trigger="hover">
                 <div class="variable-list">
-                  <div v-for="v in variables" :key="v.key" class="variable-item">
+                  <div v-for="v in variablesFor(row.scene)" :key="v.key" class="variable-item">
                     <code class="var-code">{{ v.key }}</code>
                     <span class="var-desc">{{ v.desc }}</span>
                   </div>
@@ -235,11 +237,11 @@
           </el-table-column>
           <el-table-column label="操作" width="160" align="center">
             <template #default="{ row }">
-              <el-button size="small" type="warning" link @click="editTemplate(row)">
+              <el-button size="small" type="warning" link :disabled="!activeScene(row.scene)" @click="editTemplate(row)">
                 <el-icon><Edit /></el-icon>
                 编辑
               </el-button>
-              <el-button size="small" type="info" link @click="resetTemplate(row)">
+              <el-button size="small" type="info" link :disabled="!activeScene(row.scene)" @click="resetTemplate(row)">
                 <el-icon><Refresh /></el-icon>
                 恢复默认
               </el-button>
@@ -255,18 +257,14 @@
         <span class="section-title"
           ><el-icon><User /></el-icon>接收人管理</span
         >
-        <span class="section-desc">每个老人可设置社区主管联系人和家属联系人</span>
+        <span class="section-desc">仅作通讯录。业务收件人按账号绑定和授权确定，不通过姓名匹配。</span>
       </div>
       <div class="receiver-section">
         <div class="receiver-actions">
-          <el-button type="primary" plain size="small" @click="handleBatchImport">
-            <el-icon><Upload /></el-icon>
-            批量导入
-          </el-button>
-          <el-button type="success" plain size="small" @click="handleExportReceivers">
-            <el-icon><Download /></el-icon>
-            导出联系人
-          </el-button>
+          <el-button type="primary" plain size="small" @click="addReceiver">新增联系人</el-button>
+          <el-button size="small" @click="importInput?.click()">批量导入 JSON</el-button>
+          <input type="file" ref="importInput" hidden accept=".json" @change="importReceivers"/>
+          <el-button size="small" :disabled="!receiverList.length" @click="exportReceivers">导出联系人 JSON</el-button>
         </div>
         <el-table :data="receiverList" border style="width: 100%">
           <el-table-column prop="elderName" label="老人姓名" width="120" align="center" />
@@ -302,6 +300,7 @@
           </el-table-column>
           <el-table-column label="操作" width="160" align="center">
             <template #default="{ row }">
+              <el-button link type="danger" @click="receiverList.splice(receiverList.indexOf(row),1)">移除</el-button>
               <el-button size="small" type="warning" link @click="editReceiver(row)">
                 <el-icon><Edit /></el-icon>
                 编辑
@@ -324,16 +323,8 @@
       :close-on-click-modal="false"
     >
       <el-form label-width="100px">
-        <el-form-item label="选择老人">
-          <el-select v-model="testForm.elder" placeholder="请选择老人" style="width: 100%">
-            <el-option
-              v-for="item in elderOptions"
-              :key="item.value"
-              :label="item.label"
-              :value="item.value"
-            />
-          </el-select>
-        </el-form-item>
+        <el-alert title="仅测试当前登录账号，忽略场景和静默。已配置的外部网关可能实际发送至本人，未配置时仅模拟。" :closable="false"/>
+        <el-form-item v-if="testForm.elder" label="联系人所属老人">{{testForm.elder}}</el-form-item>
         <el-form-item label="推送渠道">
           <el-select v-model="testForm.channel" placeholder="请选择渠道" style="width: 100%">
             <el-option
@@ -353,8 +344,9 @@
           />
         </el-form-item>
       </el-form>
-      <div v-if="testResult" class="test-result" :class="testResult.success ? 'success' : 'failed'">
-        <el-icon v-if="testResult.success"><CircleCheck /></el-icon>
+      <div v-if="testResult" class="test-result" :class="testResult.simulated ? 'simulated' : testResult.success ? 'success' : 'failed'">
+        <el-icon v-if="testResult.simulated"><InfoFilled /></el-icon>
+        <el-icon v-else-if="testResult.success"><CircleCheck /></el-icon>
         <el-icon v-else><CircleClose /></el-icon>
         <span>{{ testResult.message }}</span>
         <span v-if="testResult.duration" class="test-duration"
@@ -363,7 +355,7 @@
       </div>
       <template #footer>
         <el-button @click="testDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="sendTestPush">发送测试</el-button>
+        <el-button type="primary" :loading="sending" @click="sendTestPush">发送测试</el-button>
       </template>
     </el-dialog>
 
@@ -383,6 +375,7 @@
         <el-form-item label="模板内容" required>
           <el-input
             v-model="templateForm.template"
+            maxlength="1000" show-word-limit
             type="textarea"
             :rows="5"
             placeholder="请输入模板内容，支持变量替换..."
@@ -390,7 +383,7 @@
         </el-form-item>
         <el-form-item label="变量说明">
           <div class="variable-hint">
-            <span v-for="v in variables" :key="v.key" class="hint-tag">
+            <span v-for="v in variablesFor(templateForm.scene)" :key="v.key" class="hint-tag">
               <code>{{ v.key }}</code> - {{ v.desc }}
             </span>
           </div>
@@ -416,7 +409,7 @@
     >
       <el-form label-width="110px">
         <el-form-item label="老人姓名">
-          <span style="font-weight: 600">{{ receiverForm.elderName }}</span>
+          <el-input v-model.trim="receiverForm.elderName" placeholder="老人姓名"/>
         </el-form-item>
         <el-divider />
         <el-form-item label="社区主管姓名">
@@ -475,179 +468,29 @@ import {
   CircleClose,
   Warning as WarningIcon,
 } from '@element-plus/icons-vue'
-import { getPreferenceConfig, savePreferenceConfig, testPush } from '@/api/preference'
+import { testPush } from '@/api/preference'
+import { usePreferenceConfig } from '@/composables/usePreferenceConfig'
 
 // ===== 渠道配置 =====
-const availableChannels = [
-  { key: 'app', name: 'APP推送', icon: 'Iphone' },
-  { key: 'wechat', name: '微信推送', icon: 'ChatDotSquare' },
-  { key: 'sms', name: '短信推送', icon: 'Message' },
-  { key: 'phone', name: '电话语音', icon: 'Phone' },
-  { key: 'email', name: '邮件推送', icon: 'Monitor' },
-]
+const supportedChannel = (key:string)=>['app','wechat','sms','phone','email'].includes(key)
+const availableChannels = computed(()=>channelSettings.value.filter(c=>c.enabled && supportedChannel(c.key)))
 
-const channelSettings = ref([
-  {
-    key: 'app',
-    name: 'APP推送',
-    desc: '通过手机APP推送通知',
-    icon: 'Iphone',
-    color: '#409eff',
-    enabled: true,
-  },
-  {
-    key: 'wechat',
-    name: '微信推送',
-    desc: '通过微信公众号/小程序推送',
-    icon: 'ChatDotSquare',
-    color: '#67c23a',
-    enabled: true,
-  },
-  {
-    key: 'sms',
-    name: '短信推送',
-    desc: '通过短信发送通知',
-    icon: 'Message',
-    color: '#e6a23c',
-    enabled: false,
-  },
-  {
-    key: 'phone',
-    name: '电话语音',
-    desc: '通过电话语音播报通知',
-    icon: 'Phone',
-    color: '#f56c6c',
-    enabled: false,
-  },
-  {
-    key: 'email',
-    name: '邮件推送',
-    desc: '通过邮件发送通知',
-    icon: 'Monitor',
-    color: '#909399',
-    enabled: false,
-  },
-])
+const {
+  channelSettings,
+  levelSettings,
+  sceneSettings,
+  silentPeriods,
+  templateSettings,
+  receiverList,
+  loadConfig,
+  saveAllSettings: persistSettings,
+  resetToDefaults,
+  defaultTemplates,
+} = usePreferenceConfig()
 
-// ===== 告警级别过滤 =====
-const levelSettings = ref([
-  {
-    key: 'urgent',
-    label: '紧急告警',
-    desc: '全部渠道推送',
-    tagType: 'danger',
-    channels: ['app', 'wechat', 'sms', 'phone', 'email'],
-  },
-  {
-    key: 'important',
-    label: '重要告警',
-    desc: '指定渠道推送',
-    tagType: 'warning',
-    channels: ['app', 'wechat', 'sms'],
-  },
-  { key: 'normal', label: '普通告警', desc: '仅APP推送', tagType: 'info', channels: ['app'] },
-])
 
-// ===== 推送场景配置 =====
-const sceneSettings = ref([
-  {
-    scene: '跌倒检测',
-    enabled: true,
-    channels: ['app', 'wechat', 'sms'],
-    delayMinutes: 0,
-    silentMode: false,
-    key: 'fall',
-  },
-  {
-    scene: 'SOS紧急呼叫',
-    enabled: true,
-    channels: ['app', 'wechat', 'sms', 'phone'],
-    delayMinutes: 0,
-    silentMode: false,
-    key: 'sos',
-  },
-  {
-    scene: '心率异常',
-    enabled: true,
-    channels: ['app', 'wechat'],
-    delayMinutes: 3,
-    silentMode: false,
-    key: 'heart',
-  },
-  {
-    scene: '血压异常',
-    enabled: true,
-    channels: ['app', 'wechat'],
-    delayMinutes: 5,
-    silentMode: false,
-    key: 'blood',
-  },
-  {
-    scene: '设备离线',
-    enabled: true,
-    channels: ['app'],
-    delayMinutes: 10,
-    silentMode: true,
-    key: 'offline',
-  },
-  {
-    scene: '活动量异常',
-    enabled: true,
-    channels: ['app'],
-    delayMinutes: 15,
-    silentMode: true,
-    key: 'activity',
-  },
-  {
-    scene: '睡眠质量差',
-    enabled: true,
-    channels: ['app'],
-    delayMinutes: 30,
-    silentMode: true,
-    key: 'sleep',
-  },
-  {
-    scene: '定期健康报告',
-    enabled: true,
-    channels: ['email'],
-    delayMinutes: 60,
-    silentMode: true,
-    key: 'report',
-  },
-])
 
-// ===== 静音时段 =====
-const silentPeriods = ref([
-  { start: '12:00', end: '14:00', label: '午休时段' },
-  { start: '22:00', end: '06:00', label: '夜间时段' },
-])
-
-// ===== 推送模板 =====
-const defaultTemplates = {
-  跌倒检测: '【朝夕护行】{老人姓名}于{时间}在{位置}发生跌倒，请立即确认。建议措施：{建议措施}',
-  SOS紧急呼叫: '【朝夕护行】紧急！{老人姓名}于{时间}在{位置}按下SOS紧急按钮，请立即响应！',
-  心率异常:
-    '【朝夕护行】{老人姓名}心率持续偏高，当前值{心率值}，已超出正常范围。建议措施：{建议措施}',
-  血压异常: '【朝夕护行】{老人姓名}血压偏高，收缩压{收缩压}，舒张压{舒张压}。建议措施：{建议措施}',
-  设备离线: '【朝夕护行】{老人姓名}的智能设备已离线超过{离线时长}，请检查设备状态。',
-  活动量异常: '【朝夕护行】{老人姓名}过去{时间范围}活动量极低，建议措施：{建议措施}',
-  睡眠质量差:
-    '【朝夕护行】{老人姓名}夜间睡眠质量较差，深睡时长不足{深睡时长}。建议措施：{建议措施}',
-  定期健康报告: '【朝夕护行】{老人姓名}的{报告周期}健康报告已生成，请登录系统查看完整数据。',
-}
-
-const templateSettings = ref([
-  { scene: '跌倒检测', template: defaultTemplates['跌倒检测'] },
-  { scene: 'SOS紧急呼叫', template: defaultTemplates['SOS紧急呼叫'] },
-  { scene: '心率异常', template: defaultTemplates['心率异常'] },
-  { scene: '血压异常', template: defaultTemplates['血压异常'] },
-  { scene: '设备离线', template: defaultTemplates['设备离线'] },
-  { scene: '活动量异常', template: defaultTemplates['活动量异常'] },
-  { scene: '睡眠质量差', template: defaultTemplates['睡眠质量差'] },
-  { scene: '定期健康报告', template: defaultTemplates['定期健康报告'] },
-])
-
-// ===== 变量列表 =====
+const activeScene = (name:string)=>Object.hasOwn(defaultTemplates,name)
 const variables = [
   { key: '{老人姓名}', desc: '老人姓名' },
   { key: '{时间}', desc: '告警发生时间' },
@@ -655,65 +498,10 @@ const variables = [
   { key: '{告警类型}', desc: '告警类型名称' },
   { key: '{告警描述}', desc: '告警详细描述' },
   { key: '{建议措施}', desc: '系统推荐处理措施' },
-  { key: '{家属电话}', desc: '家属联系电话' },
-  { key: '{心率值}', desc: '心率数值（心率异常场景）' },
-  { key: '{收缩压}', desc: '收缩压数值（血压异常场景）' },
-  { key: '{舒张压}', desc: '舒张压数值（血压异常场景）' },
-  { key: '{离线时长}', desc: '设备离线时长（设备离线场景）' },
-  { key: '{时间范围}', desc: '活动量统计时间范围' },
-  { key: '{深睡时长}', desc: '深睡时长（睡眠质量差场景）' },
-  { key: '{报告周期}', desc: '健康报告周期（定期报告场景）' },
+  { key: '{内容}', desc: '业务通知内容' },
 ]
 
-// ===== 接收人管理 =====
-const receiverList = ref([
-  {
-    elderName: '张桂花',
-    supervisorName: '王主管',
-    supervisorPhone: '138****0001',
-    familyName: '张先生',
-    familyPhone: '138****1234',
-    backupName: '张女士',
-    backupPhone: '139****5678',
-  },
-  {
-    elderName: '李建国',
-    supervisorName: '王主管',
-    supervisorPhone: '138****0001',
-    familyName: '李女士',
-    familyPhone: '139****5678',
-    backupName: '',
-    backupPhone: '',
-  },
-  {
-    elderName: '王秀英',
-    supervisorName: '王主管',
-    supervisorPhone: '138****0001',
-    familyName: '王先生',
-    familyPhone: '137****9012',
-    backupName: '王女士',
-    backupPhone: '136****3456',
-  },
-  {
-    elderName: '刘德明',
-    supervisorName: '王主管',
-    supervisorPhone: '138****0001',
-    familyName: '刘女士',
-    familyPhone: '136****3456',
-    backupName: '',
-    backupPhone: '',
-  },
-  {
-    elderName: '陈素芬',
-    supervisorName: '王主管',
-    supervisorPhone: '138****0001',
-    familyName: '陈先生',
-    familyPhone: '135****7890',
-    backupName: '陈女士',
-    backupPhone: '134****5678',
-  },
-])
-
+const variablesFor = (scene: string) => defaultTemplates[scene] === '{内容}' ? variables.slice(-1) : variables
 const elderOptions = computed(() => {
   return receiverList.value.map((item) => ({
     label: item.elderName,
@@ -772,10 +560,6 @@ function addSilentPeriod() {
 }
 
 function removeSilentPeriod(index) {
-  if (silentPeriods.value.length <= 1) {
-    ElMessage.warning('至少保留一个静音时段')
-    return
-  }
   silentPeriods.value.splice(index, 1)
 }
 
@@ -798,20 +582,20 @@ function resetTemplate(row) {
       const index = templateSettings.value.findIndex((item) => item.scene === row.scene)
       if (index > -1) {
         templateSettings.value[index].template = defaultTemplates[row.scene] || ''
-        ElMessage.success('已恢复默认模板')
+        ElMessage.success('已恢复默认模板，请保存所有设置')
       }
     })
     .catch(() => {})
 }
 
 function saveTemplate() {
-  if (!templateForm.template) {
+  if (!templateForm.template.trim()) {
     ElMessage.warning('请输入模板内容')
     return
   }
   if (templateForm.index > -1) {
     templateSettings.value[templateForm.index].template = templateForm.template
-    ElMessage.success('模板保存成功')
+    ElMessage.success('已更新模板，请保存所有设置')
     templateDialogVisible.value = false
   }
 }
@@ -821,30 +605,29 @@ const previewTemplate = computed(() => {
   if (!templateForm.template) return '请输入模板内容以预览'
   let preview = templateForm.template
   const demoData = {
+    '{elderName}': '张桂花',
+    '{location}': '3栋502室-卫生间',
     '{老人姓名}': '张桂花',
     '{时间}': '2024-07-15 14:30:25',
     '{位置}': '3栋502室-卫生间',
-    '{告警类型}': '跌倒检测',
+    '{告警类型}': templateForm.scene,
     '{告警描述}': '检测到老人在卫生间发生跌倒',
     '{建议措施}': '立即联系家属并安排人员上门查看',
-    '{家属电话}': '138****1234',
-    '{心率值}': '125',
-    '{收缩压}': '165',
-    '{舒张压}': '95',
-    '{离线时长}': '2小时',
-    '{时间范围}': '过去6小时',
-    '{深睡时长}': '1.5小时',
-    '{报告周期}': '7月第3周',
+    '{内容}': defaultTemplates[templateForm.scene] === '{内容}' ? '业务通知原文' : '收到新告警',
   }
   Object.entries(demoData).forEach(([key, value]) => {
-    preview = preview.replaceAll(key, value)
+    if (key === '{内容}' || defaultTemplates[templateForm.scene] !== '{内容}') preview = preview.replaceAll(key, value)
   })
-  return preview
+  return preview.replace(/[{][^{}]+[}]/g,'未提供')
 })
 
 // ===== 接收人操作 =====
+function addReceiver(){
+  Object.assign(receiverForm,{index:-1,elderName:'',supervisorName:'',supervisorPhone:'',familyName:'',familyPhone:'',backupName:'',backupPhone:''})
+  receiverDialogVisible.value=true
+}
 function editReceiver(row) {
-  const index = receiverList.value.findIndex((item) => item.elderName === row.elderName)
+  const index = receiverList.value.indexOf(row)
   Object.assign(receiverForm, row, { index })
   receiverDialogVisible.value = true
 }
@@ -867,8 +650,9 @@ function saveReceiver() {
     return
   }
 
-  if (receiverForm.index > -1) {
-    receiverList.value[receiverForm.index] = {
+  if(!receiverForm.elderName)return ElMessage.warning('请填写老人姓名')
+  {
+    receiverList.value[receiverForm.index<0?receiverList.value.length:receiverForm.index] = {
       elderName: receiverForm.elderName,
       supervisorName: receiverForm.supervisorName,
       supervisorPhone: receiverForm.supervisorPhone,
@@ -877,70 +661,59 @@ function saveReceiver() {
       backupName: receiverForm.backupName || '',
       backupPhone: receiverForm.backupPhone || '',
     }
-    ElMessage.success('联系人更新成功')
+    ElMessage.success('已更新联系人，请保存所有设置')
     receiverDialogVisible.value = false
   }
 }
 
-function testReceiver(row) {
-  testForm.elder = row.elderName
-  testForm.channel = 'app'
-  testResult.value = null
-  testDialogVisible.value = true
+function handleTestPush(){
+  testForm.elder=''
+  testForm.channel=availableChannels.value[0]?.key || ''
+  testResult.value=null
+  testDialogVisible.value=true
 }
-
-// ===== 测试推送 =====
-async function sendTestPush() {
-  if (!testForm.elder) {
-    ElMessage.warning('请选择老人')
-    return
-  }
-  if (!testForm.channel) {
-    ElMessage.warning('请选择推送渠道')
-    return
-  }
-  if (!testForm.content) {
-    ElMessage.warning('请输入测试内容')
-    return
-  }
-
-  testResult.value = null
-
-  try {
-    await testPush({
-      elderName: testForm.elder,
-      channel: testForm.channel,
-      content: testForm.content,
-    })
-    testResult.value = {
-      success: true,
-      message: '测试推送发送成功',
-      duration: '',
-    }
-    ElMessage.success('测试推送发送成功')
-  } catch {
-    testResult.value = {
-      success: false,
-      message: '测试推送发送失败',
-      duration: '',
-    }
-    ElMessage.error('测试推送发送失败')
-  }
+function testReceiver(row){
+  handleTestPush()
+  testForm.elder=row.elderName
 }
-
-// ===== 批量导入 =====
-function handleBatchImport() {
-  ElMessage.info('请选择要导入的联系人文件（Excel/CSV格式）')
+const sending=ref(false)
+async function sendTestPush(){
+  if(!testForm.channel || !testForm.content.trim())return ElMessage.warning('请选择启用渠道并填写内容')
+  if(sending.value)return
+  sending.value=true
+  try{
+    const {data}=await testPush({elderName:testForm.elder,channel:testForm.channel,content:testForm.content})
+    if(data.data==='SENT'){
+      testResult.value={success:true,message:'已投递至本人站内信'}
+      window.dispatchEvent(new Event('care-changed'))
+    }else if(data.data==='SIMULATED')testResult.value={simulated:true,message:'仅模拟，未向外部渠道发送'}
+    else if(data.data==='SUCCESS')testResult.value={success:true,message:'服务商已受理本人测试消息'}
+    else if(data.data==='FAILED')testResult.value={success:false,message:'网关发送失败，请检查接收地址和服务商配置'}
+    else throw new Error('无法确认发送结果')
+  }catch(err){testResult.value={success:false,message:err.message || '投递失败'}}finally{sending.value=false}
 }
-
-function handleExportReceivers() {
-  ElMessage.success('联系人导出成功')
+const importInput=ref<HTMLInputElement>()
+async function importReceivers(event){
+ const file=event.target.files[0]; event.target.value=''
+ if(!file)return
+ try{
+  if(file.size>1048576)throw new Error()
+  const rows=JSON.parse(await file.text())
+  const keys=['elderName','supervisorName','supervisorPhone','familyName','familyPhone','backupName','backupPhone']
+  if(!Array.isArray(rows)||!rows.length||rows.some(row=>keys.some((k,i)=>typeof row[k]!=='string'||(i<5&&!row[k].trim()))))throw new Error()
+  receiverList.value.push(...rows.map(row=>Object.fromEntries(keys.map(k=>[k,row[k]]))))
+  ElMessage.info('已追加联系人，请核对并保存所有设置')
+ }catch{ElMessage.error('请使用导出格式的 JSON 文件（最多 1MB）')}
+}
+function exportReceivers(){
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(receiverList.value,null,2)],{type:'application/json'}))
+ a.download='联系人-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
 }
 
 // ===== 恢复默认 =====
 function handleResetDefault() {
   ElMessageBox.confirm(
-    '确定要恢复所有设置为默认值吗？此操作将覆盖所有自定义配置！',
+    '确定要恢复所有设置为默认值吗？已配置的联系人会保留。',
     '恢复默认确认',
     {
       confirmButtonText: '确定恢复',
@@ -948,192 +721,18 @@ function handleResetDefault() {
       type: 'warning',
     },
   )
-    .then(() => {
-      // 恢复渠道设置
-      channelSettings.value.forEach((item) => {
-        const defaults = {
-          app: true,
-          wechat: true,
-          sms: false,
-          phone: false,
-          email: false,
-        }
-        item.enabled = defaults[item.key] || false
-      })
-
-      // 恢复级别设置
-      levelSettings.value.forEach((item) => {
-        const defaults = {
-          urgent: ['app', 'wechat', 'sms', 'phone', 'email'],
-          important: ['app', 'wechat', 'sms'],
-          normal: ['app'],
-        }
-        item.channels = defaults[item.key] || ['app']
-      })
-
-      // 恢复场景设置
-      sceneSettings.value.forEach((item) => {
-        const defaults = {
-          fall: { channels: ['app', 'wechat', 'sms'], delay: 0, silent: false },
-          sos: { channels: ['app', 'wechat', 'sms', 'phone'], delay: 0, silent: false },
-          heart: { channels: ['app', 'wechat'], delay: 3, silent: false },
-          blood: { channels: ['app', 'wechat'], delay: 5, silent: false },
-          offline: { channels: ['app'], delay: 10, silent: true },
-          activity: { channels: ['app'], delay: 15, silent: true },
-          sleep: { channels: ['app'], delay: 30, silent: true },
-          report: { channels: ['email'], delay: 60, silent: true },
-        }
-        const def = defaults[item.key]
-        if (def) {
-          item.channels = def.channels
-          item.delayMinutes = def.delay
-          item.silentMode = def.silent
-          item.enabled = true
-        }
-      })
-
-      // 恢复模板
-      templateSettings.value.forEach((item) => {
-        item.template = defaultTemplates[item.scene] || ''
-      })
-
-      // 恢复静音时段
-      silentPeriods.value = [
-        { start: '12:00', end: '14:00', label: '午休时段' },
-        { start: '22:00', end: '06:00', label: '夜间时段' },
-      ]
+    .then(async () => {
+      await resetToDefaults()
 
       ElMessage.success('已恢复所有默认设置')
     })
     .catch(() => {})
 }
 
-// ===== 渠道/级别展示元数据（用于补齐图标、颜色、描述等展示字段） =====
-const channelMeta: Record<string, any> = {
-  app: { name: 'APP推送', desc: '通过手机APP推送通知', icon: 'Iphone', color: '#409eff' },
-  wechat: { name: '微信推送', desc: '通过微信公众号/小程序推送', icon: 'ChatDotSquare', color: '#67c23a' },
-  sms: { name: '短信推送', desc: '通过短信发送通知', icon: 'Message', color: '#e6a23c' },
-  phone: { name: '电话语音', desc: '通过电话语音播报通知', icon: 'Phone', color: '#f56c6c' },
-  email: { name: '邮件推送', desc: '通过邮件发送通知', icon: 'Monitor', color: '#909399' },
-}
-const levelMeta: Record<string, any> = {
-  urgent: { label: '紧急告警', desc: '全部渠道推送', tagType: 'danger' },
-  important: { label: '重要告警', desc: '指定渠道推送', tagType: 'warning' },
-  normal: { label: '普通告警', desc: '仅APP推送', tagType: 'info' },
-}
-const sceneKeyMap: Record<string, string> = {
-  跌倒检测: 'fall',
-  SOS紧急呼叫: 'sos',
-  心率异常: 'heart',
-  血压异常: 'blood',
-  设备离线: 'offline',
-  活动量异常: 'activity',
-  睡眠质量差: 'sleep',
-  定期健康报告: 'report',
-}
-
-// ===== 加载偏好配置（后端 DTO 与页面结构不同，加载时做映射） =====
-async function loadConfig() {
-  try {
-    const res = await getPreferenceConfig()
-    const data = res.data.data
-    if (!data) return
-
-    // 渠道：后端 {code,name,enable} → 页面 {key,name,desc,icon,color,enabled}
-    if (Array.isArray(data.channels) && data.channels.length > 0) {
-      channelSettings.value = data.channels.map((c) => ({
-        key: c.code,
-        name: c.name || channelMeta[c.code]?.name || c.code,
-        desc: channelMeta[c.code]?.desc || '',
-        icon: channelMeta[c.code]?.icon || 'Iphone',
-        color: channelMeta[c.code]?.color || '#409eff',
-        enabled: !!c.enable,
-      }))
-    }
-
-    // 级别过滤：后端 {code,name,channels} → 页面 {key,label,desc,tagType,channels}
-    if (Array.isArray(data.levelFilters) && data.levelFilters.length > 0) {
-      levelSettings.value = data.levelFilters.map((f) => ({
-        key: f.code,
-        label: f.name || levelMeta[f.code]?.label || f.code,
-        desc: levelMeta[f.code]?.desc || '',
-        tagType: levelMeta[f.code]?.tagType || 'info',
-        channels: f.channels || [],
-      }))
-    }
-
-    // 场景配置：后端 {name,enable,channels,delayMin,silentMode} → 页面 {scene,enabled,channels,delayMinutes,silentMode,key}
-    if (Array.isArray(data.scenes) && data.scenes.length > 0) {
-      sceneSettings.value = data.scenes.map((s) => ({
-        scene: s.name,
-        enabled: !!s.enable,
-        channels: s.channels || [],
-        delayMinutes: s.delayMin ?? 0,
-        silentMode: !!s.silentMode,
-        key: sceneKeyMap[s.name] || s.name,
-      }))
-    }
-
-    // 静音时段：后端 {start,end,name} → 页面 {start,end,label}
-    if (Array.isArray(data.silentPeriods) && data.silentPeriods.length > 0) {
-      silentPeriods.value = data.silentPeriods.map((p) => ({
-        start: p.start,
-        end: p.end,
-        label: p.name || '',
-      }))
-    }
-
-    // 推送模板：后端 {scene,content} → 页面 {scene,template}
-    if (Array.isArray(data.templates) && data.templates.length > 0) {
-      templateSettings.value = data.templates.map((t) => ({
-        scene: t.scene,
-        template: t.content || defaultTemplates[t.scene] || '',
-      }))
-    }
-
-    // 接收人：后端 {enderName,managerName,managerPhone,...} → 页面 {elderName,supervisorName,supervisorPhone,...}
-    if (Array.isArray(data.receivers) && data.receivers.length > 0) {
-      receiverList.value = data.receivers.map((r) => ({
-        elderName: r.elderName ?? r.enderName ?? '',
-        supervisorName: r.managerName || '',
-        supervisorPhone: r.managerPhone || '',
-        familyName: r.familyName || '',
-        familyPhone: r.familyPhone || '',
-        backupName: r.backupName || '',
-        backupPhone: r.backupPhone || '',
-      }))
-    }
-  } catch {
-    // 请求失败时由响应拦截器统一提示，页面保留默认值
-  }
-}
-
-// ===== 保存所有设置（按后端 DTO 结构提交） =====
+// ===== 加载与保存偏好配置 =====
 async function saveAllSettings() {
   try {
-    const payload = {
-      channels: channelSettings.value.map((c) => ({ code: c.key, name: c.name, enable: c.enabled })),
-      levelFilters: levelSettings.value.map((l) => ({ code: l.key, name: l.label, channels: l.channels })),
-      receivers: receiverList.value.map((r) => ({
-        enderName: r.elderName,
-        managerName: r.supervisorName,
-        managerPhone: r.supervisorPhone,
-        familyName: r.familyName,
-        familyPhone: r.familyPhone,
-        backupName: r.backupName || '',
-        backupPhone: r.backupPhone || '',
-      })),
-      scenes: sceneSettings.value.map((s) => ({
-        name: s.scene,
-        enable: s.enabled,
-        channels: s.channels,
-        delayMin: s.delayMinutes,
-        silentMode: s.silentMode,
-      })),
-      templates: templateSettings.value.map((t) => ({ scene: t.scene, content: t.template })),
-      silentPeriods: silentPeriods.value.map((p) => ({ start: p.start, end: p.end, name: p.label })),
-    }
-    await savePreferenceConfig(payload)
+    await persistSettings()
     ElMessage.success('所有设置已保存')
   } catch {
     // 失败提示由拦截器统一处理
@@ -1147,6 +746,7 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.test-result.simulated { background:#f1f5f9; color:#465975 }
 .preference-page {
   padding: 20px;
   background-color: #f0f2f5;

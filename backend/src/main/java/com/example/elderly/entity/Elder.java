@@ -27,6 +27,8 @@ public class Elder {
     private String phone;
     @Schema(description = "地址")
     private String address;
+    @TableField(exist = false)
+    private String community;
     @Schema(description = "居住类型")
     private String residenceType;
     @Schema(description = "备注")

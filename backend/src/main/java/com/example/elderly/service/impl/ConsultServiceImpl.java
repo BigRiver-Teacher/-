@@ -20,7 +20,7 @@ import java.time.LocalDateTime;
 public class ConsultServiceImpl extends ServiceImpl<ConsultMapper, Consult> implements ConsultService {
     @Override
     public IPage<Consult> pageList(ConsultQueryDTO dto) {
-        Page<Consult> page = new Page<>(dto.getPages(), dto.getSize());
+        Page<Consult> page = new Page<>(dto.getPage(), dto.getSize());
         return this.page(page,
                 Wrappers.lambdaQuery(Consult.class)
                         .like(StringUtils.hasText(dto.getElderName()),
@@ -31,7 +31,7 @@ public class ConsultServiceImpl extends ServiceImpl<ConsultMapper, Consult> impl
                                 Consult::getStatus,dto.getStatus())
                         .eq(StringUtils.hasText(dto.getUrgency()),
                                 Consult::getUrgency,dto.getUrgency())
-                        .orderByDesc(Consult::getCreateTime)
+                        .orderByDesc(Consult::getCreateTime).orderByDesc(Consult::getId)
         );
     }
 

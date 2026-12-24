@@ -32,12 +32,15 @@ import java.io.IOException;
 @RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.example.elderly.care.CareSettings care;
     private final JwtUtil jwtUtil;
     private final ObjectMapper objectMapper;
 
     /** 不需要认证的路径前缀（保持最小集） */
     private static final String[] WHITE_LIST = {
             "/api/auth/",      // 登录 / 注册 / 找回密码（注册与找回由 Controller 开关二次封禁）
+            "/api/health",    // 服务探针
             "/swagger",        // Knife4j / Swagger 静态资源与 swagger-resources
             "/v3/api-docs",    // OpenAPI JSON
             "/doc.html",       // Knife4j 入口
@@ -60,6 +63,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
+        if (requestURI.startsWith("/internal/care/")) {
+            String key = request.getHeader("X-Care-Monitor");
+            if (care != null && care.isEnabled() && care.isMonitorEnabled() && care.getMonitorKey().length() >= 32
+                && key != null && java.security.MessageDigest.isEqual(key.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                    care.getMonitorKey().getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                && "POST".equals(request.getMethod()) && java.util.Set.of("/internal/care/camera-events", "/internal/care/heartbeat").contains(requestURI)) {
+                request.setAttribute("care.collector", Boolean.TRUE);
+                filterChain.doFilter(request,response);
+            } else writeUnauthorized(response,"采集服务未授权");
+            return;
+        }
         // 默认拒绝：缺少 / 格式错误的 Authorization 头一律 401
         String authHeader = request.getHeader("Authorization");
         if (authHeader == null || !authHeader.startsWith("Bearer ") || authHeader.length() <= 7) {
@@ -99,6 +113,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     /** 判断是否为白名单路径 */
     private boolean isWhiteListed(String uri) {
         for (String prefix : WHITE_LIST) {
+            if ("/api/health".equals(prefix) && !"/api/health".equals(uri)) {
+                continue;
+            }
             if (uri.startsWith(prefix)) {
                 return true;
             }

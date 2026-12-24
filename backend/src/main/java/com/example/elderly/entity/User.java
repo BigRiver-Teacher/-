@@ -14,10 +14,10 @@ import java.time.LocalDateTime;
 @Data
 public class User {
     @Schema(description = "主键ID")
+    @com.baomidou.mybatisplus.annotation.TableId(type=com.baomidou.mybatisplus.annotation.IdType.AUTO)
     private Long id;
     @Schema(description = "用户名")
     private String username;
-    @Schema(description = "密码(MD5)")
     private String password;
     @Schema(description = "真实姓名")
     private String realName;
@@ -32,6 +32,7 @@ public class User {
     private String phone;
     @Schema(description = "邮箱")
     private String email;
+    private String avatar;
     @Schema(description = "最后登录时间")
     private LocalDateTime lastLogin;
     @TableLogic

@@ -13,9 +13,9 @@
       <div class="stat-card total"><div class="stat-icon"><el-icon><Document /></el-icon></div>
         <div class="stat-info"><div class="stat-number">{{ elderStore.total }}</div><div class="stat-label">档案数量</div></div></div>
       <div class="stat-card new"><div class="stat-icon"><el-icon><Plus /></el-icon></div>
-        <div class="stat-info"><div class="stat-number">{{ deviceStore.stats.bindRate }}%</div><div class="stat-label">设备覆盖率</div></div></div>
+        <div class="stat-info"><div class="stat-number">{{ coverage?.total ? Math.round(100 * coverage.covered / coverage.total) + '%' : '暂无数据' }}</div><div class="stat-label">设备覆盖率</div></div></div>
       <div class="stat-card coverage"><div class="stat-icon"><el-icon><CircleCheck /></el-icon></div>
-        <div class="stat-info"><div class="stat-number">{{ deviceStore.stats.online }}</div><div class="stat-label">在线设备</div></div></div>
+        <div class="stat-info"><div class="stat-number">{{ coverage?.online ?? '暂无数据' }}</div><div class="stat-label">在线设备</div></div></div>
     </div>
 
     <!-- 筛选 -->
@@ -44,11 +44,13 @@
     <div class="table-section">
       <div class="table-header"><div class="table-title"><el-icon><List /></el-icon><span>老人列表</span><el-tag size="small" type="info">共 {{ elderStore.total }} 条</el-tag></div></div>
       <el-table :data="elderStore.elderList" stripe style="width: 100%" row-key="id" border v-loading="elderStore.loading">
+        <el-table-column prop="id" label="档案编号" width="96" align="center" />
         <el-table-column prop="name" label="姓名" width="80" align="center" />
         <el-table-column prop="gender" label="性别" width="70" align="center">
-          <template #default="{ row }"><el-tag :type="row.gender === '男' ? 'primary' : 'danger'" size="small">{{ row.gender }}</el-tag></template>
+          <template #default="{ row }"><el-tag :type="statusText(row.gender, 'gender') === '女' ? 'danger' : 'primary'" size="small">{{ statusText(row.gender, 'gender') }}</el-tag></template>
         </el-table-column>
         <el-table-column prop="age" label="年龄" width="70" align="center" />
+        <el-table-column prop="community" label="社区" min-width="108" />
         <el-table-column prop="idCard" label="身份证号" width="170" align="center">
           <template #default="{ row }"><span style="font-family: monospace; font-size: 13px">{{ row.idCard }}</span></template>
         </el-table-column>
@@ -62,16 +64,27 @@
         <el-table-column prop="remark" label="备注" width="140" align="center">
           <template #default="{ row }"><span class="remark-text">{{ row.remark || '-' }}</span></template>
         </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right" align="center">
+        <el-table-column label="操作" width="270" fixed="right" align="center">
           <template #default="{ row }">
             <div class="action-buttons">
               <el-button size="small" type="primary" link @click="handleView(row)"><el-icon><View /></el-icon>详情</el-button>
+              <el-dropdown trigger="click" @command="path => router.push({ path, query: { elderId: row.id } })">
+                <el-button link type="primary" size="small">记录 ▾</el-button>
+                <template #dropdown><el-dropdown-menu>
+                  <el-dropdown-item command="/home/elder/gait">步态历史</el-dropdown-item>
+                  <el-dropdown-item command="/home/elder/fall-record">既往跌倒记录</el-dropdown-item>
+                  <el-dropdown-item command="/home/elder/health-note">健康备注</el-dropdown-item>
+                </el-dropdown-menu></template>
+              </el-dropdown>
               <el-button size="small" type="warning" link @click="handleEdit(row)"><el-icon><Edit /></el-icon>编辑</el-button>
               <el-button size="small" type="danger" link @click="handleDelete(row)"><el-icon><Delete /></el-icon>删除</el-button>
             </div>
           </template>
         </el-table-column>
       </el-table>
+      <el-pagination v-model:current-page="page" :page-size="PAGE_SIZE" :total="elderStore.total"
+        layout="total, prev, pager, next" hide-on-single-page style="margin-top: 16px; justify-content: flex-end"
+        @current-change="loadWithFilter" />
     </div>
 
     <!-- 添加/编辑弹框 -->
@@ -87,7 +100,9 @@
         </el-row>
         <el-form-item label="身份证号"><el-input v-model="formData.idCard" placeholder="请输入身份证号" /></el-form-item>
         <el-form-item label="联系电话" prop="phone"><el-input v-model="formData.phone" placeholder="请输入联系电话" /></el-form-item>
-        <el-form-item label="居住地址"><el-input v-model="formData.address" placeholder="请输入详细地址" /></el-form-item>
+        <el-form-item label="居住地址">
+          <AddressInput v-model="formData.address" placeholder="请输入详细地址，或点击右侧地图选址" />
+        </el-form-item>
         <el-form-item label="居住类型">
           <el-select v-model="formData.residenceType" placeholder="请选择居住类型" style="width:100%">
             <el-option label="常住" value="常住" /><el-option label="临时居住" value="临时居住" /><el-option label="独居" value="独居" /><el-option label="与子女同住" value="与子女同住" /><el-option label="养老院" value="养老院" />
@@ -119,18 +134,69 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onDeactivated, onActivated, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { User, Refresh, Plus, View, Edit, Delete, Filter, Document, CircleCheck, List } from '@element-plus/icons-vue'
-import { useElderStore } from '@/stores/elderData'
-import { useDeviceStore } from '@/stores/deviceStore'
-import type { ElderVO, ElderDTO } from '@/api/elder'
+import { useElderStore, GENDER_CODE, RESIDENCE_CODE } from '@/stores/elderData'
+import { getElderStats, type ElderCoverage, type ElderVO, type ElderDTO } from '@/api/elder'
+import { statusText } from '@/utils/statusText'
+import AddressInput from '@/components/AddressInput.vue'
 
+const route = useRoute()
+const router = useRouter()
 const elderStore = useElderStore()
-const deviceStore = useDeviceStore()
+const coverage = ref<ElderCoverage | null>(null)
+let revision = 0
 
 // ===== 筛选 =====
 const filterForm = reactive({ name: '', gender: '', residenceType: '' })
+
+const page = ref(1)
+const PAGE_SIZE = 20
+
+/**
+ * 带筛选条件加载：姓名走模糊匹配，性别/居住类型要转成库内编码
+ * （页面显示「男/常住」，库里存的是 MALE/PERMANENT）。
+ */
+async function loadWithFilter(): Promise<boolean> {
+  const request = ++revision
+  const filters = {
+    name: filterForm.name || undefined,
+    gender: GENDER_CODE[filterForm.gender],
+    residenceType: RESIDENCE_CODE[filterForm.residenceType],
+  }
+  coverage.value = null
+  try {
+    const [, stats] = await Promise.all([
+      elderStore.fetchElderList({ ...filters, page: page.value, size: PAGE_SIZE }),
+      getElderStats(filters),
+    ])
+    if (request !== revision) return false
+    const last = Math.max(1, Math.ceil(elderStore.total / PAGE_SIZE))
+    if (page.value > last) {
+      page.value = last
+      return loadWithFilter()
+    }
+    coverage.value = stats.data.data
+    return true
+  } catch {
+    // 请求拦截器会展示实际失败原因。
+    return false
+  }
+}
+
+// 筛选条件变化后 300ms 重新向后端要数据
+let filterTimer: ReturnType<typeof setTimeout> | null = null
+watch(
+  filterForm,
+  () => {
+    page.value = 1
+    if (filterTimer) clearTimeout(filterTimer)
+    filterTimer = setTimeout(() => { loadWithFilter() }, 300)
+  },
+  { deep: true },
+)
 
 // ===== 弹框 =====
 const dialogVisible = ref(false)
@@ -138,7 +204,7 @@ const dialogTitle = ref('添加档案')
 const isEdit = ref(false)
 const editId = ref<number | null>(null)
 const submitting = ref(false)
-const formData = reactive<ElderDTO>({ name: '', gender: '', idCard: '', phone: '', age: undefined, ethnicity: '', address: '', residenceType: '', remark: '' })
+const formData = reactive<ElderDTO>({ name: '', gender: '', idCard: '', phone: '', age: undefined, ethnicity: '', address: '', residenceType: '常住', remark: '' })
 const formRules = {
   name: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
   gender: [{ required: true, message: '请选择性别', trigger: 'change' }],
@@ -152,17 +218,15 @@ const detailData = ref<ElderVO | null>(null)
 
 // ===== 加载 =====
 async function refreshData() {
-  await elderStore.fetchElderList()
-  await deviceStore.fetchStats()
-  ElMessage.success('数据已刷新')
+  if (await loadWithFilter()) ElMessage.success('数据已刷新')
 }
 
 function handleView(row: any) { detailData.value = row; detailVisible.value = true }
 
 function handleAdd() {
   isEdit.value = false; editId.value = null; dialogTitle.value = '添加档案'
-  Object.assign(formData, { name: '', gender: '', idCard: '', phone: '', age: undefined, ethnicity: '', address: '', residenceType: '', remark: '' })
-  formRef.value?.resetFields(); dialogVisible.value = true
+  Object.assign(formData, { name: '', gender: '', idCard: '', phone: '', age: undefined, ethnicity: '', address: '', residenceType: '常住', remark: '' })
+  formRef.value?.clearValidate(); dialogVisible.value = true
 }
 
 function handleEdit(row: any) {
@@ -173,7 +237,12 @@ function handleEdit(row: any) {
 
 function handleDelete(row: any) {
   ElMessageBox.confirm(`确定要删除 "${row.name}" 的档案吗？`, '删除确认', { confirmButtonText: '确定删除', cancelButtonText: '取消', type: 'warning' })
-    .then(async () => { await elderStore.removeElder(row.id); ElMessage.success('删除成功') })
+    .then(async () => {
+      await elderStore.removeElder(row.id)
+      ElMessage.success('删除成功')
+      // 删除后重拉列表，否则页面上还留着这条已删除的档案
+      await loadWithFilter()
+    })
     .catch(() => {})
 }
 
@@ -190,14 +259,49 @@ async function submitForm() {
       ElMessage.success('添加成功')
     }
     dialogVisible.value = false
+    // 新增/编辑后重拉列表（保留当前筛选条件），避免要手动点「刷新」才看到变化
+    await loadWithFilter()
   } catch { ElMessage.error('操作失败') }
   finally { submitting.value = false }
 }
 
-function resetFilter() { filterForm.name = ''; filterForm.gender = ''; filterForm.residenceType = ''; elderStore.fetchElderList() }
+function resetFilter() { page.value = 1; filterForm.name = ''; filterForm.gender = ''; filterForm.residenceType = ''; loadWithFilter() }
 
-onMounted(async () => {
-  await Promise.all([elderStore.fetchElderList({ page: 1, size: 200 }), deviceStore.fetchStats()])
+/** 从地图页跳转时携带 elderId：列表加载完成后自动打开对应老人的详情 */
+async function openElderFromQuery() {
+  const raw = route.query.elderId
+  const elderId = Number(Array.isArray(raw) ? raw[0] : raw)
+  if (!elderId) return
+  // 参数用后清除，避免刷新页面时反复弹出详情
+  await router.replace({ path: route.path })
+  let row: any = elderStore.elderList.find((e) => e.id === elderId)
+  if (!row) {
+    try {
+      const detail = await elderStore.fetchElderById(elderId)
+      if (detail) {
+        row = {
+          ...detail,
+          gender: statusText(detail.gender, 'gender'),
+          residenceType: statusText(detail.residenceType, 'residenceType'),
+        }
+      }
+    } catch {
+      row = null
+    }
+  }
+  if (row) {
+    detailData.value = row
+    detailVisible.value = true
+  }
+}
+
+onActivated(async () => {
+  await loadWithFilter()
+  await openElderFromQuery()
+})
+onDeactivated(() => {
+  ++revision
+  if (filterTimer) clearTimeout(filterTimer)
 })
 </script>
 

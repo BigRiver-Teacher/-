@@ -13,8 +13,8 @@ public class SpaceInspectionSaveDTO {
     @NotNull(message = "空间ID不能为空")
     @Schema(description = "空间ID")
     private Long spaceId;
-    @NotNull(message = "检查日期不能为空")
-    @Schema(description = "检查日期")
+    /** 允许不传：不传时按当天记录，避免客户端漏传导致整条链路失败 */
+    @Schema(description = "检查日期，缺省为当天")
     private LocalDate date;
     @NotBlank(message = "检查结果不能为空")
     @Schema(description = "检查结果 合格/不合格/需整改")
@@ -31,4 +31,6 @@ public class SpaceInspectionSaveDTO {
     private String repairStatus;
     @Schema(description = "整改期限")
     private LocalDate deadline;
+    @jakarta.validation.constraints.Pattern(regexp="[A-Za-z0-9_-]{8,64}")
+    private String requestId;
 }

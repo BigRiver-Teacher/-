@@ -4,6 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { getAllApplies, reviewApply } from '@/api/supervisorPortal'
 import type { ScheduleApply } from '@/api/supervisorPortal'
 import ListManagePage from '@/components/ListManagePage.vue'
+import { statusText as dictText } from '@/utils/statusText'
 
 const list = ref<ScheduleApply[]>([])
 const loading = ref(false)
@@ -57,7 +58,7 @@ function resetFilter() {
 
 async function handleApprove(row: ScheduleApply) {
   try {
-    await ElMessageBox.confirm(`确认通过「${row.caregiverName}」的${APPLY_TYPE[row.applyType] || row.applyType}申请？`, '审批确认', {
+    await ElMessageBox.confirm(`确认通过「${row.caregiverName}」的${dictText(row.applyType, 'applyType')}申请？`, '审批确认', {
       confirmButtonText: '确认通过',
       cancelButtonText: '取消',
       type: 'success',
@@ -139,7 +140,7 @@ onMounted(load)
         <el-table-column prop="caregiverName" label="护工" width="100" />
         <el-table-column prop="community" label="社区" width="110" />
         <el-table-column label="类型" width="80">
-          <template #default="{ row }">{{ APPLY_TYPE[row.applyType] || row.applyType }}</template>
+          <template #default="{ row }">{{ dictText(row.applyType, 'applyType') }}</template>
         </el-table-column>
         <el-table-column label="开始" width="140">
           <template #default="{ row }">{{ fmt(row.startTime) }}</template>
@@ -151,7 +152,7 @@ onMounted(load)
         <el-table-column label="状态" width="90">
           <template #default="{ row }">
             <el-tag :type="STATUS[row.status]?.type || 'info'" size="small">
-              {{ STATUS[row.status]?.label || row.status }}
+              {{ dictText(row.status, 'applyStatus') }}
             </el-tag>
           </template>
         </el-table-column>

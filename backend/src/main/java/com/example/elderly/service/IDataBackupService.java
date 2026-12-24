@@ -12,9 +12,13 @@ public interface IDataBackupService extends IService<DataBackup> {
 
     DataBackup createBackup(BackupOperateDTO dto);
 
+    DataBackup createScheduledBackup(BackupOperateDTO dto, java.time.LocalDateTime slot);
+
     void downloadBackup(Long id, HttpServletResponse response);
 
     boolean restoreBackup(Long id);
+
+    boolean restoreBackupToDatabase(Long id, String isolatedDatabase);
 
     boolean removeBackup(Long id);
 }

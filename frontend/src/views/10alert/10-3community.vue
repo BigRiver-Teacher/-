@@ -11,10 +11,7 @@
           <el-icon><Plus /></el-icon>
           添加记录
         </el-button>
-        <el-button type="success" plain @click="handleExport">
-          <el-icon><Download /></el-icon>
-          导出Excel
-        </el-button>
+        <ReportButton kind="community" :rows="filteredList" :selected="selectedForExport">导出 Excel</ReportButton>
         <el-button type="primary" plain @click="refreshData">
           <el-icon><Refresh /></el-icon>
           刷新
@@ -97,19 +94,14 @@
             />
           </el-form-item>
           <el-form-item label="处理结果">
-            <el-select
+            <!-- 处理结果在库里是自由文本，用固定选项永远匹配不到，改成关键词模糊搜索 -->
+            <el-input
               v-model="filterForm.result"
-              placeholder="全部"
+              placeholder="输入结果关键词"
               clearable
-              style="width: 120px"
-            >
-              <el-option
-                v-for="item in resultOptions"
-                :key="item.value"
-                :label="item.label"
-                :value="item.value"
-              />
-            </el-select>
+              style="width: 160px"
+              prefix-icon="Search"
+            />
           </el-form-item>
           <el-form-item label="审核状态">
             <el-select
@@ -176,7 +168,7 @@
             <div class="timeline-left">
               <div class="timeline-time">{{ item.time }}</div>
               <div class="timeline-dot" :class="item.reviewStatus">
-                <el-icon v-if="item.reviewStatus === 'pending'"><Clock /></el-icon>
+                <el-icon v-if="item.reviewStatus === 'pending_review'"><Clock /></el-icon>
                 <el-icon v-else-if="item.reviewStatus === 'approved'"><CircleCheck /></el-icon>
                 <el-icon v-else-if="item.reviewStatus === 'rejected'"><CircleClose /></el-icon>
               </div>
@@ -185,6 +177,7 @@
 
             <!-- 时间线右侧 - 内容卡片 -->
             <div class="timeline-card">
+            <label class="export-check" @click.stop><input type="checkbox" v-model="selectedForExport" :value="item.id"/> 选中导出</label>
               <div class="card-header">
                 <div class="card-left">
                   <span class="card-id">#{{ item.code }}</span>
@@ -238,7 +231,7 @@
                     class="attachment-item"
                   >
                     <el-icon><Paperclip /></el-icon>
-                    {{ att }}
+                    {{ fileName(att) }}
                   </span>
                 </div>
               </div>
@@ -259,7 +252,7 @@
                   编辑
                 </el-button>
                 <el-button
-                  v-if="item.reviewStatus === 'pending'"
+                  v-if="item.reviewStatus === 'pending_review'"
                   size="small"
                   type="success"
                   link
@@ -402,7 +395,12 @@
                 class="attachment-tag"
               >
                 <el-icon><Paperclip /></el-icon>
-                {{ att }}
+                {{ fileName(att) }}
+                <template v-if="fileKey(att)">
+                  <el-button link type="primary" @click="openFile(detailData.id, att)">预览</el-button>
+                  <el-button link type="primary" @click="openFile(detailData.id, att, true)">下载</el-button>
+                </template>
+                <small v-else>历史附件仅有名称</small>
               </span>
             </div>
           </div>
@@ -411,7 +409,7 @@
       <template #footer>
         <el-button @click="detailVisible = false">关闭</el-button>
         <el-button
-          v-if="detailData?.reviewStatus === 'pending'"
+          v-if="detailData?.reviewStatus === 'pending_review'"
           type="success"
           @click="
             () => {
@@ -481,6 +479,11 @@
     </el-dialog>
 
     <!-- ===== 添加/编辑弹框 ===== -->
+    <el-dialog v-model="previewVisible" :title="previewName" width="min(92vw, 800px)" @closed="closePreview">
+      <img v-if="previewType.startsWith('image/')" :src="previewUrl" alt="台账附件" style="max-width:100%" />
+      <video v-else-if="previewType === 'video/mp4'" controls :src="previewUrl" style="max-width:100%" />
+      <iframe v-else-if="previewType === 'application/pdf'" :src="previewUrl" title="PDF 预览" style="width:100%;height:65vh;border:none" />
+    </el-dialog>
     <el-dialog
       v-model="formDialogVisible"
       :title="formTitle"
@@ -490,6 +493,9 @@
       <el-form ref="formRef" :model="formData" :rules="formRules" label-width="100px">
         <el-form-item label="老人姓名" prop="elderName">
           <el-input v-model="formData.elderName" placeholder="请输入老人姓名" />
+        </el-form-item>
+        <el-form-item label="所属社区">
+          <el-input v-model="formData.community" placeholder="填写实际所属社区" maxlength="200" />
         </el-form-item>
         <el-form-item label="告警类型" prop="alertType">
           <el-select v-model="formData.alertType" placeholder="请选择告警类型" style="width: 100%">
@@ -531,11 +537,13 @@
         <el-form-item label="附件">
           <el-upload
             v-model:file-list="formData.fileList"
-            action="#"
+            :disabled="saving"
+            :on-preview="previewExisting"
+            :on-exceed="() => ElMessage.warning('每条记录最多 5 个附件')"
             :auto-upload="false"
             :limit="5"
             multiple
-            accept=".pdf,.jpg,.jpeg,.png,.mp4,.doc,.docx"
+            accept=".pdf,.jpg,.jpeg,.png,.mp4"
           >
             <el-button size="small">
               <el-icon><Upload /></el-icon>
@@ -543,7 +551,7 @@
             </el-button>
             <template #tip>
               <div style="font-size: 12px; color: #999; margin-top: 4px">
-                支持 PDF、图片、视频格式，单个文件不超过10MB，最多5个
+                支持 PDF、JPG、PNG、MP4，单个文件不超过10MB，最多5个
               </div>
             </template>
           </el-upload>
@@ -551,14 +559,17 @@
       </el-form>
       <template #footer>
         <el-button @click="formDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitForm">确认</el-button>
+        <el-button type="primary" :loading="saving" @click="submitForm">确认</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import ReportButton from '@/components/ReportButton.vue'
+const selectedForExport=ref<(number|string)[]>([])
+
+import { ref, reactive, onMounted, watch, onUnmounted, onDeactivated, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Document,
@@ -578,58 +589,77 @@ import {
   Paperclip,
   Upload,
 } from '@element-plus/icons-vue'
-import { getCommunityList, addCommunity, updateCommunity, deleteCommunity, reviewCommunity } from '@/api/community'
+import { useUserStore } from '@/stores/user'
+import { saveCommunityFiles, fetchCommunityFile, deleteCommunity } from '@/api/community'
+import { statusText } from '@/utils/statusText'
+import { useCommunityData } from '@/composables/useCommunityData'
 
-// ===== 用户角色（模拟） =====
-const userRole = ref('admin')
+const user = useUserStore()
+const userRole = computed(() => user.userInfo?.role)
+const saving = ref(false)
+const previewVisible = ref(false)
+const previewUrl = ref('')
+const previewType = ref('')
+const previewName = ref('')
+const fileKey = (entry: string) => entry.match(/^([0-9a-f]{64}):/)?.[1]
+const fileName = (entry: string) => fileKey(entry) ? entry.slice(65) : entry
 
-// ===== 统计数据 =====
-const stats = reactive({
-  total: 0,
-  today: 0,
-  pendingReview: 0,
-  completed: 0,
-})
-
-// ===== 短时间格式化（后端 time 可能是完整时间，页面时间线需要 HH:mm） =====
-function formatShortTime(value: any): string {
-  if (!value) return ''
-  const s = String(value).replace('T', ' ')
-  const m = s.match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
-  if (m) return m[0].slice(11)
-  return s.slice(0, 5)
+function closePreview() {
+  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
+  previewUrl.value = ''
+  previewVisible.value = false
+}
+onUnmounted(closePreview)
+onDeactivated(closePreview)
+function previewExisting(file) {
+  if (file.entry && fileKey(file.entry)) return openFile(editItem.value.id, file.entry)
+  ElMessage.info(file.raw ? '保存后可以预览' : '历史附件仅有名称')
+}
+async function openFile(id: string | number, entry: string, download = false) {
+  const key = fileKey(entry)
+  if (!key) return
+  try {
+    const blob = await fetchCommunityFile(id, key)
+    const url = URL.createObjectURL(blob)
+    if (download) {
+      const link = document.createElement('a')
+      link.href = url
+      link.download = fileName(entry)
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 30000)
+    } else {
+      closePreview()
+      previewType.value = blob.type
+      previewUrl.value = url
+      previewName.value = fileName(entry)
+      previewVisible.value = true
+    }
+  } catch (error) {
+    if (error instanceof Error && error.name !== 'AxiosError') ElMessage.error(error.message)
+  }
 }
 
-// ===== 数据列表 =====
-const communityList = ref([])
-
-// ===== 筛选条件 =====
-const filterForm = reactive({
-  elderName: '',
-  handler: '',
-  result: '',
-  reviewStatus: '',
-  dateRange: [],
-})
-
-const resultOptions = [
-  { label: '全部', value: '' },
-  { label: '已解决', value: '已解决' },
-  { label: '跟进中', value: '跟进中' },
-  { label: '待复查', value: '待复查' },
-  { label: '无法解决', value: '无法解决' },
-]
+const {
+  stats,
+  filterForm,
+  currentPage,
+  pageSize,
+  filteredList,
+  groupedList,
+  total,
+  loadCommunity,
+  removeItem,
+  reviewRecord,
+  resetFilter: resetCommunityFilter,
+} = useCommunityData()
 
 const reviewStatusOptions = [
   { label: '全部', value: '' },
-  { label: '待审核', value: 'pending' },
+  // 取值对齐库内编码：PENDING_REVIEW / APPROVED / REJECTED（小写用于展示比较，后端会转大写）
+  { label: '待审核', value: 'pending_review' },
   { label: '已通过', value: 'approved' },
   { label: '已驳回', value: 'rejected' },
 ]
-
-// ===== 分页 =====
-const currentPage = ref(1)
-const pageSize = ref(5)
 
 // ===== 详情弹框 =====
 const detailVisible = ref(false)
@@ -655,6 +685,7 @@ const formData = reactive({
   action: '',
   result: '',
   description: '',
+  community: '',
   fileList: [],
 })
 
@@ -668,125 +699,35 @@ const formRules = {
 
 const formRef = ref(null)
 
-// ===== 加载社区处理台账 =====
-async function loadCommunity() {
-  try {
-    const res = await getCommunityList({ page: 1, size: 1000 })
-    const data = res.data.data
-    const list = data?.list ?? []
-    communityList.value = list.map((item) => ({
-      id: item.id,
-      code: item.code,
-      elderName: item.elderName,
-      alertType: item.alertType,
-      action: item.action,
-      handler: item.handler,
-      handlerId: item.handlerId,
-      result: item.result,
-      reviewStatus: String(item.reviewStatus || '').toLowerCase(),
-      time: formatShortTime(item.time || item.fullTime),
-      fullTime: item.fullTime ? String(item.fullTime).replace('T', ' ') : item.fullTime || '',
-      description: item.description || '',
-      attachments: Array.isArray(item.attachments) ? item.attachments : [],
-      community: item.community || '',
-      alertCode: item.alertCode || '',
-      reviewer: item.review || '',
-      reviewTime: item.reviewTime ? String(item.reviewTime).replace('T', ' ') : item.reviewTime || '',
-      rejectReason: item.rejectReason || '',
-    }))
-    updateStats()
-  } catch {
-    // 请求失败时由响应拦截器统一提示
-  }
-}
-
 // ===== 初始化数据 =====
 function initData() {
   loadCommunity()
 }
 
-// ===== 更新统计数据 =====
-function updateStats() {
-  const list = communityList.value
-  stats.total = list.length
-  const today = new Date().toISOString().split('T')[0]
-  stats.today = list.filter((item) => (item.fullTime || '').startsWith(today)).length
-  stats.pendingReview = list.filter((item) => item.reviewStatus === 'pending').length
-  stats.completed = list.filter(
-    (item) => item.reviewStatus === 'approved' || item.reviewStatus === 'rejected',
-  ).length
-}
-
-// ===== 排序函数 =====
-function sortByStatusAndTime(list) {
-  const statusOrder = {
-    pending: 0,
-    approved: 1,
-    rejected: 2,
-  }
-
-  return [...list].sort((a, b) => {
-    // 先按状态排序（待审核 > 已通过 > 已驳回）
-    if (statusOrder[a.reviewStatus] !== statusOrder[b.reviewStatus]) {
-      return statusOrder[a.reviewStatus] - statusOrder[b.reviewStatus]
-    }
-    // 同状态下按时间倒序
-    return new Date(b.fullTime) - new Date(a.fullTime)
-  })
-}
-
-// ===== 按日期分组 =====
-const groupedList = computed(() => {
-  const sorted = sortByStatusAndTime(filteredList.value)
-  const groups = {}
-
-  sorted.forEach((item) => {
-    const date = item.fullTime.split(' ')[0]
-    if (!groups[date]) {
-      groups[date] = []
-    }
-    groups[date].push(item)
-  })
-
-  // 按日期倒序排列
-  const sortedDates = Object.keys(groups).sort((a, b) => new Date(b) - new Date(a))
-  return sortedDates.map((date) => ({
-    date: date,
-    items: groups[date],
-  }))
-})
-
-// ===== 筛选数据 =====
-const filteredList = computed(() => {
-  let list = [...communityList.value]
-
-  if (filterForm.elderName) {
-    list = list.filter((item) => item.elderName.includes(filterForm.elderName))
-  }
-  if (filterForm.handler) {
-    list = list.filter((item) => item.handler.includes(filterForm.handler))
-  }
-  if (filterForm.result) {
-    list = list.filter((item) => item.result === filterForm.result)
-  }
-  if (filterForm.reviewStatus) {
-    list = list.filter((item) => item.reviewStatus === filterForm.reviewStatus)
-  }
-  if (filterForm.dateRange && filterForm.dateRange.length === 2) {
-    list = list.filter((item) => {
-      const date = item.fullTime.split(' ')[0]
-      return date >= filterForm.dateRange[0] && date <= filterForm.dateRange[1]
-    })
-  }
-
-  return list
-})
-
-const total = computed(() => filteredList.value.length)
+// 筛选条件变化后 300ms 重新向后端要数据
+let filterTimer: ReturnType<typeof setTimeout> | null = null
+watch(
+  filterForm,
+  () => {
+    if (filterTimer) clearTimeout(filterTimer)
+    filterTimer = setTimeout(() => {
+      currentPage.value = 1
+      loadCommunity()
+    }, 300)
+  },
+  { deep: true },
+)
 
 // ===== 工具函数 =====
 function getAlertTypeColor(type) {
   const map = {
+    // 库内是编码，中文 key 是历史遗留，两套都保留
+    FALL: 'danger',
+    EMERGENCY: 'danger',
+    DEVICE_OFFLINE: 'info',
+    ABNORMAL_GAIT: 'warning',
+    HEART_RATE: 'warning',
+    BLOOD_PRESSURE: 'warning',
     跌倒检测: 'danger',
     SOS紧急呼叫: 'danger',
     心率异常: 'warning',
@@ -820,7 +761,7 @@ function getResultColor(result) {
 
 function getReviewStatusType(status) {
   const map = {
-    pending: 'warning',
+    pending_review: 'warning',
     approved: 'success',
     rejected: 'danger',
   }
@@ -828,12 +769,8 @@ function getReviewStatusType(status) {
 }
 
 function getReviewStatusText(status) {
-  const map = {
-    pending: '待审核',
-    approved: '已通过',
-    rejected: '已驳回',
-  }
-  return map[status] || status
+  if (status === 'pending_review') return '待审核'
+  return statusText(status, 'communityReview')
 }
 
 // ===== 操作函数 =====
@@ -852,11 +789,8 @@ function handleEdit(item) {
     action: item.action,
     result: item.result,
     description: item.description,
-    fileList: item.attachments.map((name, index) => ({
-      name: name,
-      url: '#',
-      uid: index,
-    })),
+    community: item.community,
+    fileList: item.attachments.map((entry, index) => ({ name: fileName(entry), entry, uid: index + 1, status: 'success' })),
   })
   formDialogVisible.value = true
 }
@@ -871,9 +805,10 @@ function handleAdd() {
     action: '',
     result: '',
     description: '',
+    community: '',
     fileList: [],
   })
-  formRef.value?.resetFields()
+  formRef.value?.clearValidate()
   formDialogVisible.value = true
 }
 
@@ -886,15 +821,8 @@ function handleDelete(item) {
     .then(async () => {
       try {
         await deleteCommunity(item.id)
-        const index = communityList.value.findIndex(
-          (i) =>
-            i.code === item.code && i.elderName === item.elderName && i.fullTime === item.fullTime,
-        )
-        if (index > -1) {
-          communityList.value.splice(index, 1)
-        }
+        removeItem(item)
         ElMessage.success('删除成功')
-        updateStats()
       } catch {
         // 失败提示由拦截器统一处理
       }
@@ -918,25 +846,13 @@ async function submitReview() {
   const row = reviewData.value
   if (!row) return
   try {
-    await reviewCommunity(row.id, {
+    await reviewRecord(row, {
       reviewStatus: reviewForm.result,
       review: reviewForm.comment,
       rejectReason: reviewForm.result === 'rejected' ? reviewForm.comment : '',
     })
-    const index = communityList.value.findIndex(
-      (i) => i.code === row.code && i.elderName === row.elderName && i.fullTime === row.fullTime,
-    )
-    if (index > -1) {
-      communityList.value[index].reviewStatus = reviewForm.result
-      communityList.value[index].reviewer = reviewForm.comment
-      communityList.value[index].reviewTime = new Date().toLocaleString('zh-CN')
-      if (reviewForm.result === 'rejected') {
-        communityList.value[index].rejectReason = reviewForm.comment
-      }
-    }
     ElMessage.success(`审核${reviewForm.result === 'approved' ? '通过' : '驳回'}成功`)
     reviewDialogVisible.value = false
-    updateStats()
   } catch {
     // 失败提示由拦截器统一处理
   }
@@ -944,48 +860,27 @@ async function submitReview() {
 
 async function submitForm() {
   const valid = formRef.value ? await formRef.value.validate().catch(() => false) : true
-  if (!valid) return
-
+  if (!valid || saving.value) return
+  const { fileList, ...record } = formData
+  const files = fileList.filter(file => file.raw).map(file => file.raw)
+  if (files.some(file => !file.size || file.size > 10485760)) return ElMessage.warning('附件不能为空或超过 10MB')
+  const kept = fileList.filter(file => file.entry).map(file => file.entry)
+  const changed = files.length || kept.length !== (editItem.value?.attachments.length ?? 0)
+  saving.value = true
   try {
-    if (isEdit.value && editItem.value) {
-      await updateCommunity(editItem.value.id, {
-        elderName: formData.elderName,
-        alertType: formData.alertType,
-        action: formData.action,
-        result: formData.result,
-        description: formData.description,
-      })
-      ElMessage.success('更新成功')
-    } else {
-      await addCommunity({
-        elderName: formData.elderName,
-        alertType: formData.alertType,
-        action: formData.action,
-        description: formData.description,
-        community: '朝阳社区',
-        result: formData.result,
-        handler: '王工',
-      })
-      ElMessage.success('添加成功')
-    }
+    await saveCommunityFiles(editItem.value?.id, {
+      ...record, attachments: changed || !isEdit.value ? kept : undefined,
+    }, files)
+    ElMessage.success(isEdit.value ? '更新成功' : '添加成功')
     formDialogVisible.value = false
     await loadCommunity()
-  } catch {
-    // 失败提示由拦截器统一处理
-  }
+  } catch { /* 保留表单，可修正后重新提交 */ }
+  finally { saving.value = false }
 }
 
-function handleExport() {
-  ElMessage.success('导出Excel成功')
-}
 
 function resetFilter() {
-  filterForm.elderName = ''
-  filterForm.handler = ''
-  filterForm.result = ''
-  filterForm.reviewStatus = ''
-  filterForm.dateRange = []
-  currentPage.value = 1
+  resetCommunityFilter()
 }
 
 function refreshData() {
@@ -996,9 +891,11 @@ function refreshData() {
 onMounted(() => {
   initData()
 })
+watch(filterForm,()=>{selectedForExport.value=[]},{deep:true})
 </script>
 
 <style scoped>
+.export-check{display:inline-flex;align-items:center;white-space:nowrap;gap:4px;font-size:13px;color:#486480;cursor:pointer;margin:4px 10px 6px 0}
 .community-page {
   padding: 20px;
   background-color: #f0f2f5;

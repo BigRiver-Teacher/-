@@ -25,7 +25,7 @@ export interface FallRecord {
 
 // ===== 枚举映射（后端代码 <-> 页面中文显示） =====
 const GENDER_TEXT: Record<string, string> = { MALE: '男', FEMALE: '女' }
-const GENDER_CODE: Record<string, string> = { 男: 'MALE', 女: 'FEMALE' }
+export const GENDER_CODE: Record<string, string> = { 男: 'MALE', 女: 'FEMALE' }
 const RESIDENCE_TEXT: Record<string, string> = {
   PERMANENT: '常住',
   TEMPORARY: '临时居住',
@@ -37,7 +37,8 @@ const RESIDENCE_TEXT: Record<string, string> = {
   与子女同住: '与子女同住',
   养老院: '养老院',
 }
-const RESIDENCE_CODE: Record<string, string> = {
+export const RESIDENCE_CODE: Record<string, string> = {
+  常住: 'PERMANENT',
   临时居住: 'TEMPORARY',
   独居: 'ALONE',
   与子女同住: 'WITH_FAMILY',
@@ -57,16 +58,21 @@ export const useElderStore = defineStore('elder', () => {
 
   // ===== actions =====
 
-  /** 加载老人列表（分页） */
+  let listRequest = 0
+  /** 加载老人列表（分页 + 筛选条件） */
   async function fetchElderList(params?: {
     page?: number
     size?: number
     name?: string
     phone?: string
+    gender?: string
+    residenceType?: string
   }): Promise<void> {
+    const current = ++listRequest
     loading.value = true
     try {
       const res = await getElderList(params)
+      if (current !== listRequest) return
       const data = res.data.data
       elderList.value = (data.list ?? []).map((e: any) => ({
         ...e,
@@ -75,7 +81,7 @@ export const useElderStore = defineStore('elder', () => {
       }))
       total.value = data.total ?? 0
     } finally {
-      loading.value = false
+      if (current === listRequest) loading.value = false
     }
   }
 
@@ -85,20 +91,15 @@ export const useElderStore = defineStore('elder', () => {
     return res.data.data ?? null
   }
 
-  /** 根据姓名查找老人（内存搜索） */
-  function findElderByName(name: string): ElderVO | undefined {
-    return elderList.value.find((e) => e.name === name)
-  }
-
   /** 根据身份码查找老人（内存搜索） */
   function findElderByCode(code: string): ElderVO | undefined {
     return elderList.value.find((e) => e.code === code)
   }
 
   /** 获取老人的跌倒历史（从 API 获取） */
-  async function fetchFallHistory(elderName?: string): Promise<void> {
+  async function fetchFallHistory(elderId: number): Promise<void> {
     try {
-      const res = await getFallList({ page: 1, size: 200, elderName })
+      const res = await getFallList({ page: 1, size: 200, elderId })
       fallHistory.value = res.data.data?.list ?? []
     } catch {
       // 静默失败，保留静态 fallback
@@ -106,9 +107,9 @@ export const useElderStore = defineStore('elder', () => {
   }
 
   /** 获取指定老人的跌倒历史（优先使用 API 数据，fallback 到静态数据） */
-  function getFallHistory(name: string): FallRecord[] {
+  function getFallHistory(elderId: number): FallRecord[] {
     return fallHistory.value
-      .filter((f) => f.elderName === name)
+      .filter((f) => f.elderId === elderId)
       .map((f) => ({
         date: f.date,
         location: f.location,
@@ -152,7 +153,6 @@ export const useElderStore = defineStore('elder', () => {
     // actions
     fetchElderList,
     fetchElderById,
-    findElderByName,
     findElderByCode,
     getFallHistory,
     fetchFallHistory,

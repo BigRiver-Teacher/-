@@ -29,7 +29,10 @@ public class FallRecord extends BaseEntity {
     @Schema(description = "恢复状态")
     private String recoverStatus;
     @Schema(description = "处理人")
+    @com.baomidou.mybatisplus.annotation.TableField(updateStrategy=com.baomidou.mybatisplus.annotation.FieldStrategy.ALWAYS)
+    private java.time.LocalDate recoveryDate;
     private String handler;
     @Schema(description = "处理人账号ID(user.id)")
     private Long handlerId;
+    private Long alertId;
 }

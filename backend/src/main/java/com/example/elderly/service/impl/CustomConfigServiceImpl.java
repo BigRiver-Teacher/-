@@ -1,108 +1,50 @@
 package com.example.elderly.service.impl;
 
 import com.alibaba.fastjson2.JSON;
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.example.elderly.dto.custom.DashboardConfigDTO;
-import com.example.elderly.dto.custom.MobileConfigDTO;
-import com.example.elderly.dto.custom.SidebarConfigDTO;
-import com.example.elderly.entity.CustomConfig;
-import com.example.elderly.mapper.CustomConfigMapper;
+import com.example.elderly.common.exception.BusinessException;
+import com.example.elderly.dto.custom.*;
 import com.example.elderly.service.CustomConfigService;
-import jakarta.annotation.Resource;
+import com.example.elderly.util.LoginUserUtil;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.web.bind.annotation.RequestBody;
+import java.util.List;
 
 @Service
+@RequiredArgsConstructor
 public class CustomConfigServiceImpl implements CustomConfigService {
-   @Resource
-   private CustomConfigMapper customConfigMapper;
-   private static final String TYPE_SIDEBA="sidebar";
-   private static final String TYPE_DASHBOARD="dashboard";
-   private static final String TYPE_MOBILE="mobile";
-
-    @Override
-    public SidebarConfigDTO getSidebarConfig() {
-        CustomConfig config = getConfigByType(TYPE_SIDEBA);
-        if(config==null){
-            return defaultSidebar();
-        }
-        return JSON.parseObject(config.getConfigJson(),SidebarConfigDTO.class);
+    private final JdbcTemplate db;
+    private String user(){return "user:"+LoginUserUtil.getUserId();}
+    private String mobileScope(String role) {
+        String current=db.queryForObject("SELECT role FROM user WHERE id=? AND deleted=0 AND status='active'",String.class,LoginUserUtil.getUserId());
+        if(role==null || role.isBlank())role=current;
+        if(!List.of("admin","staff","elder","caregiver","supervisor","expert").contains(role)
+                || (!role.equals(current) && !"admin".equals(current)))throw new BusinessException(403,"无该角色配置权限");
+        return "role:"+role;
     }
-
-    @Override
-    public void saveSidebarConfig(SidebarConfigDTO dto) {
-        saveConfig(TYPE_SIDEBA,JSON.toJSONString(dto));
+    private <T> T load(String type,String scope,Class<T> clazz) {
+        var rows=db.queryForList("""
+            SELECT config_json FROM custom_config WHERE config_type=? AND (scope_key=? OR scope_key IS NULL)
+            ORDER BY scope_key IS NULL, id DESC LIMIT 1
+            """,String.class,type,scope);
+        String value=rows.isEmpty()?"{}":rows.get(0);
+        return JSON.parseObject(value==null?"{}":value,clazz);
     }
-
-    @Override
-    public void resetSidebar() {
-        saveConfig(TYPE_SIDEBA,JSON.toJSONString(defaultSidebar()));
+    private void save(String type,String scope,Object dto){
+        String json=JSON.toJSONString(dto);
+        if(json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>65000) throw new BusinessException(400,"配置过大");
+        db.update("""
+            INSERT INTO custom_config(config_type,config_json,scope_key,config_version) VALUES(?,?,?,2)
+            ON DUPLICATE KEY UPDATE config_json=VALUES(config_json),config_version=2
+            """,type,json,scope);
     }
-
-    @Override
-    public DashboardConfigDTO getDashboardConfig() {
-        CustomConfig config = getConfigByType(TYPE_DASHBOARD);
-        if(config==null){
-            return defaultDashboard();
-        }
-        return JSON.parseObject(config.getConfigJson(),DashboardConfigDTO.class);
-    }
-
-    @Override
-    public void saveDashboardConfig(DashboardConfigDTO dto) {
-        saveConfig(TYPE_DASHBOARD,JSON.toJSONString(dto));
-    }
-
-    @Override
-    public void resetDashboard() {
-        saveConfig(TYPE_DASHBOARD,JSON.toJSONString(defaultDashboard()));
-    }
-
-    @Override
-    public MobileConfigDTO getMobileConfig() {
-        CustomConfig config = getConfigByType(TYPE_MOBILE);
-        if(config==null){
-            return defaultMobile();
-        }
-        return JSON.parseObject(config.getConfigJson(),MobileConfigDTO.class);
-    }
-
-    @Override
-    public void saveMobileConfig(MobileConfigDTO dto) {
-        saveConfig(TYPE_MOBILE,JSON.toJSONString(dto));
-    }
-
-    @Override
-    public void resetMobile() {
-        saveConfig(TYPE_MOBILE,JSON.toJSONString(defaultMobile()));
-    }
-    private CustomConfig getConfigByType(String type){
-        LambdaQueryWrapper<CustomConfig> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(CustomConfig::getConfigType,type);
-        return customConfigMapper.selectOne(wrapper);
-    }
-    private void saveConfig(String type,String json){
-        CustomConfig exist = getConfigByType(type);
-        if(exist==null){
-            exist=new CustomConfig();
-            exist.setConfigJson( json);
-            exist.setConfigType(type);
-            customConfigMapper.insert(exist);
-        }else{
-            exist.setConfigJson( json);
-            customConfigMapper.updateById(exist);
-        }
-    }
-    private SidebarConfigDTO defaultSidebar(){
-        SidebarConfigDTO dto = new SidebarConfigDTO();
-        return dto;
-    }
-    private DashboardConfigDTO defaultDashboard(){
-        DashboardConfigDTO dto = new DashboardConfigDTO();
-        return dto;
-    }
-    private MobileConfigDTO defaultMobile() {
-        MobileConfigDTO dto = new MobileConfigDTO();
-        return dto;
-    }
+    public SidebarConfigDTO getSidebarConfig(){return load("sidebar",user(),SidebarConfigDTO.class);}
+    public void saveSidebarConfig(SidebarConfigDTO dto){save("sidebar",user(),dto);}
+    public void resetSidebar(){saveSidebarConfig(new SidebarConfigDTO());}
+    public DashboardConfigDTO getDashboardConfig(){return load("dashboard",user(),DashboardConfigDTO.class);}
+    public void saveDashboardConfig(DashboardConfigDTO dto){save("dashboard",user(),dto);}
+    public void resetDashboard(){saveDashboardConfig(new DashboardConfigDTO());}
+    public MobileConfigDTO getMobileConfig(String role){return load("mobile",mobileScope(role),MobileConfigDTO.class);}
+    public void saveMobileConfig(String role,MobileConfigDTO dto){save("mobile",mobileScope(role),dto);}
+    public void resetMobile(String role){saveMobileConfig(role,new MobileConfigDTO());}
 }

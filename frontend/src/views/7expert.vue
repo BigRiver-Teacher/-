@@ -15,10 +15,7 @@
           <el-icon><Refresh /></el-icon>
           刷新
         </el-button>
-        <el-button type="success" plain>
-          <el-icon><Download /></el-icon>
-          导出报告
-        </el-button>
+        <ReportButton kind="expert" :rows="filteredExperts" :selected="selectedForExport" :consults="filteredConsults" :selected-consults="pickedConsults">导出报告</ReportButton>
       </div>
     </div>
 
@@ -166,12 +163,13 @@
             </div>
           </div>
 
-          <el-table :data="paginatedExperts" stripe style="width: 100%" row-key="id" border>
+          <el-table :data="paginatedExperts" :key="JSON.stringify(expertFilter)" stripe style="width: 100%" row-key="id" border @selection-change="rows=>selectedForExport=rows.map(r=>r.id)">
+        <el-table-column type="selection" reserve-selection width="44"/>
             <el-table-column prop="name" label="专家姓名" width="90" align="center" />
             <el-table-column prop="title" label="职称" width="120" align="center">
               <template #default="{ row }">
                 <el-tag :type="getTitleType(row.title)" size="small">
-                  {{ row.title }}
+                  {{ statusText(row.title, 'expertTitle') }}
                 </el-tag>
               </template>
             </el-table-column>
@@ -331,7 +329,8 @@
             </div>
           </div>
 
-          <el-table :data="paginatedConsults" stripe style="width: 100%" row-key="id" border>
+          <el-table :data="paginatedConsults" :key="JSON.stringify(consultFilter)" stripe style="width: 100%" row-key="id" border @selection-change="rows=>pickedConsults=rows.map(r=>r.id)">
+        <el-table-column type="selection" reserve-selection width="44"/>
             <el-table-column prop="elderName" label="老人姓名" width="90" align="center" />
             <el-table-column prop="type" label="咨询类型" width="110" align="center">
               <template #default="{ row }">
@@ -535,7 +534,7 @@
       </el-form>
       <template #footer>
         <el-button @click="expertDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitExpert">确认</el-button>
+        <el-button type="primary" :loading="expertSubmitting" @click="submitExpert">确认</el-button>
       </template>
     </el-dialog>
 
@@ -596,7 +595,7 @@
       </div>
       <template #footer>
         <el-button @click="scheduleDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitSchedule">保存排班</el-button>
+        <el-button type="primary" :loading="scheduleSubmitting" @click="submitSchedule">保存排班</el-button>
       </template>
     </el-dialog>
 
@@ -738,7 +737,7 @@
       </el-form>
       <template #footer>
         <el-button @click="assignDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitAssign">确认分配</el-button>
+        <el-button type="primary" :loading="assignSubmitting" @click="submitAssign">确认分配</el-button>
       </template>
     </el-dialog>
 
@@ -777,7 +776,7 @@
       </el-form>
       <template #footer>
         <el-button @click="completeDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitComplete">确认完成</el-button>
+        <el-button type="primary" :loading="completeSubmitting" @click="submitComplete">确认完成</el-button>
       </template>
     </el-dialog>
 
@@ -836,15 +835,20 @@
       </el-form>
       <template #footer>
         <el-button @click="addConsultDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitConsult">确认创建</el-button>
+        <el-button type="primary" :loading="consultSubmitting" @click="submitConsult">确认创建</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, markRaw, nextTick } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { watch } from 'vue'
+import ReportButton from '@/components/ReportButton.vue'
+const selectedForExport=ref<(number|string)[]>([])
+const pickedConsults=ref<(number|string)[]>([])
+
+import { ref, onMounted, onBeforeUnmount, markRaw, nextTick } from 'vue'
+import { ElMessage } from 'element-plus'
 import * as echarts from 'echarts'
 import {
   Headset,
@@ -864,34 +868,29 @@ import {
   Calendar,
   Check,
 } from '@element-plus/icons-vue'
-import {
-  getExpertList,
-  getExpertById,
-  addExpert,
-  updateExpert,
-  deleteExpert,
-  updateExpertSchedule,
-} from '@/api/expert'
-import {
-  getConsultList,
-  addConsult as addConsultApi,
-  assignConsult as assignConsultApi,
-  completeConsult as completeConsultApi,
-  deleteConsult as deleteConsultApi,
-} from '@/api/consult'
+import { statusText } from '@/utils/statusText'
+import { useExpertData, getTrendData, getConsultTypeDistribution } from '@/composables/useExpertData'
+import { useExpertInteractions } from '@/composables/useExpertInteractions'
 
-// ===== 统计数据 =====
-const stats = reactive({
-  totalExperts: 0,
-  todayConsultations: 0,
-  pendingAssign: 0,
-  ongoingConsultations: 0,
-  avgSatisfaction: 0,
-})
+// ===== 专家与咨询数据 =====
+const {
+  stats, expertList, consultList, loadConsultList, loadData, updateStats,
+  expertFilter, expertPage, expertPageSize, filteredExperts, expertTotal, paginatedExperts, resetExpertFilter,
+  consultFilter, consultPage, consultPageSize, filteredConsults, consultTotal, paginatedConsults, resetConsultFilter,
+  expertWorkload, satisfactionData, monthlyStats,
+} = useExpertData()
 
-// ===== 数据列表 =====
-const expertList = ref([])
-const consultList = ref([])
+const {
+  expertDialogVisible, expertDialogTitle, expertFormData, expertFormRules, expertFormRef, expertSubmitting,
+  handleAddExpert, handleEditExpert, submitExpert, handleDeleteExpert,
+  scheduleDialogVisible, scheduleExpert, scheduleData, scheduleSubmitting, handleSchedule, submitSchedule,
+  expertDetailVisible, expertDetailData, handleViewExpert,
+  consultDetailVisible, consultDetailData, assignDialogVisible, assignConsult, assignExpertId,
+  completeDialogVisible, completeForm, addConsultDialogVisible, consultFormData,
+  consultFormRules, consultFormRef, consultSubmitting, assignSubmitting, completeSubmitting,
+  handleViewConsult, handleAddConsult, handleAssignExpert,
+  handleCompleteConsult, handleDeleteConsult, availableExperts, submitAssign, submitComplete, submitConsult,
+} = useExpertInteractions({ expertList, consultList, loadData, loadConsultList, updateStats })
 
 // ===== 图表引用 =====
 const trendChartRef = ref(null)
@@ -900,111 +899,11 @@ const statPieChartRef = ref(null)
 let trendChartInstance = null
 let pieChartInstance = null
 let statPieChartInstance = null
+let trendResizeHandler: (() => void) | null = null
+let pieResizeHandler: (() => void) | null = null
+let statPieResizeHandler: (() => void) | null = null
 
-// ===== 职称枚举映射（后端 code/文本 → 页面中文） =====
-const TITLE_TEXT_MAP = {
-  chief_physician: '主任医师',
-  deputy_chief: '副主任医师',
-  attendee: '主治医师',
-  rehab_therapist: '康复师',
-}
-
-// ===== 专家状态映射（后端 code → 页面内部 code） =====
-const STATUS_TEXT_MAP = {
-  ACTIVE: 'online',
-  BUSY: 'busy',
-  OFFLINE: 'offline',
-  LEAVE: 'leave',
-}
-
-// ===== 专家状态映射（页面内部 code → 后端 code） =====
-const STATUS_CODE_MAP = {
-  online: 'ACTIVE',
-  busy: 'BUSY',
-  offline: 'OFFLINE',
-  leave: 'LEAVE',
-}
-
-// ===== 排班 JSON（如 {"mon":"AM"}）格式化为可读文本 =====
-function formatSchedule(s) {
-  if (!s) return s
-  if (typeof s === 'string' && s.trim().startsWith('{')) {
-    try {
-      const obj = JSON.parse(s)
-      const dayMap = {
-        mon: '周一',
-        tue: '周二',
-        wed: '周三',
-        thu: '周四',
-        fri: '周五',
-        sat: '周六',
-        sun: '周日',
-      }
-      const slotMap = { AM: '上午', PM: '下午', FULL: '全天' }
-      const parts = Object.keys(obj).map((k) => `${dayMap[k] || k}(${slotMap[obj[k]] || obj[k]})`)
-      if (parts.length > 0) return parts.join(' ')
-    } catch (e) {
-      // 非 JSON 排班直接原样展示
-    }
-  }
-  return s
-}
-
-// ===== 加载咨询记录（从后端 /consult 接口） =====
-async function loadConsultList() {
-  try {
-    const consultRes = await getConsultList({ page: 1, size: 10000 })
-    consultList.value = (consultRes.data.data?.list || []).map((item: any) => ({
-      ...item,
-      time: (item.consultTime || '').replace('T', ' '),
-    }))
-  } catch (e) {
-    consultList.value = []
-  }
-}
-
-// ===== 初始化数据（专家列表 + 咨询记录从后端加载） =====
-async function initData() {
-  try {
-    const res = await getExpertList({ page: 1, size: 10000 })
-    const data = res.data.data
-    expertList.value = (data?.list || []).map((item) => ({
-      ...item,
-      title: TITLE_TEXT_MAP[item.titleText || item.title] || item.titleText || item.title,
-      status: STATUS_TEXT_MAP[item.status] || item.status,
-      schedule: formatSchedule(item.schedule),
-    }))
-    await loadConsultList()
-    updateStats()
-    nextTick(() => {
-      setTimeout(initCharts, 400)
-    })
-  } catch (e) {
-    // 错误提示已由响应拦截器统一处理
-  }
-}
-
-// ===== 更新统计数据 =====
-function updateStats() {
-  const experts = expertList.value
-  const consults = consultList.value
-
-  stats.totalExperts = experts.length
-
-  const today = new Date().toISOString().split('T')[0]
-  stats.todayConsultations = consults.filter((c) => c.time.startsWith(today)).length
-
-  stats.pendingAssign = consults.filter((c) => c.status === 'pending').length
-  stats.ongoingConsultations = consults.filter((c) => c.status === 'ongoing').length
-
-  const completed = consults.filter((c) => c.status === 'completed' && c.rating)
-  if (completed.length > 0) {
-    const totalRating = completed.reduce((sum, c) => sum + c.rating, 0)
-    stats.avgSatisfaction = parseFloat((totalRating / completed.length).toFixed(1))
-  } else {
-    stats.avgSatisfaction = 0
-  }
-}
+// 数据映射、加载和统计由 useExpertData 负责。
 
 // ===== 图表初始化 =====
 function initCharts() {
@@ -1020,16 +919,7 @@ function initTrendChart() {
     trendChartInstance = null
   }
 
-  // 近7天咨询量（根据咨询记录统计）
-  const days: string[] = []
-  const data: number[] = []
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date()
-    d.setDate(d.getDate() - i)
-    days.push(`${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`)
-    const dayStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-    data.push(consultList.value.filter((item: any) => (item.time || '').startsWith(dayStr)).length)
-  }
+  const { days, data } = getTrendData(consultList.value)
 
   trendChartInstance = markRaw(echarts.init(trendChartRef.value))
   trendChartInstance.setOption({
@@ -1058,9 +948,9 @@ function initTrendChart() {
     ],
   })
 
-  const resizeHandler = () => trendChartInstance?.resize()
-  window.removeEventListener('resize', resizeHandler)
-  window.addEventListener('resize', resizeHandler)
+  if (trendResizeHandler) window.removeEventListener('resize', trendResizeHandler)
+  trendResizeHandler = () => trendChartInstance?.resize()
+  window.addEventListener('resize', trendResizeHandler)
 }
 
 function initPieChart() {
@@ -1070,17 +960,7 @@ function initPieChart() {
     pieChartInstance = null
   }
 
-  const typeCount = {}
-  consultList.value.forEach((item) => {
-    typeCount[item.type] = (typeCount[item.type] || 0) + 1
-  })
-
-  const colors = ['#409eff', '#67c23a', '#e6a23c']
-  const data = Object.keys(typeCount).map((key, index) => ({
-    name: key,
-    value: typeCount[key],
-    itemStyle: { color: colors[index % colors.length] },
-  }))
+  const data = getConsultTypeDistribution(consultList.value)
 
   pieChartInstance = markRaw(echarts.init(pieChartRef.value))
   pieChartInstance.setOption({
@@ -1095,9 +975,9 @@ function initPieChart() {
     ],
   })
 
-  const resizeHandler = () => pieChartInstance?.resize()
-  window.removeEventListener('resize', resizeHandler)
-  window.addEventListener('resize', resizeHandler)
+  if (pieResizeHandler) window.removeEventListener('resize', pieResizeHandler)
+  pieResizeHandler = () => pieChartInstance?.resize()
+  window.addEventListener('resize', pieResizeHandler)
 }
 
 function initStatPieChart() {
@@ -1107,17 +987,7 @@ function initStatPieChart() {
     statPieChartInstance = null
   }
 
-  const typeCount = {}
-  consultList.value.forEach((item) => {
-    typeCount[item.type] = (typeCount[item.type] || 0) + 1
-  })
-
-  const colors = ['#409eff', '#67c23a', '#e6a23c']
-  const data = Object.keys(typeCount).map((key, index) => ({
-    name: key,
-    value: typeCount[key],
-    itemStyle: { color: colors[index % colors.length] },
-  }))
+  const data = getConsultTypeDistribution(consultList.value)
 
   statPieChartInstance = markRaw(echarts.init(statPieChartRef.value))
   statPieChartInstance.setOption({
@@ -1132,9 +1002,9 @@ function initStatPieChart() {
     ],
   })
 
-  const resizeHandler = () => statPieChartInstance?.resize()
-  window.removeEventListener('resize', resizeHandler)
-  window.addEventListener('resize', resizeHandler)
+  if (statPieResizeHandler) window.removeEventListener('resize', statPieResizeHandler)
+  statPieResizeHandler = () => statPieChartInstance?.resize()
+  window.addEventListener('resize', statPieResizeHandler)
 }
 
 // ===== Tab切换 =====
@@ -1187,97 +1057,6 @@ const urgencyOptions = [
   { label: '紧急', value: 'urgent' },
 ]
 
-// ===== 专家管理筛选 =====
-const expertFilter = reactive({
-  name: '',
-  title: '',
-  status: '',
-})
-
-const expertPage = ref(1)
-const expertPageSize = ref(5)
-
-const filteredExperts = computed(() => {
-  let list = [...expertList.value]
-  if (expertFilter.name) {
-    list = list.filter((item) => item.name.includes(expertFilter.name))
-  }
-  if (expertFilter.title) {
-    list = list.filter((item) => item.title === expertFilter.title)
-  }
-  if (expertFilter.status) {
-    list = list.filter((item) => item.status === expertFilter.status)
-  }
-  return list
-})
-
-const expertTotal = computed(() => filteredExperts.value.length)
-
-const paginatedExperts = computed(() => {
-  const start = (expertPage.value - 1) * expertPageSize.value
-  const end = start + expertPageSize.value
-  return filteredExperts.value.slice(start, end)
-})
-
-function resetExpertFilter() {
-  expertFilter.name = ''
-  expertFilter.title = ''
-  expertFilter.status = ''
-  expertPage.value = 1
-}
-
-// ===== 咨询记录筛选 =====
-const consultFilter = reactive({
-  elderName: '',
-  type: '',
-  status: '',
-  urgency: '',
-  dateRange: [],
-})
-
-const consultPage = ref(1)
-const consultPageSize = ref(5)
-
-const filteredConsults = computed(() => {
-  let list = [...consultList.value]
-  if (consultFilter.elderName) {
-    list = list.filter((item) => item.elderName.includes(consultFilter.elderName))
-  }
-  if (consultFilter.type) {
-    list = list.filter((item) => item.type === consultFilter.type)
-  }
-  if (consultFilter.status) {
-    list = list.filter((item) => item.status === consultFilter.status)
-  }
-  if (consultFilter.urgency) {
-    list = list.filter((item) => item.urgency === consultFilter.urgency)
-  }
-  if (consultFilter.dateRange && consultFilter.dateRange.length === 2) {
-    list = list.filter((item) => {
-      const date = item.time.split(' ')[0]
-      return date >= consultFilter.dateRange[0] && date <= consultFilter.dateRange[1]
-    })
-  }
-  return list
-})
-
-const consultTotal = computed(() => filteredConsults.value.length)
-
-const paginatedConsults = computed(() => {
-  const start = (consultPage.value - 1) * consultPageSize.value
-  const end = start + consultPageSize.value
-  return filteredConsults.value.slice(start, end)
-})
-
-function resetConsultFilter() {
-  consultFilter.elderName = ''
-  consultFilter.type = ''
-  consultFilter.status = ''
-  consultFilter.urgency = ''
-  consultFilter.dateRange = []
-  consultPage.value = 1
-}
-
 // ===== 工具函数 =====
 function getTitleType(title) {
   const map = {
@@ -1300,13 +1079,7 @@ function getExpertStatusType(status) {
 }
 
 function getExpertStatusText(status) {
-  const map = {
-    online: '在线',
-    busy: '忙碌',
-    offline: '离线',
-    leave: '休假',
-  }
-  return map[status] || status
+  return statusText(status, 'expertStatus')
 }
 
 function getConsultTypeColor(type) {
@@ -1329,13 +1102,7 @@ function getConsultStatusType(status) {
 }
 
 function getConsultStatusText(status) {
-  const map = {
-    pending: '待分配',
-    ongoing: '进行中',
-    completed: '已完成',
-    cancelled: '已取消',
-  }
-  return map[status] || status
+  return statusText(status, 'consultStatus')
 }
 
 function getUrgencyType(urgency) {
@@ -1362,413 +1129,35 @@ function getSatisfactionColor(rating) {
   return '#f56c6c'
 }
 
-// ===== 专家管理操作 =====
-const expertDialogVisible = ref(false)
-const expertDialogTitle = ref('添加专家')
-const isEditExpert = ref(false)
-const editExpertId = ref(null)
-
-const expertFormData = reactive({
-  name: '',
-  title: '',
-  specialty: '',
-  institution: '',
-  phone: '',
-  status: 'online',
-})
-
-const expertFormRules = {
-  name: [{ required: true, message: '请输入专家姓名', trigger: 'blur' }],
-  title: [{ required: true, message: '请选择职称', trigger: 'change' }],
-  specialty: [{ required: true, message: '请输入专业领域', trigger: 'blur' }],
-  phone: [{ required: true, message: '请输入联系电话', trigger: 'blur' }],
-}
-
-const expertFormRef = ref(null)
-
-function handleAddExpert() {
-  isEditExpert.value = false
-  editExpertId.value = null
-  expertDialogTitle.value = '添加专家'
-  Object.assign(expertFormData, {
-    name: '',
-    title: '',
-    specialty: '',
-    institution: '',
-    phone: '',
-    status: 'online',
-  })
-  expertFormRef.value?.resetFields()
-  expertDialogVisible.value = true
-}
-
-function handleEditExpert(row) {
-  isEditExpert.value = true
-  editExpertId.value = row.id
-  expertDialogTitle.value = '编辑专家'
-  Object.assign(expertFormData, row)
-  expertDialogVisible.value = true
-}
-
-function handleDeleteExpert(row) {
-  ElMessageBox.confirm(`确定要删除专家 "${row.name}" 吗？`, '删除确认', {
-    confirmButtonText: '确定删除',
-    cancelButtonText: '取消',
-    type: 'warning',
-  })
-    .then(async () => {
-      await deleteExpert(row.id)
-      ElMessage.success('删除成功')
-      await initData()
-    })
-    .catch(() => {})
-}
-
-async function submitExpert() {
-  expertFormRef.value?.validate(async (valid) => {
-    if (!valid) return
-
-    const payload = {
-      name: expertFormData.name,
-      title: expertFormData.title,
-      specialty: expertFormData.specialty,
-      institution: expertFormData.institution,
-      phone: expertFormData.phone,
-      status: STATUS_CODE_MAP[expertFormData.status] || expertFormData.status,
-    }
-
-    try {
-      if (isEditExpert.value) {
-        await updateExpert(editExpertId.value, {
-          ...payload,
-          rating: expertFormData.rating ?? 0,
-        })
-        ElMessage.success('更新成功')
-      } else {
-        await addExpert(payload)
-        ElMessage.success('添加成功')
-      }
-      expertDialogVisible.value = false
-      await initData()
-    } catch (e) {
-      // 错误提示已由响应拦截器统一处理
-    }
-  })
-}
-
-// ===== 排班操作 =====
-const scheduleDialogVisible = ref(false)
-const scheduleExpert = ref(null)
-const scheduleData = reactive({
-  dates: [],
-  startTime: '08:00',
-  endTime: '17:00',
-  shift: 'full',
-  remark: '',
-})
-
-function handleSchedule(row) {
-  scheduleExpert.value = row
-  scheduleData.dates = []
-  scheduleData.startTime = '08:00'
-  scheduleData.endTime = '17:00'
-  scheduleData.shift = 'full'
-  scheduleData.remark = ''
-  scheduleDialogVisible.value = true
-}
-
-async function submitSchedule() {
-  if (!scheduleData.dates || scheduleData.dates.length === 0) {
-    ElMessage.warning('请选择排班日期')
-    return
-  }
-
-  const expert = expertList.value.find((item) => item.id === scheduleExpert.value.id)
-  if (expert) {
-    const dateStr = scheduleData.dates
-      .map((d) => {
-        const date = new Date(d)
-        return `${date.getMonth() + 1}月${date.getDate()}日`
-      })
-      .join('、')
-    const shiftMap = {
-      morning: '上午班',
-      afternoon: '下午班',
-      full: '全天班',
-    }
-    const schedule = `${dateStr} ${shiftMap[scheduleData.shift]} (${scheduleData.startTime}-${scheduleData.endTime})`
-
-    try {
-      await updateExpertSchedule(expert.id, { schedule })
-      expert.schedule = schedule
-      ElMessage.success('排班保存成功')
-      scheduleDialogVisible.value = false
-    } catch (e) {
-      // 错误提示已由响应拦截器统一处理
-    }
-  }
-}
-
-// ===== 专家详情 =====
-const expertDetailVisible = ref(false)
-const expertDetailData = ref(null)
-
-async function handleViewExpert(row) {
-  try {
-    const res = await getExpertById(row.id)
-    const detail = res.data.data
-    expertDetailData.value = detail
-      ? {
-          ...detail,
-          title:
-            TITLE_TEXT_MAP[detail.titleText || detail.title] || detail.titleText || detail.title,
-          status: STATUS_TEXT_MAP[detail.status] || detail.status,
-          schedule: formatSchedule(detail.schedule),
-        }
-      : row
-  } catch (e) {
-    expertDetailData.value = row
-  }
-  expertDetailVisible.value = true
-}
-
-// ===== 咨询记录操作 =====
-const consultDetailVisible = ref(false)
-const consultDetailData = ref(null)
-
-const assignDialogVisible = ref(false)
-const assignConsult = ref(null)
-const assignExpertId = ref(null)
-
-const completeDialogVisible = ref(false)
-const completeForm = reactive({
-  reply: '',
-  rating: 0,
-  feedback: '',
-})
-
-const addConsultDialogVisible = ref(false)
-const consultFormData = reactive({
-  elderName: '',
-  type: '',
-  urgency: 'normal',
-  content: '',
-})
-
-const consultFormRules = {
-  elderName: [{ required: true, message: '请输入老人姓名', trigger: 'blur' }],
-  type: [{ required: true, message: '请选择咨询类型', trigger: 'change' }],
-  content: [{ required: true, message: '请输入咨询内容', trigger: 'blur' }],
-}
-
-const consultFormRef = ref(null)
-
-function handleViewConsult(row) {
-  consultDetailData.value = row
-  consultDetailVisible.value = true
-}
-
-function handleAddConsult() {
-  Object.assign(consultFormData, {
-    elderName: '',
-    type: '',
-    urgency: 'normal',
-    content: '',
-  })
-  consultFormRef.value?.resetFields()
-  addConsultDialogVisible.value = true
-}
-
-function handleAssignExpert(row) {
-  assignConsult.value = row
-  assignExpertId.value = null
-  assignDialogVisible.value = true
-}
-
-function handleCompleteConsult(row) {
-  assignConsult.value = row
-  completeForm.reply = ''
-  completeForm.rating = 0
-  completeForm.feedback = ''
-  completeDialogVisible.value = true
-}
-
-function handleDeleteConsult(row) {
-  ElMessageBox.confirm(`确定要删除 "${row.elderName}" 的咨询记录吗？`, '删除确认', {
-    confirmButtonText: '确定删除',
-    cancelButtonText: '取消',
-    type: 'warning',
-  })
-    .then(async () => {
-      try {
-        await deleteConsultApi(row.id)
-        ElMessage.success('删除成功')
-        await loadConsultList()
-        updateStats()
-      } catch (e) {
-        /* 拦截器已提示 */
-      }
-    })
-    .catch(() => {})
-}
-
-// ===== 可用专家列表（用于分配） =====
-const availableExperts = computed(() => {
-  return expertList.value
-    .filter((item) => item.status === 'online' || item.status === 'busy')
-    .map((item) => ({
-      label: `${item.name} (${item.title})`,
-      value: item.id,
-    }))
-})
-
-// ===== 提交分配 =====
-async function submitAssign() {
-  if (!assignExpertId.value) {
-    ElMessage.warning('请选择专家')
-    return
-  }
-
-  const expert = expertList.value.find((item) => item.id === assignExpertId.value)
-  const consult = consultList.value.find((item) => item.id === assignConsult.value.id)
-
-  if (consult && expert) {
-    try {
-      await assignConsultApi(consult.id, expert.id)
-      ElMessage.success(`已分配给专家 ${expert.name}`)
-      assignDialogVisible.value = false
-      await loadConsultList()
-      updateStats()
-    } catch (e) {
-      /* 拦截器已提示 */
-    }
-  }
-}
-
-// ===== 提交完成 =====
-async function submitComplete() {
-  if (!completeForm.reply) {
-    ElMessage.warning('请输入专家回复')
-    return
-  }
-
-  const consult = consultList.value.find((item) => item.id === assignConsult.value.id)
-  if (consult) {
-    try {
-      await completeConsultApi(consult.id, {
-        reply: completeForm.reply,
-        rating: Math.round(completeForm.rating) || 5,
-        feedback: completeForm.feedback || '',
-      })
-      ElMessage.success('咨询已完成')
-      completeDialogVisible.value = false
-      await loadConsultList()
-      updateStats()
-    } catch (e) {
-      /* 拦截器已提示 */
-    }
-  }
-}
-
-// ===== 提交新建咨询 =====
-function submitConsult() {
-  consultFormRef.value?.validate(async (valid) => {
-    if (!valid) return
-
-    try {
-      await addConsultApi({
-        elderName: consultFormData.elderName,
-        type: consultFormData.type,
-        urgency: consultFormData.urgency,
-        content: consultFormData.content,
-      })
-      ElMessage.success('咨询创建成功')
-      addConsultDialogVisible.value = false
-      await loadConsultList()
-      updateStats()
-    } catch (e) {
-      /* 拦截器已提示 */
-    }
-  })
-}
-
-// ===== 统计分析数据 =====
-const expertWorkload = computed(() => {
-  const counts = {}
-  consultList.value.forEach((item) => {
-    if (item.expertName) {
-      counts[item.expertName] = (counts[item.expertName] || 0) + 1
-    }
-  })
-
-  const sorted = Object.keys(counts)
-    .map((name) => ({
-      name: name,
-      count: counts[name],
-    }))
-    .sort((a, b) => b.count - a.count)
-
-  const maxCount = sorted.length > 0 ? sorted[0].count : 1
-
-  return sorted.map((item) => ({
-    ...item,
-    percentage: Math.round((item.count / maxCount) * 100),
-  }))
-})
-
-const satisfactionData = computed(() => {
-  const completed = consultList.value.filter((c) => c.status === 'completed' && c.rating)
-  const ratings = {}
-  completed.forEach((item) => {
-    const key = item.rating.toFixed(1)
-    ratings[key] = (ratings[key] || 0) + 1
-  })
-
-  const total = completed.length || 1
-  return Object.keys(ratings)
-    .map((key) => ({
-      rating: parseFloat(key),
-      count: ratings[key],
-      percentage: Math.round((ratings[key] / total) * 100),
-    }))
-    .sort((a, b) => b.rating - a.rating)
-})
-
-const monthlyStats = computed(() => {
-  const monthAgo = new Date()
-  monthAgo.setMonth(monthAgo.getMonth() - 1)
-
-  const monthConsults = consultList.value.filter((item) => {
-    const date = new Date(item.time)
-    return date >= monthAgo
-  })
-
-  const completed = monthConsults.filter((c) => c.status === 'completed')
-  const avgRating =
-    completed.length > 0
-      ? (completed.reduce((sum, c) => sum + (c.rating || 0), 0) / completed.length).toFixed(1)
-      : 0
-
-  return {
-    total: monthConsults.length,
-    completed: completed.length,
-    ongoing: monthConsults.filter((c) => c.status === 'ongoing').length,
-    pending: monthConsults.filter((c) => c.status === 'pending').length,
-    avgRating: avgRating,
-    activeExperts: expertList.value.filter((e) => e.todayCount > 0).length,
-  }
-})
+// 专家与咨询弹窗状态及操作由 useExpertInteractions 管理。
 
 // ===== 刷新数据 =====
 function refreshData() {
-  initData()
+  loadData()
   ElMessage.success('数据已刷新')
 }
 
 // ===== 生命周期 =====
-onMounted(() => {
-  initData()
+onMounted(async () => {
+  await loadData()
+  nextTick(() => {
+    setTimeout(initCharts, 400)
+  })
 })
+
+onBeforeUnmount(() => {
+  if (trendResizeHandler) window.removeEventListener('resize', trendResizeHandler)
+  if (pieResizeHandler) window.removeEventListener('resize', pieResizeHandler)
+  if (statPieResizeHandler) window.removeEventListener('resize', statPieResizeHandler)
+  trendChartInstance?.dispose()
+  pieChartInstance?.dispose()
+  statPieChartInstance?.dispose()
+  trendChartInstance = null
+  pieChartInstance = null
+  statPieChartInstance = null
+})
+watch(expertFilter,()=>{selectedForExport.value=[]},{deep:true})
+watch(consultFilter,()=>{pickedConsults.value=[]},{deep:true})
 </script>
 
 <style scoped>

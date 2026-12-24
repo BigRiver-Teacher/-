@@ -4,6 +4,22 @@ import type { Result, PageVO } from '@/utils/request'
 // ===== 类型定义 =====
 export interface InterventionVO {
   id: number
+  actualStartTime?: string
+  pausedAt?: string
+  pausedDays?: number
+  completedAt?: string
+  completedBy?: number
+  summary?: string
+  terminatedAt?: string
+  terminatedBy?: number
+  terminationReason?: string
+  reviews?: {
+    status: string
+    reviewNote: string
+    reviewerId: number
+    reviewerName: string
+    reviewedAt: string
+  }[]
   code: string
   name: string
   type: string
@@ -35,6 +51,7 @@ export interface InterventionRecordVO {
   id: number
   interventionId: number
   executeDate: string
+  elderId?: number
   elderName: string
   executor: string
   status: string
@@ -45,29 +62,16 @@ export interface InterventionRecordVO {
   createTime: string
 }
 
-export interface InterventionUpdateDTO {
-  name?: string
-  type?: string
-  priority?: string
-  status?: string
-  leader?: string
-  targetGroup?: string
-  totalWeeks?: number
-  frequency?: string
-  associatedElders?: string[]
-  goals?: string[]
-  measures?: string[]
-  notes?: string
-}
-
 export interface ReviewDTO {
-  result: string
-  comment: string
+  status: 'approved' | 'rejected'
+  reviewNote: string
 }
 
 export interface ExecRecordSaveDTO {
   interventionId: number
-  elderName: string
+  elderId: number
+  executeDate: string
+  attachments?: string[]
   executor: string
   status: string
   rating: number
@@ -75,10 +79,28 @@ export interface ExecRecordSaveDTO {
 }
 
 // ===== 干预方案列表（分页） =====
+export interface InterventionCreateDTO {
+  submitForReview?: boolean
+  name: string
+  type: string
+  priority: string
+  leader: string
+  totalWeeks: number
+  frequency: string
+  startDate: string
+  endDate: string
+  associatedElders: number[]
+  goals: string[]
+  measures: string[]
+  notes?: string
+  targetGroup?: string
+}
+
 export function getInterventionList(params: {
   page?: number
   size?: number
-  name?: string
+  /** 方案名称/编号模糊搜索，后端字段名是 keyword */
+  keyword?: string
   type?: string
   status?: string
   priority?: string
@@ -92,12 +114,23 @@ export function getInterventionById(id: number) {
 }
 
 // ===== 干预方案执行记录 =====
-export function getInterventionRecords(id: number) {
-  return request.get<Result<PageVO<InterventionRecordVO>>>(`/intervention/records/${id}`)
+export function getInterventionRecords(id: number, params: { page?: number; size?: number } = {}) {
+  return request.get<Result<PageVO<InterventionRecordVO>>>(`/intervention/records/${id}`, {
+    params,
+  })
 }
 
 // ===== 更新干预方案 =====
-export function updateIntervention(id: number, data: InterventionUpdateDTO) {
+// ===== 新增方案 =====
+export function createIntervention(data: InterventionCreateDTO) {
+  return request.post<Result<InterventionVO>>('/intervention', data)
+}
+
+// ===== 更新方案 =====
+export function updateIntervention(
+  id: number,
+  data: Omit<InterventionCreateDTO, 'submitForReview'>,
+) {
   return request.put<Result<InterventionVO>>(`/intervention/${id}`, data)
 }
 
@@ -111,22 +144,32 @@ export function reviewIntervention(id: number, data: ReviewDTO) {
   return request.put<Result<void>>(`/intervention/review/${id}`, data)
 }
 
-// ===== 暂停干预方案 =====
-export function pauseIntervention(id: number) {
-  return request.put<Result<void>>(`/intervention/pause/${id}`)
+export function transitionIntervention(
+  id: number,
+  action: 'submit' | 'start' | 'pause' | 'resume',
+) {
+  return request.put<Result<void>>(`/intervention/${action}/${id}`)
 }
 
-// ===== 终止干预方案 =====
-export function terminateIntervention(id: number) {
-  return request.put<Result<void>>(`/intervention/terminate/${id}`)
+export function terminateIntervention(id: number, reason: string) {
+  return request.put<Result<void>>(`/intervention/terminate/${id}`, { reason })
 }
 
-// ===== 完成干预方案 =====
-export function completeIntervention(id: number) {
-  return request.put<Result<void>>(`/intervention/complete/${id}`)
+export function completeIntervention(id: number, summary: string, rating: number) {
+  return request.put<Result<void>>(`/intervention/complete/${id}`, { summary, rating })
 }
 
-// ===== 添加执行记录 =====
-export function addInterventionRecord(data: ExecRecordSaveDTO) {
-  return request.post<Result<void>>('/intervention/record', data)
+export function saveInterventionRecord(data: ExecRecordSaveDTO, files: File[], id?: number) {
+  const form = new FormData()
+  form.append('record', new Blob([JSON.stringify(data)], { type: 'application/json' }))
+  files.forEach((file) => form.append('files', file))
+  return id
+    ? request.put<Result<string>>('/intervention/record/' + id, form)
+    : request.post<Result<string>>('/intervention/record', form)
+}
+
+export function downloadRecordAttachment(id: number, key: string) {
+  return request.get<Blob>(`/intervention/record/${id}/attachments/${key}`, {
+    responseType: 'blob',
+  })
 }

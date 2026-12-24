@@ -24,7 +24,7 @@
         </div>
         <div class="user-info">
           <div class="user-name">{{ userInfo.name }}</div>
-          <div class="user-role">{{ userInfo.role }}</div>
+          <div class="user-role">{{ statusText(userInfo.role, 'role') }}</div>
           <div class="user-contact">
             <span v-if="userInfo.email"><el-icon><Message /></el-icon> {{ userInfo.email }}</span>
             <span v-if="userInfo.phone"><el-icon><Phone /></el-icon> {{ userInfo.phone }}</span>
@@ -74,7 +74,7 @@
           <el-input v-model="editForm.name" placeholder="请输入姓名" />
         </el-form-item>
         <el-form-item label="角色">
-          <el-input v-model="editForm.role" disabled />
+          <el-input :model-value="statusText(userInfo.role, 'role')" disabled />
         </el-form-item>
         <el-form-item v-if="editForm.email" label="邮箱">
           <el-input v-model="editForm.email" disabled />
@@ -129,6 +129,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRouter } from 'vue-router'
 import { Avatar, Camera, Edit, Message, Phone, Operation, Lock, SwitchButton } from '@element-plus/icons-vue'
 import StatsCard from './StatsCard.vue'
+import { statusText } from '@/utils/statusText'
 
 interface StatItem {
   iconComponent: string

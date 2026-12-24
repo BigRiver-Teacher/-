@@ -4,6 +4,7 @@ import type { Result, PageVO } from '@/utils/request'
 // ===== 类型定义 =====
 export interface ElderVO {
   id: number
+  community?: string
   code: string
   name: string
   gender: string
@@ -34,12 +35,24 @@ export interface ElderDTO {
 }
 
 // ===== 老人列表（分页） =====
-export function getElderList(params: {
-  page?: number
-  size?: number
+export interface ElderFilter {
   name?: string
   phone?: string
-}) {
+  gender?: string
+  residenceType?: string
+}
+
+export interface ElderCoverage {
+  total: number
+  covered: number
+  online: number
+}
+
+export function getElderStats(params: ElderFilter) {
+  return request.get<Result<ElderCoverage>>('/elder/stats', { params })
+}
+
+export function getElderList(params: ElderFilter & { page?: number; size?: number }) {
   return request.get<Result<PageVO<ElderVO>>>('/elder/list', { params })
 }
 

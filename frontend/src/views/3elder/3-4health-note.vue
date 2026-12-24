@@ -1,6 +1,10 @@
 <template>
   <div class="note-page">
     <!-- ===== 页面标题 ===== -->
+    <el-alert v-if="elderId !== undefined" type="info" :closable="false" style="margin-bottom: 12px">
+      {{ elderId ? '仅显示老人档案 #' + elderId + ' 的记录' : '档案编号无效' }}
+      <el-button link type="primary" @click="showAll">查看全部老人</el-button>
+    </el-alert>
     <div class="page-header">
       <h2 class="page-title">
         <el-icon><Document /></el-icon>
@@ -15,10 +19,7 @@
           <el-icon><Refresh /></el-icon>
           刷新
         </el-button>
-        <el-button type="success" plain>
-          <el-icon><Download /></el-icon>
-          导出
-        </el-button>
+        <ReportButton kind="health" :rows="filteredList" :selected="selectedForExport">导出 Excel</ReportButton>
       </div>
     </div>
 
@@ -152,11 +153,15 @@
         </div>
       </div>
 
-      <el-table :data="paginatedList" stripe style="width: 100%" row-key="id" border>
+      <el-table :data="paginatedList" :key="JSON.stringify(filterForm)" stripe style="width: 100%" row-key="id" border @selection-change="rows=>selectedForExport=rows.map(r=>r.id)">
+        <el-table-column type="selection" reserve-selection width="44"/>
+        <el-table-column prop="elderId" label="档案编号" width="96" align="center" />
         <el-table-column prop="name" label="老人姓名" width="90" align="center" />
         <el-table-column prop="date" label="记录时间" width="160" align="center" />
         <el-table-column prop="recorder" label="记录人" width="90" align="center" />
-        <el-table-column prop="type" label="备注类型" width="100" align="center" />
+        <el-table-column prop="type" label="备注类型" width="100" align="center">
+          <template #default="{ row }">{{ statusText(row.type, 'healthNoteType') }}</template>
+        </el-table-column>
         <el-table-column prop="content" label="内容摘要" min-width="180">
           <template #default="{ row }">
             <span class="content-text">{{ row.content }}</span>
@@ -165,14 +170,14 @@
         <el-table-column prop="importance" label="重要程度" width="100" align="center">
           <template #default="{ row }">
             <el-tag :type="getImportanceType(row.importance)" size="small">
-              {{ row.importance }}
+              {{ statusText(row.importance, 'priority') }}
             </el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="status" label="跟进状态" width="100" align="center">
           <template #default="{ row }">
             <el-tag :type="getStatusType(row.status)" size="small">
-              {{ row.status }}
+              {{ statusText(row.status, 'noteFollowStatus') }}
             </el-tag>
           </template>
         </el-table-column>
@@ -235,8 +240,8 @@
       :close-on-click-modal="false"
     >
       <el-form ref="formRef" :model="formData" label-width="100px" :rules="formRules">
-        <el-form-item label="老人姓名" prop="name">
-          <el-input v-model="formData.name" placeholder="请输入老人姓名" />
+        <el-form-item label="老人档案" prop="elderId">
+          <ElderPicker v-model="formData.elderId" :disabled="elderId !== undefined" @selected="row => formData.name = row.name" />
         </el-form-item>
         <el-form-item label="记录时间" prop="date">
           <el-date-picker
@@ -332,7 +337,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import ReportButton from '@/components/ReportButton.vue'
+const selectedForExport=ref<(number|string)[]>([])
+
+import ElderPicker from '@/components/ElderPicker.vue'
+import { loadHistory, useElderHistory } from '@/composables/useElderHistory'
+import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Refresh,
@@ -347,6 +357,7 @@ import {
   Document,
 } from '@element-plus/icons-vue'
 import { getHealthNoteList, addHealthNote, deleteHealthNote } from '@/api/healthNote'
+import { statusText } from '@/utils/statusText'
 
 // ===== 统计数据 =====
 const stats = reactive({
@@ -407,15 +418,13 @@ const FALLOW_CODE_MAP = {
   已完成: 'FINISH',
 }
 
-// ===== 老人姓名 → elderId 映射（新增时后端要求 elderId） =====
-const elderIdMap = computed(() => {
-  const map = {}
-  noteList.value.forEach((item) => {
-    if (item.elderId != null && !map[item.name]) {
-      map[item.name] = item.elderId
-    }
-  })
-  return map
+let requestId = 0
+const { elderId, showAll } = useElderHistory(() => {
+  dialogVisible.value = false
+  detailVisible.value = false
+  resetFilter()
+  noteList.value = []
+  initData()
 })
 
 // ===== 日期格式转换（页面 'YYYY-MM-DD HH:mm' → 后端 'YYYY-MM-DDTHH:mm:ss'） =====
@@ -430,31 +439,35 @@ function toBackendDateTime(value) {
 
 // ===== 初始化数据（从后端加载） =====
 async function initData() {
+  const current = ++requestId
+  const target = elderId.value
+  if (target === 0) return false
   try {
-    const res = await getHealthNoteList({ page: 1, size: 10000 })
-    const data = res.data.data
-    noteList.value = (data?.list || []).map((item) => ({
+    const rows = await loadHistory(getHealthNoteList, target, () => current !== requestId)
+    if (current !== requestId) return false
+    noteList.value = rows.map((item) => ({
       ...item,
       name: item.elderName ?? item.name,
       date: item.recordTime ? String(item.recordTime).replace('T', ' ') : item.recordTime,
       type: NOTE_TYPE_TEXT_MAP[item.noteType] || item.noteType,
-      importance: IMPORTANCE_TEXT_MAP[item.importance] || item.importance,
-      status: FALLOW_TEXT_MAP[item.fallowStatus] || item.fallowStatus,
+      // 库里的取值大小写不统一（IMPORTANT / normal / URGENT），统一按大写查表，避免漏映射显示英文
+      importance: IMPORTANCE_TEXT_MAP[String(item.importance || '').toUpperCase()] || '其他',
+      status: FALLOW_TEXT_MAP[String(item.fallowStatus || '').toUpperCase()] || '其他',
     }))
-    updateStats()
+    return true
   } catch (e) {
-    // 错误提示已由响应拦截器统一处理
+    return false
   }
 }
 
 // ===== 更新统计数据 =====
 function updateStats() {
-  const list = noteList.value
+  const list = filteredList.value
   stats.total = list.length
 
-  const monthAgo = new Date()
-  monthAgo.setMonth(monthAgo.getMonth() - 1)
-  stats.monthNew = list.filter((item) => new Date(item.date) >= monthAgo).length
+  const now = new Date()
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
+  stats.monthNew = list.filter(item => new Date(item.date) >= monthStart && new Date(item.date) <= now).length
 
   stats.pendingFollow = list.filter(
     (item) => item.status === '待跟进' || item.status === '跟进中',
@@ -500,6 +513,7 @@ const statusOptions = [
 // ===== 分页 =====
 const currentPage = ref(1)
 const pageSize = ref(5)
+watch(filterForm, () => { currentPage.value = 1 })
 
 // ===== 详情弹框 =====
 const detailVisible = ref(false)
@@ -508,6 +522,7 @@ const detailData = ref(null)
 // ===== 新增弹框 =====
 const dialogVisible = ref(false)
 const formData = reactive({
+  elderId: undefined as number | undefined,
   name: '',
   date: '',
   recorder: '',
@@ -518,7 +533,7 @@ const formData = reactive({
 })
 
 const formRules = {
-  name: [{ required: true, message: '请输入老人姓名', trigger: 'blur' }],
+  elderId: [{ required: true, message: '请选择老人档案', trigger: 'change' }],
   date: [{ required: true, message: '请选择记录时间', trigger: 'change' }],
   recorder: [{ required: true, message: '请输入记录人', trigger: 'blur' }],
   type: [{ required: true, message: '请选择备注类型', trigger: 'change' }],
@@ -534,7 +549,7 @@ const filteredList = computed(() => {
   let list = [...noteList.value]
 
   if (filterForm.name) {
-    list = list.filter((item) => item.name.includes(filterForm.name))
+    list = list.filter((item) => (item.name || '').includes(filterForm.name))
   }
   if (filterForm.type) {
     list = list.filter((item) => item.type === filterForm.type)
@@ -547,7 +562,7 @@ const filteredList = computed(() => {
   }
   if (filterForm.dateRange && filterForm.dateRange.length === 2) {
     list = list.filter((item) => {
-      const date = item.date.split(' ')[0]
+      const date = (item.date || '').split(' ')[0]
       return date >= filterForm.dateRange[0] && date <= filterForm.dateRange[1]
     })
   }
@@ -555,6 +570,7 @@ const filteredList = computed(() => {
   return list
 })
 
+watch(filteredList, updateStats)
 const total = computed(() => filteredList.value.length)
 
 const paginatedList = computed(() => {
@@ -590,6 +606,7 @@ function handleView(row) {
 
 function handleAdd() {
   Object.assign(formData, {
+    elderId: elderId.value,
     name: '',
     date: '',
     recorder: '',
@@ -598,7 +615,7 @@ function handleAdd() {
     importance: '',
     status: '',
   })
-  formRef.value?.resetFields()
+  formRef.value?.clearValidate()
   dialogVisible.value = true
 }
 
@@ -625,9 +642,8 @@ function resetFilter() {
   currentPage.value = 1
 }
 
-function refreshData() {
-  initData()
-  ElMessage.success('数据已刷新')
+async function refreshData() {
+  if (await initData()) ElMessage.success('数据已刷新')
 }
 
 // ===== 提交表单 =====
@@ -635,14 +651,9 @@ async function submitForm() {
   formRef.value?.validate(async (valid) => {
     if (!valid) return
 
-    const elderId = elderIdMap.value[formData.name]
-    if (elderId == null) {
-      ElMessage.warning('未找到该老人的档案信息，无法添加健康备注')
-      return
-    }
-
+    if (!formData.elderId) return ElMessage.warning('请选择有效的老人档案')
     const payload = {
-      elderId: elderId,
+      elderId: formData.elderId,
       elderName: formData.name,
       recordTime: toBackendDateTime(formData.date),
       recorder: formData.recorder,
@@ -667,6 +678,7 @@ async function submitForm() {
 onMounted(() => {
   initData()
 })
+watch([filterForm,elderId],()=>{selectedForExport.value=[]},{deep:true})
 </script>
 
 <style scoped>

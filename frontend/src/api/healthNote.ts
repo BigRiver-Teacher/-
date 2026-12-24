@@ -31,6 +31,7 @@ export interface HealthNoteDTO {
 export function getHealthNoteList(params?: {
   page?: number
   size?: number
+  elderId?: number
   elderName?: string
   noteType?: string
   importance?: string
