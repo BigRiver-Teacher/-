@@ -1,5 +1,32 @@
 <template>
   <div class="week-timetable" :class="`is-${mode}`">
+    <div class="wt-mobile">
+      <p v-if="!hasWeekItems" class="wt-mobile-placeholder">{{ mode === 'shift' ? '本周暂无排班' : '本周暂无安排' }}</p>
+      <section v-for="d in (hasWeekItems ? weekDays : [])" :key="d.key" class="wt-mobile-day" :class="{ today: d.isToday }">
+        <div class="wt-mobile-date">
+          <strong>{{ d.week }}</strong>
+          <time :datetime="d.key">{{ d.md }}</time>
+          <span v-if="d.isToday" class="wt-mobile-today">今天</span>
+        </div>
+        <div class="wt-mobile-items">
+          <template v-if="dailyItems.get(d.key)?.length">
+            <component
+              :is="clickable ? 'button' : 'div'"
+              v-for="item in dailyItems.get(d.key)"
+              :key="item.__key"
+              :type="clickable ? 'button' : undefined"
+              class="wt-item"
+              :class="[item.__tone, { clickable }]"
+              @click="clickable && emit('select', item)"
+            >
+              <span class="wt-item-title">{{ item.__title }}</span>
+              <span v-if="item.__sub" class="wt-item-sub">{{ item.__sub }}</span>
+            </component>
+          </template>
+          <span v-else class="wt-mobile-empty">{{ mode === 'shift' ? '暂无排班' : '暂无安排' }}</span>
+        </div>
+      </section>
+    </div>
     <div class="wt-head">
       <div class="wt-corner">{{ mode === 'shift' ? '班次' : '时段' }}</div>
       <div
@@ -164,6 +191,14 @@ const normalized = computed(() => {
     return { ...raw, date, shift, __key: `${date}-${shift}-${idx}`, __title: title, __sub: sub, __tone: `tone-${tone}` }
   })
 })
+const dailyItems = computed(() =>
+  new Map(weekDays.value.map((day) => [
+    day.key,
+    normalized.value.filter((item) => item.date === day.key)
+      .sort((a, b) => String(a.time || a.startTime || '').localeCompare(String(b.time || b.startTime || ''))),
+  ])),
+)
+const hasWeekItems = computed(() => weekDays.value.some((day) => dailyItems.value.get(day.key)?.length))
 
 function cellItems(row: any, day: any) {
   return normalized.value
@@ -400,5 +435,28 @@ const legend = computed(() => {
 .wt-legend-item i.tone-primary {
   border-left-color: #409eff;
   background: #f2f8ff;
+}
+.wt-mobile { display: none; }
+@media (max-width: 768px) {
+  .wt-head, .wt-row, .wt-legend { display: none; }
+  .wt-mobile { display: block; }
+  .wt-mobile-placeholder { color: #66758a; margin: 0; padding: 14px 12px; }
+  .wt-mobile-day {
+    display: grid;
+    grid-template-columns: 66px minmax(0, 1fr);
+    gap: 12px;
+    padding: 10px 12px;
+    border-bottom: 1px solid #edf1f7;
+  }
+  .wt-mobile-day:last-child { border: 0; }
+  .wt-mobile-day.today { background: #f6f9ff; }
+  .wt-mobile-date { display: flex; flex-wrap: wrap; align-content: center; gap: 3px 6px; color: #465872; }
+  .wt-mobile-date strong { color: #1b2b44; }
+  .wt-mobile-today { color: #1659ad; font-size: 11px; font-weight: 600; }
+  .wt-mobile-items { display: grid; gap: 6px; align-content: center; min-height: 31px; }
+  .wt-mobile-empty { color: #66758a; }
+  .wt-item { padding: 7px 9px; }
+  .wt-item.clickable { min-height: 44px; }
+  .wt-item-title, .wt-item-sub { white-space: normal; overflow-wrap: anywhere; }
 }
 </style>

@@ -68,8 +68,11 @@ class RingAndAlignmentTest(unittest.TestCase):
 class FakeCamera:
     def __init__(self):
         self.released = False
+        self.settings_written = []
     def isOpened(self): return True
-    def set(self, *args): return True
+    def set(self, *args):
+        self.settings_written.append(args)
+        return True
     def get(self, *args): return 30
     def read(self):
         time.sleep(1 / 30)
@@ -96,6 +99,36 @@ def config():
 
 
 class LifecycleTest(unittest.TestCase):
+    def test_native_capture_uses_negotiated_format_and_unknown_reported_fps(self):
+        class NativeCamera(FakeCamera):
+            def get(self, *args): return -1
+            def read(self):
+                time.sleep(.02)
+                return True, np.full((180, 320, 3), 137, dtype=np.uint8)
+
+        camera = NativeCamera()
+        released = threading.Event()
+        session = CameraSession(FakePipeline(), dict(config(), native_camera_format=True, capture_fps=None),
+                                released.set, lambda: camera)
+        session.start()
+        try:
+            self.assertTrue(session.first_frame.wait(2))
+            stats = session.snapshot()
+            self.assertIsNone(stats['reported_camera_fps'])
+            self.assertEqual(stats['effective_config']['source_width'], 320)
+            self.assertEqual(stats['effective_config']['source_height'], 180)
+            with session.condition:
+                frame = session.ring.frames[0]
+                self.assertEqual(frame.image.shape, (90, 160, 3))
+                self.assertTrue(np.all(frame.image == 137))
+                self.assertEqual(frame.capture_monotonic_ns - session.origin_ns, frame.source_pts_ns)
+                self.assertLessEqual(session.ring.bytes, session.ring.max_bytes)
+        finally:
+            session.stop()
+            self.assertTrue(released.wait(2))
+        self.assertEqual(camera.settings_written, [])
+        self.assertTrue(camera.released)
+
     def test_default_camera_factory_uses_platform_capture_backend(self):
         session = CameraSession(FakePipeline(), config(), lambda: None)
         capture = SimpleNamespace()
@@ -153,6 +186,10 @@ class LifecycleTest(unittest.TestCase):
         gate.set()
         self.assertTrue(released.wait(1))
         self.assertTrue(camera.released)
+        from camera_stream_service import cv2
+        self.assertEqual(camera.settings_written, [(cv2.CAP_PROP_FRAME_WIDTH, 160),
+            (cv2.CAP_PROP_FRAME_HEIGHT, 120), (cv2.CAP_PROP_FPS, 30)])
+        self.assertEqual(session.snapshot()['reported_camera_fps'], 30)
         self.assertEqual(session.status, 'stopped')
         self.assertEqual(session.analyzed, 0)  # Late result discarded.
         self.assertEqual(session.ring.bytes, 0)

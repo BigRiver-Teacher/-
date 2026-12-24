@@ -1,148 +1,38 @@
 # 朝夕护行 · 快速开始（新人版）
 
-**已有库请先备份、停止写入，按 [智慧照护 V1 交付说明](智慧照护V1交付.md) 执行增量迁移，再启动新版。** 已有库禁止重跑初始化和演示数据脚本。
+完整的逐步配置、真实手机访问和语音模型下载见 [运行与演示指南](运行与演示指南.md)。本页面是一页快速入口；旧库禁止重新初始化。
 
-这份文档给**第一次接触本项目**的同学用。按顺序做，大约 30 分钟就能在自己的电脑上跑起来，并用浏览器完成一次跌倒检测。
+1. 安装 JDK 17/21、Maven 3.6+、MySQL 8、Node 22.18+ 或 24.12+、Python 3.10/3.13；将命令加入 PATH。
+2. 克隆目标分支，进入实际仓库目录（通常 zhaoxi-huxing）。
 
-> 算法是**本地服务**：推理跑在你自己的电脑上，不需要联网调用线上接口，也不需要懂算法原理。每人都需要在自己机器上装一遍环境。
+~~~powershell
+git clone -b feat/fall-detect-upload <仓库地址>
+cd zhaoxi-huxing
+~~~
 
----
+3. 干净克隆首次运行 scripts/setup-local.bat，准备 Python 虚拟环境及视觉算法权重。仓库已含 algorithm/weights/fall-detection-weights.zip，解压目标是 algorithm/models/（包内包含 4 个文件）。默认通用姿态权重为 yolo11n-pose.pt。新老人语音模型需额外从官方源下载并依照 [语音模型步骤](运行与演示指南.md) 安装；不安装仍可使用手动求助和其他功能。
+4. 准备隔离 MySQL 演示库。确认新库不存在，再执行：
 
-## 一、下载并安装软件
+~~~powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/new-demo.ps1 -Database elderly_care_demo
+~~~
 
-按下表下载安装，全部选默认选项即可。**已安装的可以跳过**。
+   该脚本创建新库、导入虚构数据、应用 001–014 迁移。已有库先备份、停写、只读预检后使用 upgrade-care.ps1 -Apply，**不得**运行 init.sql 或 seed_data.sql，详见 [运行与演示指南](运行与演示指南.md)。
 
-| 软件 | 版本 | 下载地址 | 安装要点 |
-| --- | --- | --- | --- |
-| Python | 3.10 或 3.13 | https://www.python.org/downloads/ | 安装时**勾选 "Add Python to PATH"** |
-| Node.js | 22 LTS | https://nodejs.org/ | 默认安装，自带 npm |
-| JDK | 21 | https://adoptium.net/ | 选 Temurin 21，MSI 安装包 |
-| MySQL | 8.0 | https://dev.mysql.com/downloads/mysql/ | 记住 root 密码，后面要用 |
-| Git | 任意新版 | https://git-scm.com/downloads/ | 默认安装 |
+5. 将 backend/.env.local.example 复制成 backend/.env.local，填写真实本地 MySQL 密码和 DB_URL（指向上一步新库），无需把私密值提交 Git。JWT 缺失时由本地引导生成。在独立终端启动可选语音服务，并在启动后端之前设置 CARE_VOICE_PORT=8002。然后启动：
 
-安装 [Maven](https://maven.apache.org/download.cgi) 3.6+，用于构建当前后端源码。
+~~~powershell
+$env:SERVER_ADDRESS='127.0.0.1'
+$env:FALL_HOST='127.0.0.1'
+$env:APP_AUTH_REGISTRATION_ENABLED='false'
+$env:FALL_API_KEY=[guid]::NewGuid().ToString('N')+[guid]::NewGuid().ToString('N')
+# 启用小夕且8002已就绪才设置：
+# $env:CARE_VOICE_PORT='8002'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/start-all.ps1 -Production
+~~~
 
----
+6. 浏览器打开 http://localhost:4173/login；算法健康接口 http://127.0.0.1:8001/api/fall-detection/health 应返回 loaded=true。http://localhost:4173/mobile 是电脑移动端演示，普通与无痕窗口可同时使用不同角色。开发模式去掉 -Production（默认 5173）。
+7. 新建库的演示账号密码均为 123456，仅供隔离演示。管理员 13800000000、专家 13800001001、陪护 13800002101、陪护主管 13800002201、家属 13800003001；老人本人账号需管理员在账号权限中新增，绑定其虚构档案编号，不是家属账号。不要暴露默认账号到公网。
+8. 管理员跌倒预警上传视频 → 人工确认生成告警；或老人端“小夕小夕”→ 求助（或手动 SOS）→ 陪护接单 → 通知家属。真实手机与电脑应共用同一个服务端和数据库。手机麦克风、相机、定位需可信 HTTPS 与实际设备权限；请阅读 [HTTPS步骤](运行与演示指南.md)。不要跳过证书校验或对公网开放演示服务。
 
-## 二、拿到代码和权重
-
-```bash
-git clone <仓库地址>
-cd zhaoxi
-```
-
-**权重包已经在仓库里**：`algorithm/weights/fall-detection-weights.zip`（14 MB，含 4 个模型文件）。不需要另外找人要，一键脚本会自动解压到正确位置。
-
----
-
-## 三、一键准备 Python 环境
-
-双击运行：
-
-```
-scripts\setup-local.bat
-```
-
-这个脚本会自动完成：
-
-1. 在 `algorithm\.venv` 创建 Python 虚拟环境
-2. 安装 PyTorch（CPU 版）和其余 Python 依赖
-3. 把权重包解压到 `algorithm\models\`
-4. 从 `.env.example` 生成 `.env`
-
-看到末尾打印「环境准备完成！」和两行 `True` 就成功了。
-
-> 有 NVIDIA 显卡想用 GPU：跳过这个脚本，手动建虚拟环境后，去 https://pytorch.org/get-started/locally/ 选对应 CUDA 版本安装 torch，再执行第 2~4 步（`pip install -r algorithm\requirements.txt`、解压权重、生成 `.env`）。
-
----
-
-## 四、准备数据库
-
-在项目根目录运行 PowerShell 命令。默认连接本机 MySQL 8 的 3306 端口，库名应与后端 DB_URL 一致。未提供环境变量时脚本会提示输入密码。
-
-- 已有库先运行第一条只读预检。核对目标、停止写入并完成备份之后，再运行带 -Apply 的第二条命令。
-- 全新本地演示库只需运行 `scripts\01-init-db.bat`，会新建 elderly_care、导入虚构数据并执行三份增量迁移。已有同名库时退出。
-
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/upgrade-care.ps1 -Database elderly_care
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/upgrade-care.ps1 -Database elderly_care -Apply
-```
-
-完成后双击根目录 start-all.bat，可同时启动前后端、算法和中转服务。下方是分开调试前三项的方式。
-
-## 五、启动三个服务
-
-**开三个独立的命令行窗口**，分别执行：
-
-### 窗口 1：后端（8080）
-
-```bash
-cd backend
-set DB_PASSWORD=<你的MySQL密码>
-mvn -DskipTests package
-java -jar target\javapratice-0.0.2-SNAPSHOT.jar --server.port=8080
-```
-
-### 窗口 2：前端（5173）
-
-```bash
-cd frontend
-npm ci
-npm run dev
-```
-
-### 窗口 3：算法（8001）
-
-```bash
-cd algorithm
-.venv\Scripts\python.exe -m uvicorn main:app --host 0.0.0.0 --port 8001
-```
-
-> 如果环境里有 `SERVER__PORT` 变量，后端端口会被它覆盖，先在窗口 1 执行 `set SERVER__PORT=` 清空。
-
----
-
-## 六、验证是否跑通
-
-在浏览器打开：
-
-| 地址 | 期望 |
-| --- | --- |
-| http://localhost:5173 | 看到登录页 |
-| http://127.0.0.1:8001/api/fall-detection/health | 返回 `"loaded":true` |
-| http://127.0.0.1:8001/docs | 看到算法接口文档 |
-
-`loaded:true` 表示权重加载成功，可以做检测了。
-
----
-
-## 七、登录并检测
-
-演示账号（密码都是 `123456`）：
-
-| 手机号 | 角色 |
-| --- | --- |
-| `13800000000` | 系统管理员 |
-| `13800001111` | 工作人员 |
-| `13800001001` | 专家 |
-| `13800002101` | 护理员 |
-| `13800003001` | 老人 |
-
-登录后进入「跌倒检测」页面，上传一段视频，勾选「生成标注视频」，等待处理完成即可下载带骨架和事件标签的结果。
-
-> 速度参考：CPU 约 8~10 帧/秒，12 秒的视频大约要 48 秒，属正常。
-
----
-
-## 八、遇到问题先看这里
-
-| 现象 | 处理 |
-| --- | --- |
-| 登录报「系统繁忙」、后端日志有 `Access denied for user 'root'` | 数据库密码不对，检查窗口 1 的 `DB_PASSWORD` |
-| 后端端口变成奇怪的数字（如 55749） | 环境变量 `SERVER__PORT` 覆盖了端口，执行 `set SERVER__PORT=` 后重启 |
-| `/health` 返回 `loaded:false` | 权重没解压成功，重新运行 `setup-local.bat` 或手动解压 `fall-detection-weights.zip` 到 `algorithm\models\` |
-| 前端启动报 `SAFE_DELETE_BULK_CONFIRM_REQUIRED` | 先执行 `set CODEBUDDY_SAFE_DELETE_BULK_THRESHOLD=100000` 再 `npm run dev` |
-| 前端提示「检测服务未启动（8001 无响应）」 | 窗口 3 的算法服务没起，或 `FALL_API_KEY` 与 `.env` 不一致 |
-| `pip install` 很慢或失败 | 换国内镜像：`pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple` |
-
-更完整的排障和技术细节见 `docs/LOCAL_SETUP.md`。
+进一步：[本地技术配置](LOCAL_SETUP.md)、[算法模型与参数](../algorithm/README.md)、[照护迁移说明](智慧照护V1交付.md)。

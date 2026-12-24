@@ -16,7 +16,8 @@ class WorkflowTest {
     @Mock CareAccess access;
     @Mock JdbcTemplate db;
     @Mock CareNotices notices;
-    private AlarmFlow flow(){return new AlarmFlow(access,db,notices,new CareSettings(),null,null);}
+    @Mock DispatchLocation location;
+    private AlarmFlow flow(){return new AlarmFlow(access,db,notices,new CareSettings(),null,null,location);}
     private static final Actor WORKER=new Actor(3,"甲","caregiver","A");
     private static final Actor MANAGER=new Actor(6,"乙","supervisor","A");
     private void prepare(Actor actor,String node){

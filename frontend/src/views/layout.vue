@@ -1,5 +1,5 @@
 <template>
-  <div class="layout" @keydown.esc="menuOpen = false">
+  <div class="layout" :class="{ 'mobile-care-shell': ['caregiver', 'supervisor', 'elder'].includes(currentRole()) }" @keydown.esc="menuOpen = false">
     <!-- 侧边栏 -->
     <button v-if="menuOpen" class="menu-mask" aria-label="关闭导航" @click="menuOpen = false" />
     <aside id="main-menu" class="sidebar" :class="{ 'menu-open': menuOpen }">
@@ -216,7 +216,7 @@
       </div>
 
       <!-- 内容区域 -->
-      <section class="content">
+      <section ref="contentScroll" class="content">
         <el-alert v-if="careEnabled && offline" title="当前离线，最新状态待同步" type="warning" :closable="false" />
         <div v-if="careEnabled && activeAlerts.length" class="care-alert-strip" :class="{ 'care-alert-waiting': waitingAlerts.length > 0 && !paused }" role="status" aria-live="polite">
           <span class="care-alert-count">待接 {{ waitingAlerts.length }} · 处理中 {{ activeAlerts.length - waitingAlerts.length }}</span>
@@ -224,20 +224,8 @@
           <el-button type="danger" plain @click="openLatestAlert">查看告警</el-button>
           <el-button v-if="waitingAlerts.length" link @click="paused = !paused">{{ paused ? '恢复动效' : '暂停动效' }}</el-button>
         </div>
-        <nav v-if="menuStore.mobileLinks.length || isElder" class="care-mobile" aria-label="智慧照护">
-          <el-button
-            v-for="item in menuStore.mobileLinks"
-            :key="item.path"
-            :icon="item.icon"
-            :type="route.path === item.path ? 'primary' : 'default'"
-            :aria-current="route.path === item.path ? 'page' : undefined"
-            @click="router.push(item.path)"
-          >{{item.name}}</el-button>
-          <el-button v-if="isElder" type="danger" icon="PhoneFilled" :loading="sosLoading" @click="handleSos">紧急呼叫</el-button>
-        </nav>
         <WorkSummary
-          v-if="careEnabled && ['/home/management', '/expert/workbench', '/caregiver/workbench', '/elder/home'].includes(route.path)"
-          :class="{ 'caregiver-summary': route.path === '/caregiver/workbench' }"
+          v-if="careEnabled && route.path === '/expert/workbench'"
         />
         <RouterView v-slot="{ Component }">
           <keep-alive :max="10">
@@ -245,6 +233,31 @@
           </keep-alive>
         </RouterView>
       </section>
+      <nav v-if="mobileTabs.length || isElder" class="care-mobile" aria-label="底部主导航">
+        <button
+          v-for="item in mobileTabs"
+          :key="item.path"
+          type="button"
+          class="mobile-tab"
+          :class="{ 'has-alert': item.path === '/care/alerts' && waitingAlerts.length }"
+          :aria-current="route.path === item.path ? 'page' : undefined"
+          @click="router.push(item.path)"
+        >
+          <span class="mobile-tab-icon">
+            <el-icon><component :is="item.icon || 'Menu'" /></el-icon>
+            <span v-if="item.path === '/care/alerts' && waitingAlerts.length" class="mobile-tab-count">{{ waitingAlerts.length }}</span>
+          </span>
+          <span>{{ mobileTitle[item.path] || item.name }}</span>
+        </button>
+        <button v-if="isElder" type="button" class="mobile-tab has-alert" :disabled="sosLoading" @click="handleSos">
+          <span class="mobile-tab-icon"><el-icon><PhoneFilled /></el-icon></span>
+          <span>紧急呼叫</span>
+        </button>
+        <button type="button" class="mobile-tab" aria-controls="main-menu" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">
+          <span class="mobile-tab-icon"><el-icon><Menu /></el-icon></span>
+          <span>更多</span>
+        </button>
+      </nav>
     </main>
 
     <el-dialog class="care-overlay" v-model="sosOpen" title="确认紧急呼叫对象" width="min(390px,92vw)" destroy-on-close>
@@ -305,6 +318,7 @@ import {
   Close,
   ArrowDown,
   RefreshLeft,
+  PhoneFilled,
 } from '@element-plus/icons-vue'
 import {familySelection,residents,get,post,changed,requestId,type Resident} from './care/api'
 import { restorePaths, savePaths } from '@/utils/tabSession'
@@ -324,7 +338,11 @@ import { bigScreenOrigin, clearBigScreenOrigin } from '@/utils/bigScreenOrigin'
 const router = useRouter()
 const route = useRoute()
 const menuOpen = ref(false)
+const contentScroll = ref<HTMLElement>()
 watch(() => route.path, () => { menuOpen.value = false })
+watch([() => route.path, () => route.query.id], () => {
+  if (contentScroll.value) contentScroll.value.scrollTop = 0
+}, { flush: 'post' })
 
 /** 返回来源大屏模块 */
 function backToBigScreen() {
@@ -379,6 +397,17 @@ const isElder = computed(() => {
   const role = (userStore.userInfo as any)?.role || localStorage.getItem('role')
   return role === 'elder'
 })
+const mobileTabs = computed(() => menuStore.mobileLinks.slice(0, isElder.value ? 3 : 4))
+const mobileTitle: Record<string, string> = {
+  '/caregiver/workbench': '工作台',
+  '/caregiver/task': '今日任务',
+  '/care/visits': '上门服务',
+  '/care/alerts': '告警',
+  '/care/work': '待办',
+  '/supervisor/schedule': '排班',
+  '/elder/home': '首页',
+  '/home/management': '首页',
+}
 const sosLoading = ref(false)
 
 const sosOpen=ref(false), sosId=ref<number>(), sosOptions=ref<Resident[]>([])
@@ -1478,9 +1507,6 @@ onUnmounted(() => {
   }
 }
 
-.caregiver-summary {
-  margin: 8px 4px 0;
-}
 .care-alert-strip {
   display: flex;
   align-items: center;
@@ -1563,18 +1589,82 @@ onUnmounted(() => {
     padding: 4px;
   }
   .care-mobile {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-    margin: 0 12px 12px;
+    display: flex;
+    flex: 0 0 auto;
+    gap: 2px;
+    padding: 5px max(6px, env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+    background: #fff;
+    border-top: 1px solid #e2e8f0;
   }
-  .care-mobile .el-button {
-    margin: 0;
-    padding: 6px;
-    height: auto;
-    min-height: 42px;
-    white-space: normal;
-    line-height: 1.4;
+  .mobile-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 54px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: #526177;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 2px;
+    font: inherit;
+    font-size: 11px;
+    line-height: 15px;
+    cursor: pointer;
+  }
+  .mobile-tab > span:last-child {
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .mobile-tab-icon {
+    position: relative;
+    width: 42px;
+    height: 27px;
+    border-radius: 20px;
+    display: grid;
+    place-items: center;
+    font-size: 19px;
+  }
+  .mobile-tab[aria-current='page'] {
+    color: #1659ad;
+    font-weight: 650;
+  }
+  .mobile-tab[aria-current='page'] .mobile-tab-icon { background: #e8f1ff; }
+  .mobile-tab.has-alert { color: #b42332; }
+  .mobile-tab.has-alert .mobile-tab-icon { background: #fff0f1; }
+  .mobile-tab-count {
+    position: absolute;
+    top: -2px;
+    right: 0;
+    color: white;
+    background: #be2334;
+    border-radius: 10px;
+    min-width: 15px;
+    padding: 0 3px;
+    font-size: 10px;
+    line-height: 15px;
+    text-align: center;
+  }
+  .layout, .main {
+    height: 100dvh;
+    min-width: 0;
+  }
+  .mobile-care-shell .tabs-bar {
+    display: none;
+  }
+  .mobile-care-shell .header {
+    box-sizing: border-box;
+    height: calc(54px + env(safe-area-inset-top));
+    min-height: calc(54px + env(safe-area-inset-top));
+    padding-top: env(safe-area-inset-top);
+  }
+  .mobile-care-shell .content {
+    background: #f4f6fa;
   }
   .header {
     padding: 0 12px;
@@ -1590,11 +1680,6 @@ onUnmounted(() => {
   .care-alert-label {
     order: 3;
     flex-basis: 100%;
-  }
-}
-@media (min-width: 540px) and (max-width: 768px) {
-  .care-mobile {
-    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
   }
 }
 @media (max-width: 480px) {
@@ -1618,5 +1703,20 @@ onUnmounted(() => {
   .tabs-bar {
     padding: 0 8px;
   }
+}
+
+/* Do not restyle the desktop administrator shell. */
+@media (max-width: 768px) {
+  .mobile-care-shell .header {
+    background: #fafdff; border-bottom: 1px solid #dce9f3;
+  }
+  .mobile-care-shell .content { background: #eff6fb; }
+  .mobile-care-shell .care-mobile {
+    background: #fbfdff; border-top-color: #dce9f3;
+    box-shadow: 0 -4px 14px rgba(27, 78, 119, 0.045);
+  }
+  .mobile-care-shell .mobile-tab[aria-current='page'] { background: #eef5fc; }
+  .mobile-care-shell .mobile-tab[aria-current='page'] .mobile-tab-icon { background: #e2eefb; }
+  .mobile-care-shell .care-alert-strip { border-radius: 13px; }
 }
 </style>

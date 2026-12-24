@@ -2,6 +2,8 @@
 
 **已有库请先备份、停止写入，按 [智慧照护 V1 交付说明](智慧照护V1交付.md) 执行增量迁移，再启动新版。** 已有库禁止重跑初始化和演示数据脚本。
 
+**当前分支请以 [运行与演示指南](运行与演示指南.md) 中的语音、001–014迁移、老人本人账号、/mobile与HTTPS步骤为准。** 以下为通用技术配置。
+
 适用对象：拿到仓库但没有运行过本项目的同学。目标是在本机跑起完整链路（前端 → 后端 → MySQL → 算法），并用浏览器做跌倒检测。
 
 > 重要前提：算法是本地 Python 服务（FastAPI，8001），不是线上服务。别人访问不到你的 8001，你也不能访问别人的。每个人都要在自己机器上跑一遍下面的步骤。对方不需要懂算法，但要按清单把环境装好。
@@ -39,8 +41,8 @@ cd zhaoxi
 
 ```
 algorithm/models/
-├── yolo11n-pose-fallen.pt                          # v2 姿态权重（必需）
-├── yolo11n-pose.pt                                 # 官方姿态权重（回退用）
+├── yolo11n-pose-fallen.pt                          # 躺地素材特化权重（可选）
+├── yolo11n-pose.pt                                 # 官方通用姿态权重（默认）
 └── models/checkpoints/
     ├── v2_hard_samples_20260903/last.pth           # v2 分类器（默认）
     └── best.pth                                    # v1 分类器（可选）
@@ -50,7 +52,7 @@ algorithm/models/
 
 ```bash
 cd algorithm
-python -c "from pathlib import Path; p=Path('models'); print((p/'yolo11n-pose-fallen.pt').exists(), (p/'models/checkpoints/v2_hard_samples_20260903/last.pth').exists())"
+python -c "from pathlib import Path; p=Path('models'); print((p/'yolo11n-pose.pt').exists(), (p/'models/checkpoints/v2_hard_samples_20260903/last.pth').exists())"
 ```
 
 输出两个 True 才算就位。只缺其中某个也能降级运行，但检测效果会变化。
@@ -108,7 +110,7 @@ python -c "import fastapi, uvicorn, torch, ultralytics, cv2, lap; print('deps OK
 在项目根目录运行 PowerShell 命令。默认连接本机 MySQL 8 的 3306 端口，库名应与后端 DB_URL 一致。未提供环境变量时脚本会提示输入密码。
 
 - 已有库先运行第一条只读预检。核对目标、停止写入并完成备份之后，再运行带 -Apply 的第二条命令。
-- 全新本地演示库只需运行 `scripts\01-init-db.bat`，会新建 elderly_care、导入虚构数据并执行三份增量迁移。已有同名库时退出。
+- 全新本地演示库只需运行 `scripts\01-init-db.bat`，会新建 elderly_care、导入虚构数据并执行 001–014 增量迁移。已有同名库时退出。
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/upgrade-care.ps1 -Database elderly_care
@@ -154,7 +156,7 @@ npm run dev
 
 ```bash
 cd algorithm
-python -m uvicorn main:app --host 0.0.0.0 --port 8001
+python -m uvicorn main:app --host 127.0.0.1 --port 8001
 ```
 
 ---
@@ -178,7 +180,7 @@ python -m uvicorn main:app --host 0.0.0.0 --port 8001
 | 13800001111 | 工作人员（张三） |
 | 13800001001 | 专家 |
 | 13800002101 | 护理员 |
-| 13800003001 | 老人 |
+| 13800003001 | 家属 |
 
 登录后在「跌倒检测」页面上传视频即可检测；勾选「生成标注视频」可下载带骨架和事件标签的结果。
 

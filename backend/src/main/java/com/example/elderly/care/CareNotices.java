@@ -41,6 +41,11 @@ public class CareNotices {
         for(Long user:db.queryForList("SELECT DISTINCT family_user_id FROM elder_family WHERE elder_id=? AND is_deleted=0 AND is_push=1 AND family_user_id IS NOT NULL",Long.class,elder))
             route(user,key,title,link,elder);
     }
+    void familyProgress(long elder,String key,String title,String body,String link){
+        var event = new Event("告警处置","urgent",body,Map.of("内容",body));
+        for(Long user:db.queryForList("SELECT DISTINCT family_user_id FROM elder_family WHERE elder_id=? AND is_deleted=0 AND is_push=1 AND family_user_id IS NOT NULL",Long.class,elder))
+            deliverEvent(user,key,title,link,elder,event,"SYSTEM","CARE");
+    }
     void send(long user,String key,String title,String link){
         route(user,key,title,link,null);
     }

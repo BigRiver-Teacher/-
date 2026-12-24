@@ -17,13 +17,15 @@ export const useMenuStore = defineStore('menuStore', () => {
   const mobile = ref<Partial<MobileConfig>>({})
   const careEnabled = ref(false)
   const ready = ref(false)
+  const canOpenAdminDashboard = ref(false)
   const role = computed(() => user.userInfo?.role || '')
+  const canUseWork = computed(() => careEnabled.value && authorized.value.some((item) => item.path === '/care/work'))
   const admin = computed(() => ['admin', 'staff'].includes(role.value))
   const defaults = computed(() => {
     const nodes = authorized.value.filter(
       (item) => careEnabled.value || !item.path.startsWith('/care/'),
     )
-    return admin.value ? groupAdminSidebar(nodes) : nodes
+    return admin.value ? groupAdminSidebar(nodes, canOpenAdminDashboard.value) : nodes
   })
   const sidebar = computed(() =>
     admin.value ? personalize(defaults.value, saved.value).rendered : defaults.value,
@@ -40,6 +42,7 @@ export const useMenuStore = defineStore('menuStore', () => {
     saved.value = {}
     mobile.value = {}
     careEnabled.value = false
+    canOpenAdminDashboard.value = false
     const [menus, prefs, nav, care] = await Promise.allSettled([
       getMenus(),
       admin.value ? getSidebarConfig() : null,
@@ -54,7 +57,8 @@ export const useMenuStore = defineStore('menuStore', () => {
     if (prefs.status === 'fulfilled') saved.value = prefs.value?.data.data || {}
     if (nav.status === 'fulfilled') mobile.value = nav.value.data.data || {}
     careEnabled.value = care.status === 'fulfilled' && care.value.enabled
+    canOpenAdminDashboard.value = allowed.has('/home/management')
     ready.value = true
   }
-  return { initialize, defaults, sidebar, careEnabled, ready, mobile, mobileLinks, saved }
+  return { initialize, defaults, sidebar, canUseWork, careEnabled, ready, mobile, mobileLinks, saved }
 })

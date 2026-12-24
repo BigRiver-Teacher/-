@@ -44,6 +44,30 @@ public class SosServiceImpl implements SosService {
     @Override
     @Transactional
     public Map<String, Object> trigger(Elder elder, Long familyUserId, String location) {
+        return create(elder, familyUserId, location, "SOS");
+    }
+
+    @Override
+    @Transactional
+    public Map<String, Object> triggerResident(Elder elder) {
+        return createResident(elder,"RESIDENT_SOS");
+    }
+
+    @Override
+    @Transactional
+    public Map<String, Object> triggerResidentVoice(Elder elder) {
+        return createResident(elder,"RESIDENT_VOICE");
+    }
+
+    private Map<String, Object> createResident(Elder elder,String source) {
+        if (flow == null || !flow.enabled()) {
+            throw new com.example.elderly.common.exception.BusinessException(503, "求助服务暂不可用");
+        }
+        return create(elder, null, elder.getAddress(), source);
+    }
+
+    private Map<String, Object> create(Elder elder, Long familyUserId, String location, String source) {
+        boolean resident = !"SOS".equals(source);
         LocalDateTime now = LocalDateTime.now();
         SosRecord sos = new SosRecord();
         sos.setElderId(elder.getId());
@@ -61,13 +85,13 @@ public class SosServiceImpl implements SosService {
         alert.setElderName(elder.getName());
         alert.setAlertType("EMERGENCY");
         alert.setLevel("high");
-        alert.setDescription("家属通过一键呼叫发起紧急求助");
+        alert.setDescription("RESIDENT_VOICE".equals(source) ? "老人语音发起紧急求助，需人工核实" : resident ? "老人本人发起紧急求助" : "家属通过一键呼叫发起紧急求助");
         alert.setAlertTime(now);
         alert.setLocation(location);
         alert.setStatus("pending");
         alert.setContactPhone(elder.getPhone());
-        alert.setEmergencyContact("家属");
-        alert.setSuggestedAction("立即联系家属确认情况，安排护工上门查看");
+        alert.setEmergencyContact(resident ? "老人本人" : "家属");
+        alert.setSuggestedAction(resident ? "立即联系老人核实情况，安排上门协助" : "立即联系家属确认情况，安排护工上门查看");
         alert.setRead(0);
         alert.setCreateTime(now);
         alert.setIsDeleted(0);
@@ -77,7 +101,7 @@ public class SosServiceImpl implements SosService {
         sosRecordMapper.updateById(sos);
 
         if (flow != null && flow.enabled()) {
-            flow.start(alert.getId(),elder.getId(),"SOS",null);
+            flow.start(alert.getId(),elder.getId(),source,null);
         } else {
         List<ElderCaregiver> relations = elderCaregiverMapper.selectList(new LambdaQueryWrapper<ElderCaregiver>()
                 .eq(ElderCaregiver::getElderId, elder.getId())

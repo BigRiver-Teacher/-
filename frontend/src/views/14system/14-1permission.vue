@@ -248,10 +248,11 @@
         <el-form-item label="姓名" prop="name">
           <el-input v-model.trim="formData.name" maxlength="100" placeholder="请输入姓名" />
         </el-form-item>
+        <el-form-item v-if="!isEdit && formData.role==='resident'" label="老人档案编号"><el-input v-model.trim="formData.residentElderId" inputmode="numeric" placeholder="输入本人档案编号" /></el-form-item>
         <el-form-item label="角色" prop="role">
-          <el-select v-model="formData.role" placeholder="请选择角色" style="width: 100%">
+          <el-select v-model="formData.role" :disabled="isEdit && formData.role==='resident'" placeholder="请选择角色" style="width: 100%">
             <el-option
-              v-for="item in roleOptions.filter((o) => options.assignable.includes(o.value))"
+              v-for="item in roleOptions.filter((o) => options.assignable.includes(o.value) && (!isEdit || o.value !== 'resident' || formData.role === 'resident'))"
               :key="item.value"
               :label="item.label"
               :value="item.value"
@@ -336,7 +337,7 @@ const roleOptions = computed(() => [
   ...options.value.roles.map((value) => ({
     value,
     label:
-      value === 'elder'
+      value === 'resident' ? '老人本人' : value === 'elder'
         ? '老人及家属'
         : value === 'supervisor'
           ? '陪护主管'
@@ -369,6 +370,7 @@ const formRef = ref<any>(null)
 const submitting = ref(false)
 
 const formData = reactive({
+  residentElderId: '',
   account: '',
   name: '',
   role: '',
@@ -461,6 +463,7 @@ function handleAdd() {
   editId.value = null
   dialogTitle.value = '新增用户'
   Object.assign(formData, {
+    residentElderId: '',
     account: '',
     name: '',
     role: '',
@@ -541,6 +544,11 @@ async function submitForm() {
     return
   }
 
+  const residentElderId = Number(formData.residentElderId)
+  if (!isEdit.value && formData.role === 'resident' && (!Number.isSafeInteger(residentElderId) || residentElderId <= 0)) {
+    ElMessage.warning('请输入有效的老人档案编号')
+    return
+  }
   submitting.value = true
   try {
     if (isEdit.value && editId.value) {
@@ -555,6 +563,7 @@ async function submitForm() {
       ElMessage.success('更新成功')
     } else {
       await addUser({
+        residentElderId: formData.role === 'resident' ? residentElderId : undefined,
         account: formData.account,
         name: formData.name,
         role: formData.role,

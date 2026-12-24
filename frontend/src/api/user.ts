@@ -14,6 +14,7 @@ export interface UserVO {
 }
 
 export interface UserSaveDTO {
+  residentElderId?: number
   id?: number
   account: string
   name: string

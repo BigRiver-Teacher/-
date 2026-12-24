@@ -102,11 +102,11 @@ v2 八特征（`src/feature_extraction_v2.py`，按 LSTM 输入顺序）：
 获取方式：
 
 1. **仓库自带**：`algorithm/weights/fall-detection-weights.zip`（含上表 4 个文件），由 `scripts\setup-local.bat` 自动解压到 `algorithm/models/`；
-2. 手动解压：把该 zip 的内容解压到 `algorithm/` 目录即可（包内已含 `models/...` 相对路径）。
+2. 手动解压：把该 zip 内容解压到 `algorithm/models/`（包内根目录为两个姿态权重，另含 models/checkpoints/... 相对路径）。
 
 > `algorithm/model-v2-resources/weights/` 并非权重存放位置，该目录在仓库中不存在。
 
-新人从零开始请先看 `docs/QUICK_START.md`（软件下载 + 一键脚本）；完整技术细节见 `docs/LOCAL_SETUP.md`。
+新人从零开始请先看 `docs/QUICK_START.md`；完整运行、可选小夕语音、手机HTTPS及虚拟摄像头见 [运行与演示指南](../docs/运行与演示指南.md)。语音模型不属于视觉权重包。
 
 放置后自检：
 
@@ -149,6 +149,7 @@ v2 八特征（`src/feature_extraction_v2.py`，按 LSTM 输入顺序）：
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
 | `FALL_MODEL_DIR` | `models` | 模型工程根目录，相对 `algorithm/`（也可写绝对路径），启动时 `resolve()` 为绝对路径 |
+| `FALL_STREAM_NATIVE_CAMERA_INDEXES` | 空 | 逗号分隔的原生协商格式索引；Windows虚拟摄像头若确认索引1，填1后重启算法服务 |
 | `FALL_YOLO_MODEL` | `yolo11n-pose.pt` | 姿态权重文件名；缺失自动回退另一个版本。`yolo11n-pose-fallen.pt` 只认躺地人体，勿用于坐站姿场景 |
 | `FALL_LSTM_CHECKPOINT` | `models/checkpoints/v2_hard_samples_20260903/last.pth` | 默认 v2 八特征二分类（v2 缺失时自动回退 `models/checkpoints/best.pth`）；显式改为 v1 即三分类 |
 | `FALL_TRACKER_CONFIG` | `configs/botsort.yaml` | BoT-SORT 跟踪器配置 |
@@ -183,7 +184,7 @@ v2 八特征（`src/feature_extraction_v2.py`，按 LSTM 输入顺序）：
 
     cd algorithm
     python main.py
-    # 等价：uvicorn main:app --host 0.0.0.0 --port 8001
+    # 等价：uvicorn main:app --host 127.0.0.1 --port 8001
 
 启动日志出现 `模型预加载成功 ... loaded: True` 即为完整模式；若模型缺失，服务仍可启动，
 `/health` 返回 `loaded=false` 并在 `yolo_requested` / `lstm_checkpoint` 中给出相对 `FALL_MODEL_DIR`

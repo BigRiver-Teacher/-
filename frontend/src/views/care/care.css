@@ -275,3 +275,36 @@
     text-align: center;
   }
 }
+
+/* Calm-blue mobile card surfaces, scoped to the care/family shell. */
+@media (max-width: 768px) {
+  .mobile-care-shell .care-page, .mobile-care-shell .care-page.list-manage-page { background: #eff6fb; }
+  .mobile-care-shell .care-page.list-manage-page .filter-section,
+  .mobile-care-shell .care-page .care-panel {
+    border-radius: 17px;
+    border: 1px solid #e1ebf3;
+    box-shadow: 0 4px 16px rgba(27, 78, 119, 0.045);
+  }
+  .mobile-care-shell .care-page .care-tile {
+    border-radius: 13px; border: 1px solid #dfeaf4;
+    box-shadow: 0 3px 10px rgba(27, 78, 119, 0.045);
+  }
+  .mobile-care-shell .care-page .care-tile.emergency {
+    border-left: 4px solid var(--el-color-danger);
+    background: #fff8f8;
+  }
+  .mobile-care-shell .care-page .urgent-family-card {
+    border-color: #f3d19e;
+  }
+  .mobile-care-shell .care-page .care-panel > h3:first-child,
+  .mobile-care-shell .care-page .care-panel > .care-line:first-child:not(:only-child) {
+    border-bottom-color: #e6eef6;
+  }
+  .mobile-care-shell .care-page .care-kpis .stat-card {
+    border-radius: 14px; box-shadow: 0 3px 12px rgba(27, 78, 119, 0.045);
+  }
+  .mobile-care-shell .care-page .el-button:not(.is-link):not(.is-text) {
+    border-radius: 10px;
+  }
+  .mobile-care-shell .care-page :is(.el-input__wrapper, .el-select__wrapper) { border-radius: 10px; }
+}

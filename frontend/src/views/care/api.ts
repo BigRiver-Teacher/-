@@ -57,7 +57,7 @@ export function requestId() {
 export function changed() {
   window.dispatchEvent(new Event('care-changed'))
 }
-export function useRefresh(load: () => Promise<void>) {
+export function useRefresh(load: () => Promise<void>, pollMs = 15000) {
   let timer: ReturnType<typeof setInterval> | undefined
   let pending = false
   const busy = ref(false),
@@ -84,7 +84,7 @@ export function useRefresh(load: () => Promise<void>) {
   const start = () => {
     if (timer) return
     void refresh()
-    timer = setInterval(refresh, 15000)
+    timer = setInterval(() => { if (!document.hidden) void refresh() }, pollMs)
     window.addEventListener('focus', refresh)
     window.addEventListener('care-changed', refresh)
   }

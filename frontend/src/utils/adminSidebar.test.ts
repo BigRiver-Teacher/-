@@ -17,8 +17,8 @@ it('合并照护、独立入口和已有的告警子菜单，保留页面信息�
     page('/home/management'),
     warning,
   ])
-  expect(menu.map((item) => item.name)).toEqual(['/home/management', '/care/work', '告警信息中心'])
-  expect(menu[2].children).toEqual([warning, list, flow])
+  expect(menu.map((item) => item.name)).toEqual(['工作台', '告警与处置'])
+  expect(menu[1].children).toEqual([list, warning, flow])
 })
 
 it('只展示现有入口，照护关闭时不补齐缺项，也不留下空分组', () => {
@@ -32,6 +32,17 @@ it('只展示现有入口，照护关闭时不补齐缺项，也不留下空分�
     profile,
   ])
   expect(groupAdminSidebar([])).toEqual([])
+  expect(groupAdminSidebar([], true)).toEqual([])
+})
+
+it('旧库仅返回照护菜单时，在已通过路由角色检查的情况下仍统一到管理工作台', () => {
+  const work = page('/care/work')
+  const alerts = page('/care/alerts')
+  expect(groupAdminSidebar([work, alerts], true)).toEqual([
+    { path: '/home/management', name: '工作台', icon: 'HomeFilled' },
+    expect.objectContaining({ name: '告警与处置', children: [alerts] }),
+  ])
+  expect(groupAdminSidebar([work], false)).toEqual([work])
 })
 
 import { personalize, shortcuts } from './adminSidebar'
@@ -65,7 +76,7 @@ it('filters mobile paths by the current role and preserves explicit hidden entri
   expect(shortcuts(nodes, undefined, 'elder').some((x) => x.visible)).toBe(true)
 })
 
-it('管理端默认导航含工作中心和业务菜单，编辑器与应用顺序一致', () => {
+it('管理端默认导航只显示一个工作台，保留业务入口', () => {
   const links = [
     ...[page('/care/work'), page('/care/alerts')],
     page('/home/device'),
@@ -77,7 +88,6 @@ it('管理端默认导航含工作中心和业务菜单，编辑器与应用顺�
   )
   expect(visible.map((n) => n.path)).toEqual([
     '/home/management',
-    '/care/work',
     '/home/device',
     '/home/profile',
   ])

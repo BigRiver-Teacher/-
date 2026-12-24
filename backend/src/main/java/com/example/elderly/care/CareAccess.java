@@ -19,6 +19,7 @@ public class CareAccess {
         public boolean manager(){return admin() || role.equals("supervisor");}
         public boolean privileged(){return role.equals("admin") || role.equals("supervisor");}
         public boolean family(){return role.equals("elder");}
+        public boolean resident(){return role.equals("resident");}
         public boolean worker(){return role.equals("caregiver");}
         public boolean expert(){return role.equals("expert");}
         public void manage(){allow(manager());}
@@ -72,6 +73,7 @@ public class CareAccess {
             case "caregiver" -> "SELECT r.elder_id FROM care_active_relation r JOIN care_resident e ON e.id=r.elder_id AND e.community=r.community WHERE r.user_id=?";
             case "expert" -> "SELECT r.elder_id FROM elder_expert r JOIN expert x ON x.id=r.expert_id JOIN elder e ON e.id=r.elder_id AND e.deleted=0 WHERE x.user_id=? AND r.is_deleted=0 AND x.status='ACTIVE'";
             case "elder" -> "SELECT r.elder_id FROM elder_family r JOIN elder e ON e.id=r.elder_id AND e.deleted=0 WHERE r.family_user_id=? AND r.is_deleted=0";
+            case "resident" -> "SELECT r.elder_id FROM resident_account r JOIN elder e ON e.id=r.elder_id AND e.deleted=0 WHERE r.user_id=?";
             default -> throw new BusinessException(403,"无效角色");
         };
     }

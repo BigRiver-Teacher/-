@@ -10,9 +10,13 @@ const props = defineProps<{
   }>(),
   emit = defineEmits<{ saved: [] }>()
 const video = ref<HTMLVideoElement>(),
+  nativeInput = ref<HTMLInputElement>(),
   visible = ref(false),
   error = ref(''),
-  busy = ref(false)
+  busy = ref(false),
+  videoReady = ref(false)
+const streamAvailable = window.isSecureContext && !!navigator.mediaDevices?.getUserMedia
+const preferNative = window.matchMedia('(pointer: coarse)').matches
 let stream: MediaStream | undefined,
   session = 0
 type Ticket = { photoId: string; line: string; caption: string }
@@ -24,6 +28,7 @@ function release() {
   stream?.getTracks().forEach((t) => t.stop())
   stream = undefined
   if (video.value) video.value.srcObject = null
+  videoReady.value = false
 }
 function discard() {
   if (preview.value) URL.revokeObjectURL(preview.value)
@@ -48,8 +53,10 @@ onBeforeUnmount(stop)
 onDeactivated(stop)
 async function start() {
   const n = ++session
+  release()
   discard()
   visible.value = true
+  busy.value = true
   try {
     if (props.taskId) {
       try {
@@ -67,7 +74,13 @@ async function start() {
       }
       if (n !== session) return
     }
-    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) throw Error()
+    if (streamAvailable && !preferNative) await startPreview(n)
+  } finally {
+    if (n === session) busy.value = false
+  }
+}
+async function startPreview(n: number) {
+  try {
     const media = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: { ideal: 'environment' } },
       audio: false,
@@ -81,26 +94,70 @@ async function start() {
     if (video.value) {
       video.value.srcObject = stream
       await video.value.play()
+      if (n === session) videoReady.value = true
     }
   } catch {
     if (n === session) {
-      stop()
-      error.value = '无法使用相机，请检查 HTTPS 和相机权限。仍可继续提交文字。'
+      release()
+      error.value = '无法使用相机取景。请打开系统相机，或检查相机权限后重试。'
     }
   }
 }
-async function shoot() {
-  const v = video.value
-  if (!v?.videoWidth || busy.value) return
-  const canvas = document.createElement('canvas'),
-    scale = Math.min(1, 1600 / Math.max(v.videoWidth, v.videoHeight))
-  canvas.width = v.videoWidth * scale
-  canvas.height = v.videoHeight * scale
-  canvas.getContext('2d')!.drawImage(v, 0, 0, canvas.width, canvas.height)
+function retryPreview() {
+  if (!streamAvailable || busy.value) return
+  error.value = ''
   const n = session
-  release()
   busy.value = true
+  void startPreview(n).finally(() => { if (n === session) busy.value = false })
+}
+function openNativeCamera() {
+  if (nativeInput.value && !busy.value) {
+    nativeInput.value.value = ''
+    nativeInput.value.click()
+  }
+}
+async function nativePhotoSelected(event: Event) {
+  const file = (event.currentTarget as HTMLInputElement).files?.[0]
+  if (!file || busy.value || !visible.value) return
+  const n = session
+  const url = URL.createObjectURL(file)
+  const img = new Image()
+  busy.value = true
+  error.value = ''
   try {
+    img.src = url
+    await img.decode()
+    if (n === session) await preparePhoto(img, img.naturalWidth, img.naturalHeight)
+  } catch {
+    if (n === session) error.value = '无法读取这张照片，请使用手机相机重新拍摄。'
+  } finally {
+    URL.revokeObjectURL(url)
+    if (n === session) busy.value = false
+  }
+}
+function shoot() {
+  const v = video.value
+  if (v?.videoWidth && !busy.value) void preparePhoto(v, v.videoWidth, v.videoHeight)
+}
+async function preparePhoto(source: CanvasImageSource, width: number, height: number) {
+  const scale = Math.min(1, 1600 / Math.max(width, height))
+  const scaledWidth = Math.round(width * scale)
+  const scaledHeight = Math.round(height * scale)
+  if (props.taskId && (Math.min(scaledWidth, scaledHeight) < 96 || scaledHeight / scaledWidth > 5.12)) {
+    error.value = '照片尺寸不符合凭证要求，请使用相机重新拍摄完整画面。'
+    return
+  }
+  const n = session
+  busy.value = true
+  error.value = ''
+  try {
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, scaledWidth)
+    canvas.height = Math.max(1, scaledHeight)
+    const context = canvas.getContext('2d', { alpha: false })
+    if (!context) throw new Error('无法处理照片')
+    context.drawImage(source, 0, 0, canvas.width, canvas.height)
+    release()
     const key = requestId()
     const proof = props.taskId
       ? await post<Ticket>('/care/photos/tickets', {
@@ -128,7 +185,7 @@ async function shoot() {
     preview.value = URL.createObjectURL(blob)
   } catch {
     if (n === session) {
-      stop()
+      discard()
       error.value = '未能生成凭证，请核实授权后重新拍摄。'
     }
   } finally {
@@ -173,10 +230,10 @@ async function confirmUpload() {
     v-model="visible"
     class="care-overlay"
     title="仅拍摄服务内容"
-    width="420px"
+    width="min(460px, 92vw)"
     :before-close="beforeClose"
     :close-on-click-modal="false"
-    ><p>避免拍摄面部、卧室、卫生间等隐私画面。</p>
+    ><p>请将镜头对准服务区域，避开面部和个人物品。</p>
     <template v-if="preview">
       <img
         :src="preview"
@@ -192,7 +249,12 @@ async function confirmUpload() {
       <el-input v-if="replaces" v-model="reason" maxlength="500" placeholder="填写替换原因" />
       <p role="status">{{ error || '待上传，请核对内容和拍摄范围。' }}</p>
     </template>
-    <video v-else ref="video" muted playsinline autoplay style="width: 100%; max-height: 46vh" />
+    <template v-else>
+      <video v-show="videoReady" ref="video" muted playsinline autoplay style="width: 100%; max-height: 46vh" />
+      <input ref="nativeInput" type="file" accept="image/*" capture="environment" hidden @change="nativePhotoSelected" />
+      <p v-if="error" role="status">{{ error }}</p>
+      <p v-else-if="!videoReady && !busy">打开系统相机拍照，返回后可先预览再上传。</p>
+    </template>
     <template #footer>
       <el-button @click="stop">取消</el-button>
       <el-button v-if="preview" :disabled="busy" @click="start">重拍</el-button>
@@ -204,7 +266,11 @@ async function confirmUpload() {
         @click="confirmUpload"
         >{{ error ? '重试上传' : '确认上传' }}</el-button
       >
-      <el-button v-else type="primary" :loading="busy" @click="shoot">拍照</el-button>
+      <template v-else>
+        <el-button v-if="streamAvailable && !videoReady" :disabled="busy" @click="retryPreview">网页取景</el-button>
+        <el-button :type="videoReady ? 'default' : 'primary'" :loading="busy" @click="openNativeCamera">打开系统相机</el-button>
+        <el-button v-if="videoReady" type="primary" :loading="busy" @click="shoot">拍照</el-button>
+      </template>
     </template>
   </el-dialog>
 </template>

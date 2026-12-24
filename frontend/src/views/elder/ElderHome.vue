@@ -1,21 +1,44 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, computed, onActivated, onMounted, onUnmounted, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import * as echarts from 'echarts'
 import { getElderHealth } from '@/api/elderPortal'
 import type { ElderHealth } from '@/api/elderPortal'
+import { useMenuStore } from '@/stores/menuStore'
+import { get, stamp, useRefresh, type Items } from '../care/api'
+import type { Alarm } from '../care/alarm'
+import DispatchPosition from '../care/DispatchPosition.vue'
 
 const elderName = ref('')
 const health = ref<ElderHealth | null>(null)
 const loading = ref(false)
+const menu = useMenuStore()
+const allowed = (path: string) => menu.defaults.some(item => item.path === path)
+const latestAlarm = ref<Alarm>()
+const { failed: progressFailed, busy: progressBusy, refresh: refreshProgress } = useRefresh(async () => {
+  if (!allowed('/care/alerts') || !health.value?.elderId) return
+  const elderId = health.value.elderId
+  const { list } = await get<Items>('/work-center/items', { type: 'ALERT', tab: 'related', elderId, size: 100 })
+  const latest = [...list].sort((a, b) => b.created.localeCompare(a.created) || b.id.localeCompare(a.id, undefined, { numeric: true }))[0]
+  latestAlarm.value = latest ? await get<Alarm>('/alert/' + latest.id + '/timeline') : undefined
+}, 5000)
+const alarmStatus = computed(() => {
+  const alarm = latestAlarm.value
+  if (!alarm) return ''
+  if (['已完成', '已处置'].includes(alarm.label)) return alarm.label
+  if (alarm.arrived_at) return '陪护已到场'
+  if (alarm.departed_at) return '陪护已出发'
+  if (alarm.responded_at) return '陪护已接单'
+  return '等待陪护接单'
+})
 
 // 指标卡片配置
 const CARDS = [
-  { key: 'BLOOD_PRESSURE', label: '血压', icon: '❤️', unit: 'mmHg' },
-  { key: 'HEART_RATE', label: '心率', icon: '💓', unit: 'bpm' },
-  { key: 'BLOOD_SUGAR', label: '血糖', icon: '🩸', unit: 'mmol/L' },
-  { key: 'BLOOD_OXYGEN', label: '血氧', icon: '🫁', unit: '%' },
-  { key: 'TEMPERATURE', label: '体温', icon: '🌡️', unit: '℃' },
+  { key: 'BLOOD_PRESSURE', label: '血压', unit: 'mmHg' },
+  { key: 'HEART_RATE', label: '心率', unit: 'bpm' },
+  { key: 'BLOOD_SUGAR', label: '血糖', unit: 'mmol/L' },
+  { key: 'BLOOD_OXYGEN', label: '血氧', unit: '%' },
+  { key: 'TEMPERATURE', label: '体温', unit: '℃' },
 ]
 
 function cardValue(key: string): string {
@@ -90,6 +113,7 @@ async function load() {
     if (res.data.code === 200) {
       health.value = res.data.data || null
       elderName.value = res.data.data?.elderName || ''
+      void refreshProgress()
       await nextTick()
       renderBpChart()
       renderSingleChart()
@@ -115,6 +139,7 @@ onMounted(() => {
   load()
   window.addEventListener('resize', handleResize)
 })
+onActivated(() => { void refreshProgress() })
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize)
   bpChart?.dispose()
@@ -124,22 +149,35 @@ onUnmounted(() => {
 
 <template>
   <div class="elder-home" v-loading="loading">
-    <div class="page-header">
-      <h2 class="page-title">
-        <el-icon><HomeFilled /></el-icon>
-        首页健康概览
-      </h2>
-    </div>
-
-    <div class="welcome">
-      <div class="welcome-title">您好，{{ elderName || '老人' }} 的健康概览</div>
-      <div class="welcome-sub">近 7 天健康数据趋势（模拟数据）</div>
-    </div>
+    <header class="family-home-heading">
+      <h1>家人概况</h1>
+      <p>{{ elderName || '当前照护对象' }}</p>
+    </header>
+    <section v-if="allowed('/care/alerts')" class="family-overview">
+      <h2>最新求助进度</h2>
+      <p v-if="progressFailed" role="status">求助进度暂时无法同步</p>
+      <template v-else-if="latestAlarm">
+        <p><strong>{{ alarmStatus }}</strong><span v-if="latestAlarm.responded_at && latestAlarm.ownerName"> · {{ latestAlarm.ownerName }}</span></p>
+        <p v-if="latestAlarm.eta && !latestAlarm.arrived_at">
+          {{ latestAlarm.serverTime && latestAlarm.eta <= latestAlarm.serverTime ? '尚未确认到场，原预计' : '陪护填写的预计到达' }} {{ stamp(latestAlarm.eta) }}
+        </p>
+        <DispatchPosition v-if="latestAlarm.dispatchLocation" :position="latestAlarm.dispatchLocation" />
+        <RouterLink :to="{ path: '/care/alerts', query: { id: latestAlarm.id } }">查看求助详情</RouterLink>
+      </template>
+      <p v-else>{{ progressBusy ? '正在查询' : '暂无求助记录' }}</p>
+    </section>
+    <section v-if="allowed('/care/visits')" class="family-overview">
+      <h2>日常照护</h2>
+      <div class="family-links">
+        <RouterLink :to="{ path: '/care/visits', query: { elderId: health?.elderId, view: 'today' } }">今日服务</RouterLink>
+        <RouterLink :to="{ path: '/care/visits', query: { elderId: health?.elderId, view: 'history' } }">服务照片与记录</RouterLink>
+      </div>
+    </section>
+    <h2 class="health-heading">健康数据 <small>模拟数据</small></h2>
 
     <!-- 指标卡片 -->
     <div class="cards">
       <div v-for="c in CARDS" :key="c.key" class="metric-card">
-        <div class="metric-icon">{{ c.icon }}</div>
         <div class="metric-label">{{ c.label }}</div>
         <div class="metric-value">{{ cardValue(c.key) }} <span class="metric-unit">{{ c.unit }}</span></div>
         <div class="metric-time">{{ cardTime(c.key) }}</div>
@@ -171,41 +209,15 @@ onUnmounted(() => {
   background: #f0f2f5;
   min-height: 100%;
 }
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 20px;
-}
-.page-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 22px;
-  font-weight: 700;
-  color: #1a1a1a;
-  margin: 0;
-}
-.page-title .el-icon {
-  font-size: 26px;
-  color: #409eff;
-}
-.welcome {
-  background: linear-gradient(120deg, #5aa9f7, #2f7fe0);
-  color: #fff;
-  border-radius: 12px;
-  padding: 20px 24px;
-  margin-bottom: 16px;
-}
-.welcome-title {
-  font-size: 20px;
-  font-weight: 600;
-}
-.welcome-sub {
-  margin-top: 4px;
-  font-size: 13px;
-  opacity: 0.9;
-}
+.family-home-heading h1 { margin: 0; font-size: 24px; color: #18334f; }
+.family-home-heading p { margin: 4px 0 12px; color: #41566e; font-size: 17px; }
+.family-overview { border: 1px solid #d9e3ee; border-radius: 8px; background: #fff; padding: 14px; margin: 0 0 10px; }
+.family-overview h2, .health-heading { font-size: 18px; margin: 0 0 8px; color: #18334f; }
+.family-overview p { margin: 5px 0; overflow-wrap: anywhere; }
+.family-overview a { display: inline-flex; align-items: center; min-height: 44px; color: #1b5290; font-weight: 650; }
+.family-links { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.health-heading { margin-top: 18px; }
+.health-heading small { margin-left: 4px; font-size: 13px; color: #4b5f76; font-weight: 500; }
 .cards {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
@@ -218,9 +230,6 @@ onUnmounted(() => {
   padding: 16px;
   text-align: center;
   box-shadow: 0 1px 6px rgba(0, 0, 0, 0.06);
-}
-.metric-icon {
-  font-size: 24px;
 }
 .metric-label {
   margin-top: 6px;
@@ -282,9 +291,19 @@ onUnmounted(() => {
     padding: 14px 8px;
   }
 }
-@media (max-width: 480px) {
-  .page-title {
-    font-size: 18px;
+
+@media (max-width: 768px) {
+  .elder-home { background: #eff6fb; }
+  .family-home-heading {
+    padding: 16px 18px; margin-bottom: 14px; border-radius: 18px;
+    background: linear-gradient(120deg, #183c63 0%, #266a9f 100%);
   }
+  .family-home-heading h1 { color: #fff; }
+  .family-home-heading p { margin: 6px 0 0; color: #e3f0fa; }
+  .family-overview { border-radius: 17px; border-color: #e1ebf3; margin-bottom: 12px; padding: 16px; box-shadow: 0 4px 16px rgba(27, 78, 119, 0.045); }
+  .metric-card { border: 1px solid #e1ebf3; border-radius: 13px; box-shadow: 0 3px 12px rgba(27, 78, 119, 0.045); }
+  .metric-label, .metric-unit, .metric-time { color: #536b84; }
+  .metric-value { color: #24435e; }
+  .chart-card { border: 1px solid #e1ebf3; border-radius: 17px; box-shadow: 0 4px 16px rgba(27, 78, 119, 0.045); }
 }
 </style>

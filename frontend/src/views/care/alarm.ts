@@ -1,4 +1,19 @@
+export interface DispatchPosition {
+  status: 'LIVE' | 'OFF' | 'LOCATING' | 'EXPIRED' | 'ENDED'
+  longitude?: number
+  latitude?: number
+  accuracyM?: number
+  updatedAt?: string
+  expiresAt?: string
+  coordinateSystem?: 'WGS84'
+}
+export interface NavigationDestination {
+  address: string
+  longitude?: number | null
+  latitude?: number | null
+}
 export interface Alarm {
+  voiceReports?: { transcript: string; created_at: string }[]
   id: string
   name?: string
   label: string
@@ -8,14 +23,20 @@ export interface Alarm {
   elder_id?: number
   workflow_node?: string
   business_source?: string
+  alert_type?: string
   description?: string
   location?: string
   contact_phone?: string
   contacts?: Array<{ name: string; relationship: string; phone: string }>
   response_due?: string
   ownerName?: string
+  ownerPhone?: string
   dispatch_version?: number
   eta?: string
+  eta_updated_at?: string
+  dispatchLocation?: DispatchPosition
+  destination?: NavigationDestination
+  canShareLocation?: boolean
   responded_at?: string
   departed_at?: string
   arrived_at?: string
@@ -80,6 +101,8 @@ export const sources: Record<string, string> = {
   CAMERA: '设备监测',
   SAMPLE: '样例分析',
   SOS: '家属求助',
+  RESIDENT_SOS: '老人本人求助',
+  RESIDENT_VOICE: '小夕语音求助',
   VISIT: '服务上报',
 }
 export function available(node?: string, canReview = false) {

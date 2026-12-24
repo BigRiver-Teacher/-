@@ -21,7 +21,13 @@ public class WorkCenter {
         var a=access.actor();var ids=new HashSet<>(access.ids(a));
         List<WorkItem> items=new ArrayList<>();
         if(!a.family()){
-            for(var row:access.db.queryForList("SELECT * FROM schedule_task WHERE is_deleted=0 AND business_type IS NULL")){
+            for(var row:access.db.queryForList("""
+                SELECT s.*,v.transcript AS voice_transcript FROM schedule_task s
+                LEFT JOIN resident_voice_request v ON v.task_id=s.id
+                WHERE s.is_deleted=0 AND s.business_type IS NULL
+                """)){
+                boolean voiceTask=str(row,"task_code").startsWith("VOICE-");
+                if(voiceTask && !a.manager() && !a.worker()) continue;
                 Long elder=(Long)row.get("elder_id");
                 boolean mine=number(row,"initiator_id")==a.id(), assigned=number(row,"handler_id")==a.id();
                 boolean original=number(row,"assigned_user_id")==a.id();
@@ -31,7 +37,8 @@ public class WorkCenter {
                 boolean closed=Set.of("completed","cancelled").contains(status);
                 boolean can=assigned || a.manager() || (row.get("handler_id")==null && (a.worker() || mine));
                 items.add(of("TASK",row.get("id"),elder,str(row,"elder_name"),status,closed?"日程已结束":"处理日程",
-                    time(row,"create_time"),closed?null:time(row,"task_date"),false,str(row,"trigger_reson"),can&&!closed,mine,assigned||original,closed&&assigned));
+                    time(row,"create_time"),closed?null:time(row,"task_date"),false,
+                    str(row,"trigger_reson")+(voiceTask?" · "+str(row,"voice_transcript"):""),can&&!closed,mine,assigned||original,closed&&assigned));
             }
         }
         // 未进入照护流程的告警直接交由管理端实时列表处理，不重复创建派单。

@@ -24,6 +24,7 @@ const ROLE_HOME: Record<string, string> = {
   caregiver: '/caregiver/workbench',
   supervisor: '/caregiver/workbench',
   elder: '/elder/home',
+  resident: '/resident',
 }
 
 const routes: RouteRecordRaw[] = [
@@ -37,6 +38,11 @@ const routes: RouteRecordRaw[] = [
       const role = localStorage.getItem('role') || 'admin'
       return ROLE_HOME[role] || '/home/management'
     },
+  },
+  {
+    path: '/mobile',
+    component: () => import('../views/MobilePreview.vue'),
+    meta: { title: '移动端演示', public: true },
   },
   {
     path: '/login',
@@ -78,7 +84,7 @@ const routes: RouteRecordRaw[] = [
     component: layout,
     meta: { roles: ['admin', 'staff'] },
     children: [
-      { path: 'management', component: () => import('../views/1management.vue'), meta: { title: '管理主页' } },
+      { path: 'management', component: () => import('../views/1management.vue'), meta: { title: '工作台' } },
       { path: 'warning', component: () => import('../views/2warning.vue'), meta: { title: '跌倒预警' } },
       { path: 'elder/base', component: () => import('../views/3elder/3-1base.vue'), meta: { title: '基础档案' } },
       { path: 'elder/gait', component: () => import('../views/3elder/3-2gait.vue'), meta: { title: '步态历史' } },
@@ -157,13 +163,18 @@ const routes: RouteRecordRaw[] = [
     redirect: '/elder/home',
     meta: { roles: ['elder'] },
     children: [
-      { path: 'home', component: () => import('../views/elder/ElderHome.vue'), meta: { title: '首页健康概览' } },
+      { path: 'home', component: () => import('../views/elder/ElderHome.vue'), meta: { title: '家人概况' } },
       { path: 'consult', component: () => import('../views/elder/ElderConsult.vue'), meta: { title: '在线咨询' } },
       { path: 'caregiver', component: () => import('../views/elder/ElderCaregiverChat.vue'), meta: { title: '联系陪护' } },
       { path: 'relation', component: () => import('../views/elder/ElderRelation.vue'), meta: { title: '我的护工与家人' } },
       { path: 'reminder', component: () => import('../views/elder/ElderReminder.vue'), meta: { title: '用药与日程提醒' } },
       { path: 'profile', component: () => import('../views/elder/ElderProfile.vue'), meta: { title: '个人档案' } },
     ],
+  },
+  {
+    path: '/resident',
+    component: () => import('../views/resident/ResidentHome.vue'),
+    meta: { title: '老人本人端', roles: ['resident'] },
   },
   {
     path: '/care', component: layout, redirect: '/care/work',
@@ -211,6 +222,8 @@ async function fetchProfile(token: string): Promise<UserInfoVO | null> {
 }
 
 router.beforeEach(async (to) => {
+  // This outer shell contains no user data. The framed application authenticates independently.
+  if (to.path === '/mobile') return
   const token = localStorage.getItem('token')
   if (!token) {
     verified = null
@@ -238,6 +251,7 @@ router.beforeEach(async (to) => {
   const role = verified.role
   const home = ROLE_HOME[role]
   if (to.path === '/' || to.path === '/home') return home
+  if (role === 'resident' && to.path !== home) return home
   // 按路由 meta.roles 拦截越权访问，重定向到本端首页
   const allowed = to.meta?.roles as string[] | undefined
   if (allowed && !allowed.includes(role)) return home

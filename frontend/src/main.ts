@@ -36,6 +36,9 @@ app.config.errorHandler = (err, _instance, info) => {
 // 其他窗口登出或切换账号时，销毁本窗口的旧页面缓存并重新校验身份。
 window.addEventListener('storage', (event) => {
   if (event.storageArea !== localStorage || (event.key !== 'token' && event.key !== null)) return
+  // The mobile demonstration shell only contains an iframe. Keep its URL in place
+  // when the framed app logs in or out; the framed app still handles storage changes.
+  if (router.currentRoute.value.path === '/mobile') return
   clearTabs()
   window.location.replace(localStorage.getItem('token') ? '/' : '/login')
 })

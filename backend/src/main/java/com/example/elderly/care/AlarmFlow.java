@@ -23,6 +23,7 @@ public class AlarmFlow implements WorkItem.Source {
     private final CareSettings settings;
     private final ApplicationEventPublisher events;
     private final TransactionTemplate tx;
+    private final DispatchLocation location;
     private static final Map<String,String> LABEL=Map.of("WAIT","待接单","VERIFY","核实中","HANDLE","处置中","REVIEW","待复核","FOLLOW","待回访","CLOSED","已归档");
     private static final Map<String,String> PUBLIC=Map.of("WAIT","已受理","VERIFY","核实中","HANDLE","应急处置中","REVIEW","已处置","FOLLOW","已处置","CLOSED","已完成");
     static String link(long id){return "/care/alerts?id="+id;}
@@ -62,7 +63,8 @@ public class AlarmFlow implements WorkItem.Source {
         check(enabled(),"智慧照护流程未启用");
         var start=now();
         var options=access.available(elder,start,start.plusSeconds(1));
-        long owner=options.stream().filter(r->number(r,"scheduled")==1 || number(r,"is_primary")==1)
+        boolean residentSource="RESIDENT_SOS".equals(source) || "RESIDENT_VOICE".equals(source);
+        long owner=options.stream().filter(r->number(r,"is_primary")==1 || (!residentSource && number(r,"scheduled")==1))
             .mapToLong(r->number(r,"user_id")).findFirst().orElse(0);
         if(a!=null && a.worker() && visitId!=null)owner=a.id();
         state(db.update("""
@@ -157,7 +159,7 @@ public class AlarmFlow implements WorkItem.Source {
                 access.dispatch("ALERT",id,version+1,owner,target,a,note);
                 db.update("""
                     UPDATE alert SET owner_user_id=?,dispatch_version=dispatch_version+1,dispatch_at=?,response_due=?,
-                    responded_at=NULL,departed_at=NULL,eta=NULL,arrived_at=NULL,handler=NULL,handler_id=NULL,escalated_at=NULL,
+                    responded_at=NULL,departed_at=NULL,eta=NULL,eta_updated_at=NULL,arrived_at=NULL,handler=NULL,handler_id=NULL,escalated_at=NULL,
                     handover_at=NULL,handover_note=NULL,transition_user=? WHERE id=?
                     """,decline?null:target,at,at.plusMinutes(settings.getResponseMinutes()),decline?null:a.id(),id);
                 next="WAIT";
@@ -171,13 +173,21 @@ public class AlarmFlow implements WorkItem.Source {
                 boolean depart=action.equals("DEPART") || (accept && Boolean.TRUE.equals(cmd.depart()));
                 state(!depart || row.get("departed_at")==null);
                 Integer mins=cmd.etaMinutes();
+                if(action.equals("ETA"))check(mins!=null && mins>0,"请明确预计到达分钟数");
                 check(arrive || mins==null || mins>0 && mins<=1440,"预计到达须在1至1440分钟内");
                 var eta=arrive?null:mins!=null?at.plusMinutes(mins):action.equals("DEPART")?time(row,"eta"):null;
                 if(accept){
                     next="VERIFY";
                     db.update("UPDATE alert SET responded_at=?,handler_id=?,handler=?,transition_user=NULL WHERE id=?",at,a.id(),a.name(),id);
+                    if(mins==null){
+                        if(note.isBlank()) note="未提供抵达时间，请主管协助核实";
+                        escalate(id,elder,next,"预计到场时间尚未确认",false,"ETA_PENDING");
+                    }
                 }
-                db.update("UPDATE alert SET eta=?,departed_at=COALESCE(departed_at,?),arrived_at=? WHERE id=?",eta,depart?at:null,arrive?at:null,id);
+                var etaUpdatedAt=eta==null?null:mins!=null?at:time(row,"eta_updated_at");
+                db.update("UPDATE alert SET eta=?,eta_updated_at=?,departed_at=COALESCE(departed_at,?),arrived_at=? WHERE id=?",
+                    eta,etaUpdatedAt,depart?at:null,arrive?at:null,id);
+                if(arrive)location.clear(id);
                 if(accept && (depart||arrive)){
                     logAction(id,a,action,next,note);action=arrive?"ARRIVE":"DEPART";
                 }
@@ -265,10 +275,51 @@ public class AlarmFlow implements WorkItem.Source {
             if(next.equals("REVIEW"))notices.managers(elder,"review:"+id+":"+count(id),"告警处置待复核",link(id),a.manager());
             if(closed)notices.family(elder,"closed:"+id,"紧急事件已完成",link(id));
         }
+        if((next.equals("WAIT") || next.equals("REVIEW") || next.equals("FOLLOW") || next.equals("CLOSED"))
+                && (!next.equals(node) || action.equals("TRANSFER") || action.equals("DECLINE")))location.clear(id);
         logAction(id,a,action,next,note);
-        if(Set.of("ACCEPT","DEPART","ARRIVE","ETA","TRANSFER","HANDOVER","APPROVE").contains(action))
-            notices.family(elder,"progress:"+id+":"+count(id),"应急进度已更新",link(id));
+        if(!next.equals("CLOSED") && Set.of("ACCEPT","DEPART","ARRIVE","ETA","TRANSFER","DECLINE","FALL","EMERGENCY","UNREACHABLE","HANDOVER","RESOLVE","APPROVE","RETURN").contains(action))
+            notifyFamilyProgress(id,elder,action);
         request.finish("OK");
+    }
+    private void notifyFamilyProgress(long id,long elder,String action){
+        var current=access.one("""
+            SELECT a.alert_type,a.eta,a.arrived_at,a.responded_at,a.workflow_node,u.real_name AS owner_name
+            FROM alert a LEFT JOIN user u ON u.id=a.owner_user_id WHERE a.id=?
+            """,id);
+        String owner=str(current,"owner_name");
+        if(owner.isBlank()) owner="陪护人员";
+        LocalDateTime eta=time(current,"eta");
+        String arrival=time(current,"arrived_at")!=null?"已确认到场":
+            eta==null?"预计到场时间待核实":
+            !eta.isAfter(now())?"预计时间已过，尚未确认到场":
+            "预计约"+Math.max(1,(Duration.between(now(),eta).getSeconds()+59)/60)+"分钟抵达（预计时间，非承诺）";
+        String title=switch(action){
+            case "ACCEPT" -> "陪护已确认接单";
+            case "DEPART" -> "陪护已出发";
+            case "ARRIVE" -> "陪护已到场";
+            case "ETA" -> "预计抵达时间已更新";
+            case "TRANSFER","DECLINE" -> "正在重新安排陪护";
+            case "FALL" -> "现场已核实发生跌倒";
+            case "EMERGENCY" -> "其他紧急事件已核实";
+            case "UNREACHABLE" -> "暂未取得联系，正在请求协助";
+            case "HANDOVER" -> "已登记现场交接结论";
+            case "RESOLVE" -> "现场处置已提交复核";
+            case "APPROVE" -> "复核完成，已安排回访";
+            case "RETURN" -> "已退回重新核实";
+            default -> "应急进度已更新";
+        };
+        String body=switch(action){
+            case "ACCEPT","DEPART","ARRIVE","ETA" -> owner+"："+title+"，"+arrival+"。";
+            case "TRANSFER","DECLINE" -> "正在重新安排响应人员，"+arrival+"。";
+            default -> title+"。";
+        };
+        if(Set.of("WAIT","VERIFY","HANDLE").contains(str(current,"workflow_node"))){
+            body += "FALL".equals(str(current,"alert_type"))
+                ? "如在现场，请先确认老人意识和呼吸，不要贸然扶起或搬动；意识不清、呼吸异常或伤情严重时立即拨打120，遵循急救人员指导，不要等待陪护。"
+                : "紧急情况请立即拨打120并遵循急救人员指导，不要等待陪护。";
+        }
+        notices.familyProgress(elder,"progress:"+id+":"+count(id),title,body,link(id));
     }
     private int count(long id){return db.queryForObject("SELECT COUNT(*) FROM alert_action_log WHERE alert_id=?",Integer.class,id);}
 
@@ -280,10 +331,12 @@ public class AlarmFlow implements WorkItem.Source {
         row.put("ownerName",owner.get("real_name"));row.put("serverTime",now());row.put("demo",settings.isDemo());
         row.put("canDispatch",a.privileged() && !node.equals("CLOSED"));
         if(a.family()){
+            boolean showPosition=row.get("archived_at")==null && DispatchLocation.enRouteScope(row) && location.canRead(a,elder);
             row.put("name",row.get("elder_name"));row.put("elderId",elder);row.put("label",PUBLIC.get(node));row.put("created",row.get("create_time"));
             row.put("id",String.valueOf(id));
             if(!node.equals("CLOSED"))row.put("ownerPhone",owner.get("phone"));
-            row.keySet().retainAll(Set.of("id","name","elderId","label","created","ownerName","ownerPhone","eta","arrived_at","responded_at","departed_at","serverTime","alert_time","demo"));
+            row.keySet().retainAll(Set.of("id","name","elderId","label","created","ownerName","ownerPhone","eta","eta_updated_at","arrived_at","responded_at","departed_at","serverTime","alert_time","alert_type","demo"));
+            if(showPosition)row.put("dispatchLocation",location.snapshot(id));
             row.put("progress",db.queryForList("SELECT public_text,create_time FROM alert_action_log WHERE alert_id=? AND public_text IS NOT NULL ORDER BY id",id));
             if(access.consent(elder,a.id(),"ADVICE") || access.consent(elder,a.id(),"MEDICAL") || access.consent(elder,a.id(),"CONFIRM"))
                 addCase(row,id);
@@ -293,6 +346,12 @@ public class AlarmFlow implements WorkItem.Source {
         row.put("id",String.valueOf(id));row.put("label",LABEL.get(node));
         row.put("canReview",a.manager()&&number(row,"resolved_by")!=a.id());
         row.put("canAct",true);
+        if(row.get("archived_at")==null && (DispatchLocation.canNavigate(a,row) || a.privileged()))
+            row.put("destination",location.destination(elder));
+        if(row.get("archived_at")==null && DispatchLocation.enRouteScope(row)){
+            if(a.worker())row.put("canShareLocation",true);
+            if(a.worker() || location.canRead(a,elder))row.put("dispatchLocation",location.snapshot(id));
+        }
         if(a.manager()){
             row.put("candidates",access.available(elder,now(),now().plusSeconds(1)));
             row.put("dispatches",db.queryForList("SELECT * FROM care_dispatch WHERE kind='ALERT' AND business_id=? ORDER BY version",id));
@@ -307,6 +366,7 @@ public class AlarmFlow implements WorkItem.Source {
                 """,elder));
         }
         row.put("timeline",db.queryForList("SELECT actor_name,action,node,note,create_time FROM alert_action_log WHERE alert_id=? ORDER BY id",id));
+        row.put("voiceReports",db.queryForList("SELECT transcript, created_at FROM resident_voice_request WHERE alert_id=? ORDER BY id DESC LIMIT 10",id));
         return row;
     }
 

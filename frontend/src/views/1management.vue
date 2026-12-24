@@ -1,58 +1,28 @@
 <template>
   <div class="management-page">
     <div class="page-header">
-      <div class="page-title">
-        <span class="title-icon">📊</span><span class="title-text">管理主页</span>
-      </div>
-      <div class="page-subtitle">欢迎来到朝夕护行管理系统</div>
+      <h1>管理工作台</h1>
+      <nav aria-label="工作台快捷入口">
+        <RouterLink v-if="canReadAlerts" to="/home/alert/list">全部告警</RouterLink>
+        <RouterLink v-if="canReadAlerts" :to="{ path: '/home/alert/list', query: { type: 'SOS' } }">呼叫预警</RouterLink>
+        <a href="#operations">运营统计</a>
+      </nav>
     </div>
 
     <!-- 统计卡片 -->
     <div class="stats-grid">
       <div v-for="card in visibleStats" :key="card.id" :style="{ '--card-width': card.colspan }">
-        <StatsCard
-          :icon-component="card.icon"
-          :value="card.value"
-          :label="card.name"
-          :icon-bg-color="card.color"
-          icon-color="#fff"
-          :change-value="card.changeValue"
-          :change-type="card.changeType"
-          :change-label="card.changeLabel"
-        />
+        <span>{{ card.name }}</span>
+        <strong>{{ card.value }}</strong>
+        <small v-if="card.changeLabel">{{ card.changeLabel }} {{ card.changeValue }}</small>
       </div>
     </div>
 
-    <!-- 快速跳转 + 欢迎卡片 -->
-    <div class="quick-section">
-      <div class="quick-left">
-        <div class="quick-title">快速跳转</div>
-        <div class="quick-grid">
-          <div
-            v-for="item in quickLinks"
-            :key="item.path"
-            class="quick-item"
-            @click="goTo(item.path)"
-          >
-            <span class="quick-name">{{ item.name }}</span>
-          </div>
-        </div>
-      </div>
-      <div class="quick-right">
-        <div class="welcome-card">
-          <div class="welcome-avatar"><el-avatar :size="48" :src="userPic" /></div>
-          <div class="welcome-info">
-            <div class="welcome-text">欢迎您登入</div>
-            <div class="welcome-name">{{ userDisplayName }}</div>
-            <div class="welcome-time">角色：{{ statusText(userRole, 'role') }}</div>
-          </div>
-          <el-button type="primary" size="small" @click="goToProfile">进入个人主页</el-button>
-        </div>
-      </div>
-    </div>
+    <Work v-if="menuStore.canUseWork" embedded />
 
     <!-- 图表区域 -->
-    <div class="chart-section">
+    <section id="operations" class="chart-section">
+      <h2>运营统计</h2>
       <div class="chart-row">
         <div class="chart-box">
           <div class="chart-header">
@@ -103,60 +73,30 @@
           </div>
         </div>
       </div>
-    </div>
+    </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { Link, Bell } from '@element-plus/icons-vue'
 import { ref, computed, onActivated, onDeactivated, onMounted, onUnmounted, nextTick } from 'vue'
-import { useRouter } from 'vue-router'
 import * as echarts from 'echarts'
 import type { EChartsOption } from 'echarts'
-import {
-  User,
-  Monitor,
-  Connection,
-  Warning,
-  Document,
-  Timer,
-  CircleCheck,
-  Clock,
-  StarFilled,
-} from '@element-plus/icons-vue'
 import { useDashboardStore } from '@/stores/dashboard'
 import { useStatsStore } from '@/stores/statsStore'
 import { useUserStore } from '@/stores/user'
 import { useNotificationStore } from '@/stores/notificationStore'
-import StatsCard from '@/components/StatsCard.vue'
-import { statusText } from '@/utils/statusText'
+import { useMenuStore } from '@/stores/menuStore'
+import { useRouter } from 'vue-router'
+import Work from './care/Work.vue'
 
+const menuStore = useMenuStore()
 const router = useRouter()
 const dashboardStore = useDashboardStore()
 const statsStore = useStatsStore()
 const userStore = useUserStore()
 const notificationStore = useNotificationStore()
-
-const userPic = computed(() => userStore.avatarUrl)
-
-const iconComponents: Record<string, any> = {
-  Link,
-  Bell,
-  User,
-  Monitor,
-  Connection,
-  Warning,
-  Document,
-  Timer,
-  CircleCheck,
-  Clock,
-  StarFilled,
-}
-
-const userDisplayName = computed(
-  () => userStore.userInfo?.realName || userStore.userInfo?.username || '管理员',
-)
-const userRole = computed(() => userStore.userInfo?.role || '系统管理员')
+const alertRoles = router.resolve('/home/alert/list').meta.roles as string[] | undefined
+const canReadAlerts = computed(() => alertRoles?.includes(userStore.userInfo?.role || '') ?? false)
 
 // 配置只决定展示，实时指标始终按 ID 从统计接口取值。
 const visibleStats = computed(() =>
@@ -166,7 +106,6 @@ const visibleStats = computed(() =>
       ...stat,
       ...card,
       value: stat?.value ?? '--',
-      icon: iconComponents[card.icon] || Document,
     }
   }),
 )
@@ -175,22 +114,6 @@ const visibleStats = computed(() =>
 const recentActivities = computed(() => {
   return notificationStore.notifications.slice(0, 8)
 })
-
-const quickLinks = [
-  { name: '老人详情', path: '/home/elder/base' },
-  { name: '跌倒预警', path: '/home/warning' },
-  { name: '专家咨询', path: '/home/expert' },
-  { name: '个人主页', path: '/home/profile' },
-  { name: '设备管理', path: '/home/device' },
-  { name: '人员管理', path: '/home/caregiver' },
-]
-
-function goTo(path: string) {
-  router.push(path)
-}
-function goToProfile() {
-  router.push('/home/profile')
-}
 
 // ===== 图表 =====
 const trendChartRef = ref<HTMLElement | null>(null)
@@ -423,140 +346,18 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.management-page {
-  padding: 20px;
-  background-color: #f0f2f5;
-  min-height: 100%;
-}
-.page-header {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-bottom: 20px;
-}
-.page-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.title-icon {
-  font-size: 24px;
-}
-.title-text {
-  font-size: 20px;
-  font-weight: 700;
-  color: #1a1a1a;
-}
-.page-subtitle {
-  font-size: 14px;
-  color: #999;
-  padding-left: 34px;
-}
-.stats-grid > div {
-  min-width: 0;
-  grid-column: span min(var(--card-width), var(--columns, 4));
-}
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
-  margin-bottom: 20px;
-}
-.quick-section {
-  display: flex;
-  gap: 16px;
-  margin-bottom: 20px;
-}
-.quick-left {
-  flex: 1;
-  background: #fff;
-  border-radius: 12px;
-  padding: 16px 20px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
-}
-.quick-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: #333;
-  margin-bottom: 12px;
-}
-.quick-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
-.quick-item {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 8px 12px;
-  background: #f5f7fa;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: all 0.3s;
-  border: 1px solid transparent;
-  height: 40px;
-}
-.quick-item:hover {
-  background: #e6f7ff;
-  border-color: #409eff;
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(64, 158, 255, 0.2);
-}
-.quick-name {
-  font-size: 14px;
-  color: #333;
-  font-weight: 500;
-}
-.quick-item:hover .quick-name {
-  color: #409eff;
-}
-.quick-right {
-  width: 280px;
-  flex-shrink: 0;
-}
-.welcome-card {
-  background: linear-gradient(135deg, #409eff, #337ecc);
-  border-radius: 12px;
-  padding: 20px 24px;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  box-shadow: 0 2px 12px rgba(64, 158, 255, 0.3);
-}
-.welcome-avatar {
-  margin-bottom: 8px;
-}
-.welcome-avatar :deep(.el-avatar) {
-  border: 2px solid rgba(255, 255, 255, 0.4);
-}
-.welcome-text {
-  font-size: 14px;
-  opacity: 0.85;
-}
-.welcome-name {
-  font-size: 18px;
-  font-weight: 600;
-  margin: 2px 0;
-}
-.welcome-time {
-  font-size: 12px;
-  opacity: 0.7;
-  margin-bottom: 8px;
-}
-.welcome-card .el-button {
-  background: rgba(255, 255, 255, 0.2);
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  color: #fff;
-  border-radius: 8px;
-  padding: 6px 16px;
-}
-.welcome-card .el-button:hover {
-  background: rgba(255, 255, 255, 0.3);
-}
+.management-page { min-height: 100%; padding: 20px; background: #f6f8fb; color: #17283d; }
+.page-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 16px; }
+.page-header h1 { font-size: 25px; margin: 0; }
+.page-header a { color: #24548f; }
+.page-header nav { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.stats-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-bottom: 18px; gap: 1px; overflow: hidden; background: #dce5ee; border: 1px solid #dce5ee; border-radius: 6px; }
+.stats-grid > div { min-width: 0; grid-column: span min(var(--card-width), var(--columns, 5)); display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; background: #fff; padding: 10px 14px; }
+.stats-grid strong { font-size: 22px; }
+.stats-grid small { color: #526177; }
+.chart-section { margin-top: 24px; }
+.chart-section h2 { margin: 0; font-size: 20px; }
+.chart-section .chart-box { box-shadow: none; border: 1px solid #dce5ee; border-radius: 6px; }
 .chart-section {
   display: flex;
   flex-direction: column;
@@ -663,71 +464,13 @@ onUnmounted(() => {
   font-size: 14px;
   padding: 20px 0;
 }
-@media (max-width: 1200px) {
-  .stats-grid {
-    --columns: 2;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .quick-section {
-    flex-direction: column;
-  }
-  .quick-right {
-    width: 100%;
-  }
-  .welcome-card {
-    flex-direction: row;
-    gap: 16px;
-    padding: 16px 20px;
-    justify-content: space-between;
-  }
-  .welcome-avatar {
-    margin-bottom: 0;
-  }
-}
-@media (max-width: 992px) {
-  .chart-row {
-    grid-template-columns: 1fr;
-  }
+@media (max-width: 1050px) {
+  .stats-grid { --columns: 2; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chart-row { grid-template-columns: 1fr; }
 }
 @media (max-width: 768px) {
-  .stats-grid {
-    --columns: 1;
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .quick-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-  .management-page {
-    padding: 12px;
-  }
-  .welcome-card {
-    flex-direction: column;
-    text-align: center;
-  }
-  .chart-container {
-    height: 180px;
-  }
-}
-@media (max-width: 480px) {
-  .quick-grid {
-    grid-template-columns: 1fr;
-  }
-  .title-text {
-    font-size: 18px;
-  }
-  .page-subtitle {
-    font-size: 13px;
-    padding-left: 0;
-  }
-  .chart-container {
-    height: 160px;
-  }
-  .activity-item {
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-  .activity-time {
-    margin-left: 18px;
-  }
+  .management-page { padding: 12px; }
+  .stats-grid > div { padding: 8px; }
+  .chart-container { height: 180px; }
 }
 </style>

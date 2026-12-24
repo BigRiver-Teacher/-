@@ -1,0 +1,2 @@
+# Optional CPU speech service. Install into the algorithm virtual environment.
+sherpa-onnx==2.0.4

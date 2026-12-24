@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref, watch, onBeforeUnmount, onDeactivated, onActivated } from 'vue'
+import { ref, watch, onBeforeUnmount, onDeactivated, onActivated, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import ManagementHeader from '@/components/ManagementHeader.vue'
 import WorkSummary from './WorkSummary.vue'
+const props = defineProps<{ embedded?: boolean }>()
 import {
   type Items,
   type WorkItem,
@@ -46,10 +47,12 @@ function sync(server: string) {
   now.value = Date.now() + offset
 }
 let ticker: ReturnType<typeof setInterval>
-onActivated(() => {
+function startClock() {
   clearInterval(ticker)
   ticker = setInterval(() => (now.value = Date.now() + offset), 1000)
-})
+}
+onMounted(startClock)
+onActivated(startClock)
 onDeactivated(() => clearInterval(ticker))
 onBeforeUnmount(() => clearInterval(ticker))
 let version = 0
@@ -117,8 +120,8 @@ async function decide(status: string) {
 }
 </script>
 <template>
-  <main class="care-page">
-    <ManagementHeader title="我的工作中心" icon="List">
+  <section :class="props.embedded ? 'work-embedded' : 'care-page'">
+    <ManagementHeader :title="props.embedded ? '今日事务与待办' : '我的工作中心'" icon="List">
       <el-button type="primary" plain :loading="busy" @click="refresh"
         ><el-icon><Refresh /></el-icon>刷新</el-button
       >
@@ -141,7 +144,7 @@ async function decide(status: string) {
       v-for="r in rows"
       :key="[r.type, r.id, r.node].join(':')"
       class="care-tile"
-      :class="{ emergency: r.urgent }"
+      :class="{ emergency: r.urgent && !props.embedded, 'work-urgent': r.urgent }"
     >
       <div>
         <small>{{ filters[r.type] }} · #{{ r.id }}</small>
@@ -193,5 +196,22 @@ async function decide(status: string) {
         ></template
       ></el-dialog
     >
-  </main>
+  </section>
 </template>
+
+<style scoped>
+.work-embedded { min-width: 0; }
+.work-embedded :deep(.care-panel), .work-embedded .care-tile {
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  box-shadow: none;
+  margin-bottom: 6px;
+}
+.work-embedded .work-urgent strong { color: #a12831; }
+.work-embedded .care-tile h3 { font-size: 15px; margin: 4px 0; }
+.work-embedded :deep(.stat-card) { border: 1px solid #e2e8f0; border-radius: 6px; box-shadow: none; padding: 10px; }
+.work-embedded :deep(.stat-icon) { display: none; }
+@media (min-width: 1051px) {
+  .work-embedded :deep(.care-kpis) { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+}
+</style>

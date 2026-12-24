@@ -483,6 +483,17 @@ const filterForm = reactive({
   status: '',
   dateRange: [],
 })
+let presetSos = false
+function applyAlertPreset() {
+  if (route.path !== '/home/alert/list') return
+  const sos = route.query.type === 'SOS'
+  if (sos || presetSos) {
+    filterForm.alertType = sos ? 'SOS' : ''
+    archived.value = false
+    currentPage.value = 1
+  }
+  presetSos = sos
+}
 
 const alertTypeOptions = computed(() => [
   { label: '全部', value: '' },
@@ -798,9 +809,11 @@ watch(refreshInterval, () => {
 // ===== 生命周期 =====
 onActivated(() => {
   if(route.query.id) archived.value=false
+  applyAlertPreset()
   initData()
   startAutoRefresh()
 })
+watch(() => route.query.type, applyAlertPreset)
 
 onDeactivated(() => {
   ++requestId

@@ -17,6 +17,18 @@ export interface WorkflowCommand {
   depart?: boolean
   retryAt?: string | null
 }
+export interface TravelSession {
+  sessionId: string
+  dispatchVersion: number
+}
+export interface TravelFix {
+  sessionId: string
+  dispatchVersion: number
+  longitude: number
+  latitude: number
+  accuracyM: number
+  measuredMs: number
+}
 export interface RiskNote {
   assessmentId: number
   opinion: string
@@ -117,4 +129,12 @@ export interface ConsentChange {
   item: string
   granted: boolean
   evidence: string
+}
+export interface ResidentHelpRequest {
+  requestId: string
+  elderId?: number
+}
+export interface ResidentVoiceRequest {
+  requestId: string
+  text: string
 }

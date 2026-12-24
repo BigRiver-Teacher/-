@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import CareList from './CareList.vue'
+import DispatchPosition from './DispatchPosition.vue'
+import DispatchTravel from './DispatchTravel.vue'
 import ManagementHeader from '@/components/ManagementHeader.vue'
 import type { WorkflowCommand } from './requests'
 import { computed, ref, watch } from 'vue'
@@ -66,9 +68,27 @@ async function load() {
   }
 }
 const title = family ? '求助进度' : '告警处置'
-const reminder = '遇到紧急情况，请先救助并及时联络。任何环节均可拨打 120。'
+const reminder = '紧急救助优先，不要等护工或填写表单后才求助。'
+const guidance = '如在现场，先确认意识和呼吸，不要贸然扶起或搬动老人。意识不清、呼吸异常或伤情严重时立即拨打 120，并遵循急救人员指导。不要等待陪护抵达。'
+const eventGuidance = computed(() => !detail.value?.alert_type || detail.value.alert_type === 'FALL' ? guidance : '紧急救助优先；危及生命或伤情严重时立即拨打120并遵循专业急救人员指导，不要等待陪护。')
+const guideUrl = 'https://ncncd.chinacdc.cn/xzzq/202409/t20240923_311832.htm'
+const assessment = ref({ consciousness: '', breathing: '', injury: '', emergencyCall: '' })
+const needsAssessment = computed(() => actions.value.some(a => a === 'FALL' || a === 'EMERGENCY'))
+const familyActive = computed(() => !['已完成', '已处置'].includes(detail.value?.label || ''))
+const familyDispatch = computed(() => {
+  const d = detail.value
+  if (!d) return ''
+  if (d.arrived_at) return (d.ownerName || '陪护人员') + ' 已确认到场'
+  if (!d.responded_at) return d.ownerName ? '已指派 ' + d.ownerName + '，等待确认接单' : '正在安排响应人员'
+  const who = d.ownerName || '陪护人员'
+  if (!d.eta) return who + ' 已接单，预计抵达时间待核实，可联系主管跟进'
+  const delta = Date.parse(d.eta) - Date.parse(d.serverTime || '')
+  if (!Number.isFinite(delta)) return who + ' 已接单，预计到达 ' + stamp(d.eta)
+  return delta <= 0 ? who + ' 已接单，预计时间已过，尚未确认到场' :
+    who + (d.departed_at ? ' 已出发' : ' 已接单') + '，预计约 ' + Math.ceil(delta / 60000) + ' 分钟抵达（非承诺）'
+})
 const showDetail = (id: string) => router.push({ path: '/care/alerts', query: { id } })
-const { refresh, failed, busy } = useRefresh(load)
+const { refresh, failed, busy } = useRefresh(load, 5000)
 watch(
   () => route.fullPath,
   () => {
@@ -76,6 +96,8 @@ watch(
     note.value = ''
     visit.value = undefined
     etaMinutes.value = undefined
+    etaMode.value = ''
+    assessment.value = { consciousness: '', breathing: '', injury: '', emergencyCall: '' }
     transferOwner.value = undefined
     severity.value = 'PENDING'
     void refresh()
@@ -84,20 +106,41 @@ watch(
 watch(page, load)
 async function act(action: string) {
   if (!detail.value || saving.value) return
-  if (!['ACCEPT', 'LINK'].includes(action) && !note.value.trim())
+  let submittedNote = note.value.trim()
+  let acceptedEta: number | undefined
+  if (action === 'ACCEPT') {
+    if (!etaMode.value) return ElMessage.warning('请明确预计到场情况')
+    if (etaMode.value === 'ETA') {
+      if (!etaMinutes.value || etaMinutes.value < 1) return ElMessage.warning('请填写预计到达分钟数')
+      acceptedEta = etaMinutes.value
+    } else if (etaMode.value === 'ONSITE') {
+      acceptedEta = 0
+    } else if (!submittedNote) {
+      return ElMessage.warning('请填写暂无法确定抵达时间的原因，主管将跟进')
+    }
+  }
+  if (action === 'FALL' || action === 'EMERGENCY') {
+    const a = assessment.value
+    if (!a.consciousness || !a.breathing || !a.injury || !a.emergencyCall)
+      return ElMessage.warning('请记录核实情况；未知可选待核实，紧急时请先求助')
+    submittedNote = ['现场核实（人工观察）', '意识：'+a.consciousness, '呼吸：'+a.breathing,
+      '伤情：'+a.injury, '120 联络：'+a.emergencyCall, submittedNote && '补充说明：'+submittedNote].filter(Boolean).join('；')
+  }
+  if (!['ACCEPT', 'LINK'].includes(action) && !submittedNote)
     return ElMessage.warning('请填写本次处理说明')
+  if (submittedNote.length > 1000) return ElMessage.warning('完整处理说明最多1000字，请精简补充说明')
   saving.value = true
   try {
     await post('/alert/' + detail.value.id + '/workflow', {
       action,
-      note: note.value,
+      note: submittedNote,
       expectedNode: node.value,
       expectedVersion: detail.value.dispatch_version,
       severity: action === 'FALL' ? severity.value : undefined,
       visitId: visit.value,
       ownerUserId: transferOwner.value || undefined,
-      depart: action === 'ACCEPT' && departOnAccept.value,
-      etaMinutes: action === 'ACCEPT' ? etaMinutes.value : undefined,
+      depart: action === 'ACCEPT' && etaMode.value !== 'ONSITE' && departOnAccept.value,
+      etaMinutes: action === 'ACCEPT' ? acceptedEta : undefined,
       requestId: requestId(),
     } satisfies WorkflowCommand)
     note.value = ''
@@ -110,6 +153,7 @@ async function act(action: string) {
 }
 const transferOwner = ref<number>()
 const etaMinutes = ref<number>()
+const etaMode = ref<'' | 'ETA' | 'ONSITE' | 'UNKNOWN'>('')
 const departOnAccept = ref(true)
 async function dispatchAction(action: 'DEPART' | 'ETA' | 'ARRIVE' | 'TRANSFER' | 'HANDOVER') {
   if (!detail.value || saving.value) return
@@ -243,8 +287,24 @@ async function dispatchAction(action: 'DEPART' | 'ETA' | 'ARRIVE' | 'TRANSFER' |
             ></small
           ></template
         >
-        <p>当前负责人 {{ detail.ownerName || '待指派' }}<span v-if="detail.responded_at"> · 已接单 {{ stamp(detail.responded_at) }}</span><span v-if="detail.departed_at"> · 已出发 {{ stamp(detail.departed_at) }}</span><span v-if="detail.arrived_at"> · 已到场 {{ stamp(detail.arrived_at) }}</span><span v-else-if="detail.eta"> · {{ detail.serverTime && detail.eta <= detail.serverTime ? '尚未确认到场，原预计' : '预计到达' }} {{ stamp(detail.eta) }}</span><span v-else-if="detail.responded_at"> · 预计到达时间待更新</span></p>
+        <p v-if="!family || !familyActive">当前负责人 {{ detail.ownerName || '待指派' }}<span v-if="detail.responded_at"> · 已接单 {{ stamp(detail.responded_at) }}</span><span v-if="detail.departed_at"> · 已出发 {{ stamp(detail.departed_at) }}</span><span v-if="detail.arrived_at"> · 已到场 {{ stamp(detail.arrived_at) }}</span><span v-else-if="detail.eta"> · {{ detail.serverTime && detail.eta <= detail.serverTime ? '尚未确认到场，原预计' : '预计到达' }} {{ stamp(detail.eta) }}</span><span v-else-if="detail.responded_at"> · 预计到达时间待更新</span></p>
+        <p v-if="detail.eta && !detail.arrived_at">
+          到达时间由陪护填写<span v-if="detail.eta_updated_at"> · 更新于 {{ stamp(detail.eta_updated_at) }}</span>
+        </p>
+        <DispatchPosition v-if="detail.dispatchLocation && !failed" :position="detail.dispatchLocation" />
         <el-button v-if="['admin','staff'].includes(role()) && ['FOLLOW','CLOSED'].includes(node) && detail.verified_as === 'FALL'" type="primary" link @click="router.push({ path: '/home/elder/fall-record', query: { elderId: detail.elder_id, alertId: detail.id } })">查看对应跌倒记录</el-button>
+      </section>
+      <section v-if="family && familyActive" class="care-panel urgent-family-card">
+        <h3>应急响应</h3>
+        <p class="family-response-status">{{ familyDispatch }}</p>
+        <p v-if="detail.ownerPhone">联系当前陪护：<a :href="detail.demo ? undefined : 'tel:' + detail.ownerPhone">{{ detail.ownerPhone }}</a></p>
+        <el-alert type="warning" :closable="false" show-icon :title="eventGuidance" />
+        <p class="guide-actions">
+          <el-button v-if="!detail.demo" type="danger" tag="a" href="tel:120">紧急情况拨打 120</el-button>
+          <el-tag v-else type="info">演示模式 · 不会拨打真实急救电话</el-tag>
+          <a :href="guideUrl" target="_blank" rel="noopener noreferrer">中国疾控中心 · 跌倒救助指引</a>
+        </p>
+        <small>预计到场时间仅供参考；出现危急情况请立即联系专业急救。</small>
       </section>
       <section v-if="family" class="care-panel">
         <h3>处理进度</h3>
@@ -254,6 +314,17 @@ async function dispatchAction(action: 'DEPART' | 'ETA' | 'ARRIVE' | 'TRANSFER' |
           </el-timeline-item>
         </el-timeline>
       </section>
+      <DispatchTravel
+        v-if="detail.destination || detail.canShareLocation"
+        :key="detail.id"
+        :id="detail.id"
+        :version="detail.dispatch_version"
+        :destination="detail.destination"
+        :can-share="detail.canShareLocation"
+        :worker="worker"
+        :can-configure="role() === 'admin' || role() === 'supervisor'"
+        @refresh="refresh"
+      />
       <section v-if="detail.case?.id" class="care-panel">
         <h3>后续照护档案</h3>
         <p>{{ detail.case.state === 'ARCHIVED' ? '照护已归档' : '照护进行中' }} · 计划版本 {{ detail.case.plan_version }}</p>
@@ -262,6 +333,51 @@ async function dispatchAction(action: 'DEPART' | 'ETA' | 'ARRIVE' | 'TRANSFER' |
       <div v-if="!family" class="care-grid">
         <section class="care-panel" v-if="node !== 'CLOSED' && detail.canAct">
           <h3>记录处置</h3>
+          <div v-if="needsAssessment" class="incident-checklist">
+            <el-alert type="warning" show-icon :closable="false" :title="eventGuidance" />
+            <p class="guide-actions">
+              <el-button v-if="!detail.demo" type="danger" tag="a" href="tel:120">紧急情况拨打 120</el-button>
+              <el-tag v-else type="info">演示模式 · 不会拨打真实急救电话</el-tag>
+              <a :href="guideUrl" target="_blank" rel="noopener noreferrer">急救指导来源</a>
+            </p>
+            <h4>现场核实清单（记录人工观察，不作医疗诊断）</h4>
+            <el-form label-position="top" class="assessment-grid">
+              <el-form-item label="意识">
+                <el-radio-group v-model="assessment.consciousness">
+                  <el-radio value="清醒">清醒</el-radio><el-radio value="意识不清或无反应">意识不清或无反应</el-radio><el-radio value="待核实">待核实</el-radio>
+                </el-radio-group>
+              </el-form-item>
+              <el-form-item label="呼吸">
+                <el-radio-group v-model="assessment.breathing">
+                  <el-radio value="正常">正常</el-radio><el-radio value="异常或未见正常呼吸">异常或未见正常呼吸</el-radio><el-radio value="待核实">待核实</el-radio>
+                </el-radio-group>
+              </el-form-item>
+              <el-form-item label="伤情观察">
+                <el-radio-group v-model="assessment.injury">
+                  <el-radio value="未观察到明显伤情">未观察到明显伤情</el-radio><el-radio value="明显或疑似严重伤情">明显或疑似严重伤情</el-radio><el-radio value="待核实">待核实</el-radio>
+                </el-radio-group>
+              </el-form-item>
+              <el-form-item label="120 联络情况">
+                <el-radio-group v-model="assessment.emergencyCall">
+                  <el-radio value="已拨打">已拨打</el-radio><el-radio value="已请他人拨打">已请他人拨打</el-radio><el-radio value="暂未拨打">暂未拨打</el-radio><el-radio value="待核实">待核实</el-radio>
+                </el-radio-group>
+              </el-form-item>
+            </el-form>
+            <el-alert v-if="assessment.consciousness==='意识不清或无反应' || assessment.breathing==='异常或未见正常呼吸' || assessment.injury==='明显或疑似严重伤情'" type="error" :closable="false" title="存在危急征象，请先拨打120并按急救人员指导处理，不要等表单填写完成。" show-icon />
+          </div>
+          <div v-if="worker && node==='WAIT'" class="response-options">
+            <h4>确认到场计划</h4>
+            <el-radio-group v-model="etaMode" class="eta-choices">
+              <el-radio value="ETA">预计抵达</el-radio>
+              <el-radio value="ONSITE">已在现场</el-radio>
+              <el-radio value="UNKNOWN">暂无法确定（主管跟进）</el-radio>
+            </el-radio-group>
+            <div v-if="etaMode==='ETA'" class="care-tools">
+              <el-input-number v-model="etaMinutes" :min="1" :max="1440" placeholder="分钟" /><span>分钟（预计）</span>
+            </div>
+            <el-checkbox v-if="etaMode && etaMode!=='ONSITE'" v-model="departOnAccept">接单并出发</el-checkbox>
+            <p v-if="etaMode==='UNKNOWN'">请在下方说明原因，接单后自动提醒主管核实。</p>
+          </div>
           <el-input
             v-model="note"
             style="margin: 14px 0"
@@ -287,10 +403,8 @@ async function dispatchAction(action: 'DEPART' | 'ETA' | 'ARRIVE' | 'TRANSFER' |
         </section>
         <section v-if="!family && detail.canAct && node !== 'CLOSED'" class="care-panel">
           <div v-if="worker && !detail.arrived_at && ['WAIT', 'VERIFY', 'HANDLE'].includes(node || '')" class="care-tools">
-            <el-input-number v-model="etaMinutes" :min="node === 'WAIT' ? 0 : 1" :max="1440" placeholder="预计分钟" />
-            <el-checkbox v-if="node === 'WAIT'" v-model="departOnAccept">接单并出发</el-checkbox>
-            <small v-if="node === 'WAIT'">填 0 表示已在现场，留空表示时间待定</small>
-            <el-button v-else :disabled="saving || !etaMinutes" @click="dispatchAction('ETA')">更新预计</el-button>
+            <el-input-number v-if="node !== 'WAIT'" v-model="etaMinutes" :min="1" :max="1440" placeholder="预计分钟" />
+            <el-button v-if="node !== 'WAIT'" :disabled="saving || !etaMinutes" @click="dispatchAction('ETA')">更新预计</el-button>
             <el-button v-if="node !== 'WAIT' && !detail.departed_at" :disabled="saving" @click="dispatchAction('DEPART')">记录出发</el-button>
             <el-button v-if="node !== 'WAIT'" :disabled="saving" @click="dispatchAction('ARRIVE')">确认到场</el-button>
           </div>
@@ -331,6 +445,12 @@ async function dispatchAction(action: 'DEPART' | 'ETA' | 'ARRIVE' | 'TRANSFER' |
           >
         </section>
         <section class="care-panel">
+          <div v-if="detail.voiceReports?.length">
+            <h3>老人语音转写</h3>
+            <p v-for="(report, index) in detail.voiceReports" :key="index">
+              {{ stamp(report.created_at) }} · {{ report.transcript }}
+            </p>
+          </div>
           <h3>处置时间轴</h3>
           <el-timeline style="padding: 20px 0 0 6px"
             ><el-timeline-item
@@ -347,3 +467,20 @@ async function dispatchAction(action: 'DEPART' | 'ETA' | 'ARRIVE' | 'TRANSFER' |
     >
   </main>
 </template>
+
+
+<style scoped>
+.urgent-family-card { border: 1px solid #f3d19e; background: #fffaf2; }
+.family-response-status { color: #24435d; font-size: 1.15rem; font-weight: 700; line-height: 1.6; }
+.guide-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0; }
+.guide-actions a { color: #2167af; text-decoration: underline; }
+.response-options, .incident-checklist { margin: 12px 0; padding: 12px; background: #f5f8fc; border-radius: 8px; }
+.eta-choices { display: flex; flex-wrap: wrap; }
+.assessment-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px 12px; }
+.assessment-grid :deep(.el-radio-group) { display: flex; flex-wrap: wrap; align-items: center; }
+.assessment-grid :deep(.el-radio) { margin-right: 12px; white-space: normal; height: auto; min-height: 32px; }
+@media (max-width: 768px) {
+  .assessment-grid { grid-template-columns: minmax(0,1fr); }
+  .eta-choices { display: grid; grid-template-columns: 1fr; }
+}
+</style>

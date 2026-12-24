@@ -5,6 +5,8 @@ import { ref, computed, watch, onActivated } from 'vue'
 import { get, post, residents, type Resident, stamp } from './api'
 import { items } from './visit'
 import { ElMessage } from 'element-plus'
+const locationItem = 'DISPATCH_LOCATION'
+const labels: Record<string, string> = { ...items, [locationItem]: '告警期间查看陪护位置' }
 interface Entry {
   id: number
   familyUserId: number
@@ -53,6 +55,7 @@ watch(elderId, () => {
   void load()
 })
 watch([family, item], () => (note.value = ''))
+watch(family, (id) => { if (!id && item.value === locationItem) item.value = 'MEAL' })
 void residents().then((list) => {
   rows.value = list
   elderId.value = list[0]?.id
@@ -97,7 +100,7 @@ async function change() {
           show-icon
           :closable="false"
           type="info"
-          title="先核实老人或监护人同意。拍摄与家属查看分别登记，默认关闭。"
+          title="先核实老人或监护人同意。拍摄、家属查看照片与告警位置分别登记，默认关闭。"
         />
         <el-form label-position="top"
           ><div class="consent-fields">
@@ -123,7 +126,9 @@ async function change() {
                   v-for="(label, k) in items"
                   :key="k"
                   :label="label"
-                  :value="k" /></el-select
+                  :value="k" />
+                <el-option v-if="family" :label="labels[locationItem]" :value="locationItem" />
+              </el-select
             ></el-form-item>
           </div>
           <el-form-item
@@ -151,7 +156,7 @@ async function change() {
           }}</template></el-table-column
         >
         <el-table-column label="服务项目" min-width="106"
-          ><template #default="{ row }">{{ items[row.item] }}</template></el-table-column
+          ><template #default="{ row }">{{ labels[row.item] }}</template></el-table-column
         >
         <el-table-column label="登记结果" width="94"
           ><template #default="{ row }"
@@ -167,7 +172,7 @@ async function change() {
     <template #cards>
       <section v-for="r in pageRows" :key="r.id" class="care-panel">
         <div class="care-line">
-          <h3>{{ items[r.item] }} · {{ scopeName(r.familyUserId) }}</h3>
+          <h3>{{ labels[r.item] }} · {{ scopeName(r.familyUserId) }}</h3>
           <el-tag :type="r.granted ? 'success' : 'danger'">{{
             r.granted ? '同意' : '撤回'
           }}</el-tag>

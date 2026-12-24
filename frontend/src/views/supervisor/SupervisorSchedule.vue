@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { getSupervisorMe, getSupervisorTeam, getSchedule, saveSchedule, deleteSchedule } from '@/api/supervisorPortal'
 import type { ScheduleItem, TeamMember } from '@/api/supervisorPortal'
 import StatsCard from '@/components/StatsCard.vue'
@@ -9,7 +9,9 @@ const community = ref('')
 const members = ref<TeamMember[]>([])
 const schedules = ref<ScheduleItem[]>([])
 const weekOffset = ref(0)
+const selectedDay = ref((new Date().getDay() + 6) % 7)
 const loading = ref(false)
+let loadSequence = 0
 
 const SHIFTS = [
   { value: 'MORNING', label: '早班', time: '08:00-12:00', color: '#67c23a' },
@@ -51,16 +53,15 @@ const weekDates = computed(() => {
   return arr
 })
 
-function fmtDate(d: Date) {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const dd = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${dd}`
-}
-
 function cellSchedule(caregiverId: number, date: string) {
   return schedules.value.find((s) => s.caregiverId === caregiverId && s.workDate === date)
 }
+const dayDate = computed(() => weekDates.value[selectedDay.value].date)
+const dayMembers = computed(() => members.value.map((member) => ({
+  member,
+  shift: cellSchedule(member.id, dayDate.value),
+})))
+const weekdays = ['一', '二', '三', '四', '五', '六', '日']
 
 // ===== 概览卡片统计 =====
 const stats = computed(() => {
@@ -74,6 +75,7 @@ const stats = computed(() => {
 })
 
 async function load() {
+  const current = ++loadSequence
   loading.value = true
   try {
     const [me, team, sch] = await Promise.all([
@@ -81,13 +83,17 @@ async function load() {
       getSupervisorTeam(),
       getSchedule(weekDates.value[0].date, weekDates.value[6].date),
     ])
+    if (current !== loadSequence) return
     community.value = me.data.data?.community || ''
     members.value = team.data.data?.members || []
     schedules.value = sch.data.data || []
   } catch {
-    ElMessage.error('加载排班数据失败')
+    if (current === loadSequence) {
+      schedules.value = []
+      ElMessage.error('加载排班数据失败')
+    }
   } finally {
-    loading.value = false
+    if (current === loadSequence) loading.value = false
   }
 }
 
@@ -142,9 +148,16 @@ async function submitEdit() {
 }
 
 async function removeSchedule(item: ScheduleItem) {
-  await deleteSchedule(item.id)
-  ElMessage.success('已删除')
-  await load()
+  const confirmed = await ElMessageBox.confirm('删除这条班次？', '删除排班', { type: 'warning' }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deleteSchedule(item.id)
+    ElMessage.success('已删除')
+    editVisible.value = false
+    await load()
+  } catch {
+    ElMessage.error('删除失败')
+  }
 }
 
 function prevWeek() {
@@ -223,6 +236,25 @@ onMounted(load)
           </template>
         </el-table-column>
       </el-table>
+      <div v-if="members.length" class="schedule-mobile">
+        <div class="schedule-days" aria-label="选择排班日期">
+          <button v-for="(day, index) in weekDates" :key="day.date" type="button"
+            :aria-pressed="index === selectedDay" @click="selectedDay = index">
+            <span>周{{ weekdays[index] }}</span>
+            <strong>{{ day.label }}</strong>
+          </button>
+        </div>
+        <div class="schedule-day-heading"><strong>{{ dayDate }}</strong><span>{{ dayMembers.filter(({ shift }) => shift).length }} 人已排班</span></div>
+        <button v-for="{ member, shift } in dayMembers" :key="member.id" type="button"
+          class="schedule-person" @click="openEdit(member, dayDate)">
+          <span class="schedule-person-info">
+            <strong>{{ member.name }}</strong>
+            <small v-if="shift?.startTime">{{ shift.startTime.slice(0, 5) }}–{{ shift.endTime?.slice(0, 5) }}</small>
+            <small v-else-if="shift?.note">{{ shift.note }}</small>
+          </span>
+          <span class="schedule-person-shift">{{ shift ? shiftLabel(shift.shift) : '添加班次' }} ›</span>
+        </button>
+      </div>
     </div>
 
     <div class="legend">
@@ -231,7 +263,7 @@ onMounted(load)
       </span>
     </div>
 
-    <el-dialog v-model="editVisible" :title="`排班 · ${editForm.caregiverName} · ${editForm.date}`" width="420px">
+    <el-dialog v-model="editVisible" class="care-overlay schedule-dialog" :title="`排班 · ${editForm.caregiverName} · ${editForm.date}`" width="min(460px, 92vw)">
       <el-form label-width="80px">
         <el-form-item label="班次">
           <el-radio-group v-model="editForm.shift">
@@ -243,6 +275,8 @@ onMounted(load)
         </el-form-item>
       </el-form>
       <template #footer>
+        <el-button v-if="cellSchedule(editForm.caregiverId, editForm.date)" type="danger" plain
+          :disabled="editing" @click="removeSchedule(cellSchedule(editForm.caregiverId, editForm.date)!)">删除班次</el-button>
         <el-button @click="editVisible = false">取消</el-button>
         <el-button type="primary" :loading="editing" @click="submitEdit">保存</el-button>
       </template>
@@ -394,9 +428,60 @@ onMounted(load)
   border-radius: 3px;
   display: inline-block;
 }
+.schedule-mobile { display: none; }
 @media (max-width: 768px) {
+  .supervisor-schedule { padding: 0; background: transparent; }
+  .page-header { flex-direction: column; align-items: stretch; gap: 12px; margin-bottom: 12px; }
+  .page-title { font-size: 20px; }
+  .week-nav { justify-content: space-between; gap: 4px; }
+  .week-nav .el-button { min-height: 42px; margin: 0; }
   .stats-grid {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
   }
+  .stats-grid :deep(.stat-card) { padding: 10px; min-width: 0; }
+  .schedule-card { padding: 12px; }
+  .schedule-table, .legend { display: none; }
+  .schedule-mobile { display: block; }
+  .schedule-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+  .schedule-days button {
+    display: grid;
+    align-content: center;
+    gap: 3px;
+    min-height: 48px;
+    border: 0;
+    border-radius: 9px;
+    background: #f4f7fb;
+    color: #526177;
+    font: inherit;
+    font-size: 10px;
+    padding: 2px;
+    cursor: pointer;
+  }
+  .schedule-days button[aria-pressed='true'] { background: #e4efff; color: #15529b; }
+  .schedule-day-heading { display: flex; justify-content: space-between; gap: 8px; color: #526177; margin: 16px 0 4px; font-size: 13px; }
+  .schedule-person {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    text-align: left;
+    width: 100%;
+    min-height: 57px;
+    gap: 8px;
+    padding: 8px 2px;
+    border: 0;
+    border-top: 1px solid #edf1f7;
+    background: white;
+    color: #1b2b44;
+    font: inherit;
+    cursor: pointer;
+  }
+  .schedule-person-info { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+  .schedule-person-info small { color: #526177; }
+  .schedule-person-shift { color: #15529b; background: #eef5ff; padding: 5px 8px; border-radius: 12px; white-space: nowrap; }
+  :global(.schedule-dialog .el-radio-group) { gap: 5px; }
+  :global(.schedule-dialog .el-dialog__footer) { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+  :global(.schedule-dialog .el-dialog__footer .el-button) { margin: 0; }
 }
 </style>

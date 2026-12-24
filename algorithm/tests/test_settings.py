@@ -22,6 +22,7 @@ class AlgorithmSettingsTests(unittest.TestCase):
         self.assertEqual(settings.task_timeout_seconds, 600)
         self.assertEqual(settings.yolo_model, "yolo11n-pose.pt")
         self.assertTrue(settings.stream_preload)
+        self.assertEqual(settings.stream_native_camera_indexes, ())
         self.assertTrue(settings.fast_hint_enabled)
         self.assertIn("http://localhost:5173", settings.cors_origins)
 
@@ -32,10 +33,19 @@ class AlgorithmSettingsTests(unittest.TestCase):
             settings = load_settings(env={"FALL_PORT": "8124", "FALL_API_KEY": " process-key "}, config_file=config)
             expected_model_dir = str(Path(tmp) / "models-from-file")
 
-        self.assertEqual(settings.model_dir, expected_model_dir)
+        self.assertEqual(Path(settings.model_dir), Path(expected_model_dir))
         self.assertEqual(settings.port, 8124)
         self.assertEqual(settings.confidence_threshold, 0.55)
         self.assertEqual(settings.api_key, "process-key")
+
+    def test_native_camera_indexes_are_explicit_and_bounded(self):
+        missing = Path("missing.env")
+        settings = load_settings(env={"FALL_STREAM_NATIVE_CAMERA_INDEXES": "1, 2,1"}, config_file=missing)
+        self.assertEqual(settings.stream_native_camera_indexes, (1, 2))
+        for value in ("21", "-1", "one"):
+            with self.subTest(value=value):
+                settings = load_settings(env={"FALL_STREAM_NATIVE_CAMERA_INDEXES": value}, config_file=missing)
+                self.assertEqual(settings.stream_native_camera_indexes, ())
 
     def test_invalid_numeric_values_fall_back_to_documented_defaults(self):
         settings = load_settings(env={

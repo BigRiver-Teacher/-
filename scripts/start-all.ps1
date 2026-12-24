@@ -256,6 +256,14 @@ if (-not $SkipAlgorithm) {
         } else {
             Write-Ok "Python $pythonExe"
         }
+        if (-not $SkipAlgoDemo) {
+            $video = Invoke-Native $pythonExe @('-c', 'import aiortc, av, aioice, OpenSSL')
+            if ($video.ExitCode -ne 0) {
+                Write-Warn2 "Python（$pythonExe）无法加载实时视频依赖，算法测试页的连续视频不可用"
+                Write-Host '       请将 algorithm\requirements.txt 中的实时视频依赖安装到上方 Python，然后重启算法服务。' -ForegroundColor Gray
+                Write-Host $video.Output -ForegroundColor DarkGray
+            }
+        }
     }
 }
 

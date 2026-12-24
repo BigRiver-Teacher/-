@@ -1,7 +1,80 @@
 from concurrent.futures import ThreadPoolExecutor
+import os
+import time
+from uuid import uuid4
 import care_suite as lab
 import check_repairs as client
 from check_alarm import create, step, detail
+
+
+def location(aid):
+    api = client.api
+    path = f'/alert/{aid}/dispatch-location'
+    session = dict(sessionId=str(uuid4()), dispatchVersion=1)
+    def fix(**changes):
+        return dict({**session, 'longitude': 115.12345, 'latitude': 28.12345,
+                     'accuracyM': 20, 'measuredMs': int(time.time()*1000)}, **changes)
+    api(8,'POST',path+'/start',session,403)
+    api(3,'POST',path+'/start',session,409)
+    step(aid,3,'ACCEPT',expectedVersion=1,etaMinutes=8)
+    assert detail(aid,4)['eta_updated_at']
+    assert api(3,'GET',path)['status']=='OFF'
+    for actor in (1,2,4,5,7,8):
+        api(actor,'GET',path,code=403)
+    api(3,'POST',path+'/start',session)
+    api(3,'POST',path+'/start',session)
+    assert api(6,'GET',path)['status']=='LOCATING'
+    api(3,'POST',path+'/fix',fix(accuracyM=501),400)
+    api(3,'POST',path+'/fix',fix(longitude=181),400)
+    api(3,'POST',path+'/fix',fix(measuredMs=int(time.time()*1000)-16000),400)
+    reading=fix()
+    api(3,'POST',path+'/fix',reading)
+    api(3,'POST',path+'/fix',reading)
+    api(3,'POST',path+'/fix',fix(measuredMs=reading['measuredMs']+1),429)
+    live=api(6,'GET',path)
+    assert live['status']=='LIVE' and live['coordinateSystem']=='WGS84' and live['longitude']==115.12345
+    assert live['accuracyM']==20 and live['updatedAt'] and live['expiresAt']
+    assert api(9,'GET',f'/resident/alerts/{aid}/dispatch-location')==live
+    assert api(9,'GET','/resident/home')['alert']['dispatchLocation']==live
+    api(10,'GET',f'/resident/alerts/{aid}/dispatch-location',code=403)
+    assert 'dispatchLocation' not in detail(aid,4)
+    consent=dict(elderId=920001,familyUserId=910004,item='DISPATCH_LOCATION',evidence='隔离演示授权')
+    api(6,'POST','/care/consents',dict(consent,granted=True))
+    assert detail(aid,4)['dispatchLocation']==live
+    api(6,'POST','/care/consents',dict(consent,granted=False))
+    api(4,'GET',path,code=403)
+    assert 'dispatchLocation' not in detail(aid,4)
+    lab.sql(f'UPDATE care_dispatch_location SET expires_at=DATE_SUB(NOW(),INTERVAL 2 SECOND) WHERE alert_id={aid}')
+    expired=api(6,'GET',path)
+    assert expired['status']=='EXPIRED' and expired.get('longitude') is None
+    api(3,'POST',path+'/fix',fix(),409)
+    ended_session=session.copy()
+    session['sessionId']=str(uuid4())
+    api(3,'POST',path+'/start',session)
+    api(3,'POST',path+'/fix',fix())
+    api(3,'POST',path+'/stop',ended_session)
+    assert api(6,'GET',path)['status']=='LIVE'
+    step(aid,6,'TRANSFER',ownerUserId=910008,expectedVersion=1)
+    assert lab.sql(f'SELECT COUNT(*) FROM care_dispatch_location WHERE alert_id={aid}')=='0'
+    api(3,'POST',path+'/fix',fix(),403)
+    step(aid,8,'ACCEPT',expectedVersion=2,depart=True,etaMinutes=7)
+    session.update(sessionId=str(uuid4()),dispatchVersion=2)
+    api(8,'POST',path+'/start',session)
+    api(8,'POST',path+'/fix',fix())
+    step(aid,8,'ARRIVE',expectedVersion=2)
+    assert api(6,'GET',path)['status']=='ENDED'
+    api(8,'POST',path+'/fix',fix(),409)
+    assert lab.sql(f'SELECT COUNT(*) FROM care_dispatch_location WHERE alert_id={aid}')=='0'
+    cancellation=create()
+    step(cancellation,3,'ACCEPT',expectedVersion=1,etaMinutes=7)
+    session.update(sessionId=str(uuid4()),dispatchVersion=1)
+    path=f'/alert/{cancellation}/dispatch-location'
+    api(3,'POST',path+'/start',session)
+    api(3,'POST',path+'/fix',fix())
+    step(cancellation,3,'FALSE_ALARM',expectedVersion=1)
+    assert api(6,'GET',path)['status']=='ENDED'
+    assert lab.sql(f'SELECT COUNT(*) FROM care_dispatch_location WHERE alert_id={cancellation}')=='0'
+    print('PASS: scope, consent grant/revoke, timestamp and accuracy limits, throttling, expiry, reassignment, cancellation and arrival')
 
 
 def visits():
@@ -49,10 +122,21 @@ def run():
         VALUES(940008,'测试代班',35,'CAREGIVER','13999940008','ACTIVE',NOW(),910008,'测试社区');
         INSERT INTO elder_caregiver(elder_id,elder_name,caregiver_id,caregiver_name,service_type,start_date,status,create_time,is_deleted)
         VALUES(920001,'E2E 南昌老人',940008,'测试代班','DAILY_CARE',NOW(),'ACTIVE',NOW(),0);
+        INSERT INTO user(id,username,password,real_name,role,status,phone,deleted)
+        SELECT 910009,'qa-location-resident',password,'测试老人甲','resident','active','13999910009',0 FROM user WHERE id=910004;
+        INSERT INTO user(id,username,password,real_name,role,status,phone,deleted)
+        SELECT 910010,'qa-location-resident2',password,'测试老人乙','resident','active','13999910010',0 FROM user WHERE id=910004;
+        INSERT INTO resident_account(user_id,elder_id) VALUES(910009,920001),(910010,920003);
     """)
     client.BASE=f'http://127.0.0.1:{lab.PORT}/api'
     server=lab.start('dispatch')
     try:
+        resident_b=client.requests.Session()
+        resident_b.trust_env=False
+        login=resident_b.post(client.BASE+'/auth/login',json={'phone':'13999910010','password':'123456'},timeout=10).json()
+        assert login['code']==200
+        resident_b.headers.update(Authorization='Bearer '+login['data']['token'])
+        client.sessions[10]=resident_b
         client.api(6,'PUT','/elder/920001/primary-caregiver',dict(caregiverId=940001))
         visits()
         aid=create()
@@ -82,6 +166,15 @@ def run():
         assert detail(aid,6)['workflow_node']=='FOLLOW'
         assert lab.sql(f'SELECT COUNT(*) FROM fall_record WHERE alert_id={aid}')=='1'
         print('OK dispatch race, stale requests, decline, escalation, unreachable to fall',aid)
+        location(create())
+        if os.getenv('CARE_RUN_PLAYWRIGHT')=='1':
+            from check_resident import exercise_browser
+            browser_alert = client.api(9,'POST','/resident/sos',dict(requestId=uuid4().hex))
+            step(browser_alert,3,'ACCEPT',expectedVersion=1,etaMinutes=8,depart=True)
+            client.api(6,'POST','/care/consents',dict(elderId=920001,familyUserId=910004,item='DISPATCH_LOCATION',
+                granted=True,evidence='隔离浏览器合成坐标演示'))
+            os.environ['ZX_DISPATCH_ALERT']=browser_alert
+            exercise_browser('dispatch-location.spec.ts')
     finally:
         server.terminate()
         server.wait(timeout=25)

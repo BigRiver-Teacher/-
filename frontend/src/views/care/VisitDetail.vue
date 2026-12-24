@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { VisitChange, VisitItem, VisitClock, Feedback, VisitNote, Observation } from './requests'
-import { ref, computed, onMounted, onBeforeUnmount, onDeactivated, onActivated } from 'vue'
+import { ref, computed, nextTick, onMounted, onBeforeUnmount, onDeactivated, onActivated } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRouter } from 'vue-router'
 import { get, post, role, manager, epoch, stamp, clock, changed, requestId } from './api'
@@ -41,6 +41,17 @@ const active = computed(() => !!v.value && openVisit(v.value.status)),
   late = computed(
     () => v.value && epoch(v.value.serverTime) + elapsed.value >= epoch(v.value.late_due),
   )
+const photoSection = ref<HTMLElement>()
+const hasPhotoPermission = computed(() => v.value?.items.some((item) => item.canCapture) ?? false)
+function showPhotoSection() {
+  photoSection.value?.scrollIntoView({ block: 'start' })
+  photoSection.value?.focus({ preventScroll: true })
+}
+async function checkInForPhotos() {
+  await save(base + '/checkins', { kind: 'IN', reason: reason.value })
+  await nextTick()
+  if (active.value) showPhotoSection()
+}
 const seconds = computed(() =>
   !v.value
     ? 0
@@ -278,7 +289,11 @@ const grade: Record<string, string> = {
         >查看关联告警 #{{ v.alert_id }}</el-button
       >
     </section>
-    <section v-if="v.canExecute && v.status === 'PLANNED'" class="care-panel">
+    <section v-if="v.canExecute && v.status === 'PLANNED'" class="care-panel visit-checkin">
+      <div>
+        <h3>到访打卡</h3>
+        <p>签到后即可在已授权的服务项目中拍照上传。</p>
+      </div>
       <el-input
         v-if="late"
         v-model="reason"
@@ -288,9 +303,16 @@ const grade: Record<string, string> = {
         type="primary"
         size="large"
         :loading="busy"
-        @click="save(base + '/checkins', { kind: 'IN', reason })"
-        >到达 · 时间签到</el-button
+        @click="checkInForPhotos"
+        >到达签到</el-button
       >
+    </section>
+    <section v-else-if="v.canExecute && active" class="care-panel visit-checkin">
+      <div>
+        <h3>拍照打卡</h3>
+        <p>{{ hasPhotoPermission ? '已签到，选择服务项目拍摄并上传。' : '当前项目暂无拍摄授权，请联系主管核对。' }}</p>
+      </div>
+      <el-button v-if="hasPhotoPermission" icon="Camera" type="primary" size="large" @click="showPhotoSection">去拍照</el-button>
     </section>
     <section v-if="family" class="care-panel">
       <h3>照护时间线</h3>
@@ -302,36 +324,17 @@ const grade: Record<string, string> = {
       </ol>
       <el-empty v-else description="暂无照护记录" :image-size="72" />
     </section>
-    <h3 style="margin-bottom: 12px">服务项目</h3>
+    <h3 ref="photoSection" class="visit-photo-heading" tabindex="-1">服务项目与照片</h3>
     <div class="care-grid">
       <section v-for="i in v.items" :key="i.item" class="care-panel">
         <div class="care-line">
           <h3>{{ items[i.item] }}</h3>
           <small>{{ stamp(i.recorded_at) }}</small>
         </div>
-        <template v-if="editing"
-          ><el-radio-group v-model="i.status"
-            ><el-radio v-for="(value, k) in results" :key="k" :value="k">{{
-              value
-            }}</el-radio></el-radio-group
-          >
-          <el-input
-            v-model="i.note"
-            type="textarea"
-            :placeholder="i.status === 'DONE' ? '服务内容、反馈或建议' : '请说明原因'"
-            maxlength="1000" />
-          <div class="care-tools">
-            <el-button type="primary" :disabled="busy || !validItem(i)" @click="record(i)"
-              >保存项目</el-button
-            >
-            <Capture
-              v-if="!i.tasks?.length && canPhotograph(v.status, i)"
-              :id="v.id"
-              :item="i.item"
-              @saved="load(true)"
-            /></div
-        ></template>
-        <p v-else>{{ results[i.status] || '待记录' }}　{{ i.note }}</p>
+        <div v-if="editing && active && !i.tasks?.length" class="care-tools visit-photo-action">
+          <Capture v-if="canPhotograph(v.status, i)" :id="v.id" :item="i.item" @saved="load(true)" />
+          <small v-else>本项目暂无拍摄授权</small>
+        </div>
         <div v-if="i.photos?.length" class="care-tools">
           <PrivateImage v-for="p in i.photos" :id="p.id" :key="p.id" />
         </div>
@@ -348,10 +351,11 @@ const grade: Record<string, string> = {
                   item="CLEAN"
                   :task-id="task.id"
                   :phase="phase"
-                  @saved="load()"
+                  @saved="load(true)"
                 />
               </div>
             </div>
+            <small v-if="editing && active && !i.canCapture">本项目暂无拍摄授权</small>
             <div v-if="task.photos?.length" class="care-tools">
               <span v-for="photo in task.photos" :key="photo.photoId" class="evidence-thumb">
                 {{ photo.phase === 'BEFORE' ? '前照' : '后照' }} · {{ stamp(photo.captured_at) }}
@@ -375,6 +379,17 @@ const grade: Record<string, string> = {
             <p v-else-if="task.result">{{ results[task.result] || task.result }} · {{ task.note }}</p>
           </article>
         </div>
+        <template v-if="editing">
+          <el-radio-group v-model="i.status">
+            <el-radio v-for="(value, k) in results" :key="k" :value="k">{{ value }}</el-radio>
+          </el-radio-group>
+          <el-input v-model="i.note" type="textarea"
+            :placeholder="i.status === 'DONE' ? '服务内容、反馈或建议' : '请说明原因'" maxlength="1000" />
+          <div class="care-tools">
+            <el-button type="primary" :disabled="busy || !validItem(i)" @click="record(i)">保存项目</el-button>
+          </div>
+        </template>
+        <p v-else>{{ results[i.status] || '待记录' }}　{{ i.note }}</p>
       </section>
     </div>
     <section class="care-panel" v-if="editing || v.observation.mental">
@@ -494,6 +509,15 @@ const grade: Record<string, string> = {
   </template>
 </template>
 <style scoped>
+.visit-checkin { background: #f2f7ff; border: 1px solid #dce8f9; }
+.visit-checkin h3 { margin: 0; color: #1d385e; }
+.visit-checkin p { margin: 5px 0 12px; color: #50647e; }
+.visit-checkin .el-input { margin-bottom: 8px; }
+.visit-photo-heading { margin: 18px 0 12px; scroll-margin-top: 10px; }
+.visit-photo-action { margin: 10px 0; }
+@media (max-width: 768px) {
+  .visit-checkin > .el-button { width: 100%; margin: 0; }
+}
 .events {
   padding: 0;
   margin: 18px 0 0 8px;

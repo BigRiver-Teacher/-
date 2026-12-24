@@ -7,6 +7,7 @@ import lombok.Data;
 @Data
 @Schema(description = "用户保存请求")
     public class UserSaveDTO {
+    private Long residentElderId;
     @Schema(description = "主键ID")
     private Long id;
     @Schema(description = "账号")

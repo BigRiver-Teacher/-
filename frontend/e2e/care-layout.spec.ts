@@ -153,6 +153,20 @@ test('家属服务时间线和呼叫确认', async ({ page }) => {
   await page.getByRole('button', { name: '取消' }).click()
 })
 
+test('主管手机排班可按日查看并打开班次编辑', async ({ page }) => {
+  await login(page, 6)
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto(frontend + '/supervisor/schedule')
+  const days = page.locator('.schedule-days')
+  await expect(days.getByRole('button')).toHaveCount(7)
+  await days.getByRole('button').last().click()
+  await expect(days.getByRole('button').last()).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.schedule-table')).toBeHidden()
+  await page.locator('.schedule-person').first().click()
+  await expect(page.getByRole('dialog', { name: /排班/ })).toBeVisible()
+  await checkWidth(page)
+})
+
 test('主责列表切换视口后保留页码，筛选回到第一页', async ({ page }) => {
   await login(page, 1)
   const data = Array.from({ length: 23 }, (_, i) => ({
@@ -244,14 +258,15 @@ test('护工双端、主管、家属从建警到接单、改时与到场自动�
     const second = await create()
     await expect(desktop.locator('.care-alert-count')).toContainText('待接 2')
     await expect(notice(mobile, second)).toHaveCount(1)
-    await mobile.getByPlaceholder('预计分钟').fill('8')
+    await mobile.getByText('预计抵达', { exact: true }).click()
+    await mobile.getByPlaceholder('分钟', { exact: true }).fill('8')
     const accepted = mobile.waitForResponse(r => r.url().endsWith('/' + first + '/workflow'))
     await mobile.getByRole('button', { name: '确认接单' }).click()
     expect((await (await accepted).json()).code).toBe(200)
     const responseTime = Date.now()
     await Promise.all(pages.map(async (page, i) => {
       await expect(page.locator('.care-page')).toContainText('已出发', { timeout: 3000 })
-      await expect(page.locator('.care-page')).toContainText('预计到达')
+      await expect(page.locator('.care-page')).toContainText(/预计(?:到达|约\s*\d+\s*分钟抵达)/)
       console.log('接单响应到显示', widths[i], Date.now() - responseTime, 'ms')
     }))
     await expect(desktop.locator('.care-alert-count')).toContainText('待接 1 · 处理中 1')
@@ -340,25 +355,44 @@ test('模拟取景拒绝、重拍、上传回执丢失和替换', async ({page})
   expect(id).toBeTruthy()
   const path=backend+'/api/care/visits/'+id
   const headers={Authorization:'Bearer '+worker}
-  expect((await (await page.request.post(path+'/checkins',{headers,data:{kind:'IN'}})).json()).code).toBe(200)
   await page.goto(frontend+'/care/visits?id='+id)
+  const nav = page.getByRole('navigation', { name: '底部主导航' })
+  await expect(nav.getByRole('button', { name: '上门服务' })).toHaveAttribute('aria-current', 'page')
+  const bottom = await nav.boundingBox()
+  expect(Math.round(bottom!.y + bottom!.height)).toBe(812)
+  await page.getByRole('button', { name: '到达签到', exact: true }).click()
+  await expect(page.getByRole('button', { name: '去拍照', exact: true })).toBeVisible()
   const open=page.getByText('拍劳动前照',{exact:true})
   await open.click({timeout:7000})
   await expect(page.getByText(/无法使用相机/)).toBeVisible()
-  await open.click()
   const dialog=page.getByRole('dialog',{name:'仅拍摄服务内容'})
+  await expect(dialog.getByRole('button', { name: '打开系统相机' })).toBeVisible()
+  const nativeImage = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 320
+    canvas.height = 240
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#2173ce'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    return canvas.toDataURL('image/png').split(',')[1]
+  })
+  await dialog.locator('input[capture="environment"]').setInputFiles({
+    name: 'mobile-photo.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(nativeImage, 'base64'),
+  })
+  await expect(dialog.getByAltText('待上传照片')).toBeVisible()
+  await expect(dialog).toContainText('模拟取景 · 劳动前')
   const shoot=async()=>{
     await expect.poll(()=>dialog.locator('video').evaluate((video:HTMLVideoElement)=>video.videoWidth)).toBe(320)
     await dialog.getByText('拍照',{exact:true}).click()
     await expect(dialog.getByAltText('待上传照片')).toBeVisible()
     await expect(dialog).toContainText('模拟取景 · 劳动前')
   }
-  await shoot()
-  await dialog.getByText('重拍').click()
-  await shoot()
   await page.route('**/care/photos',async route=>{
     const saved=await route.fetch()
-    expect((await saved.json()).code).toBe(200)
+    const result = await saved.json()
+    expect(result.code, result.message).toBe(200)
     await route.abort('failed')
   },{times:1})
   await dialog.getByText('确认上传').click()
@@ -368,6 +402,8 @@ test('模拟取景拒绝、重拍、上传回执丢失和替换', async ({page})
   const before=await photos()
   expect(before).toHaveLength(1)
   await page.getByText('替换照片').click()
+  await shoot()
+  await dialog.getByText('重拍').click()
   await shoot()
   await dialog.getByPlaceholder('填写替换原因').fill('模拟重新取景')
   await dialog.getByText('确认上传').click()

@@ -38,7 +38,7 @@ public class UserServiceImpl implements UserService {
     private final PasswordEncoder passwordEncoder;
     private final AdminAudit audit;
     private final JdbcTemplate db;
-    private static final List<String> ROLES=List.of("admin","staff","expert","supervisor","caregiver","elder");
+    private static final List<String> ROLES=List.of("admin","staff","expert","supervisor","caregiver","elder","resident");
 
     public Map<String, Object> options() {
         return Map.of("roles", ROLES, "assignable", assignable(), "communities", db.queryForList("""
@@ -167,6 +167,15 @@ public class UserServiceImpl implements UserService {
     @Transactional
     public Result<Long> add(UserSaveDTO dto) {
         validate(dto);
+        if ("resident".equals(dto.getRole())) {
+            Long elderId=dto.getResidentElderId();
+            if (elderId==null || db.queryForList("SELECT id FROM elder WHERE id=? AND deleted=0 FOR UPDATE",elderId).isEmpty())
+                throw new BusinessException(400,"请选择有效的老人档案编号");
+            if (!db.queryForList("SELECT user_id FROM resident_account WHERE elder_id=?",elderId).isEmpty())
+                throw new BusinessException(409,"此老人已有本人账号");
+        } else if (dto.getResidentElderId()!=null) {
+            throw new BusinessException(400,"本人档案仅可绑定到老人本人账号");
+        }
         LambdaQueryWrapper<User> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(User::getAccount,dto.getAccount()).or().eq(User::getPhone,dto.getAccount()).last("LIMIT 1");
         User exist = userMapper.selectOne(wrapper);
@@ -187,6 +196,10 @@ public class UserServiceImpl implements UserService {
             throw new BusinessException(400,"请设置至少6个字符且不超过72字节的密码");
         user.setPassword(passwordEncoder.encode(dto.getPassword()));
         if(userMapper.insert(user)!=1) throw new BusinessException(500,"新账号写入失败");
+        if ("resident".equals(dto.getRole())) {
+            db.update("INSERT INTO resident_account(user_id,elder_id) VALUES(?,?)",user.getId(),dto.getResidentElderId());
+            audit.record("账号权限","INSERT","绑定本人账号 #"+user.getId()+" 到老人档案 #"+dto.getResidentElderId());
+        }
         audit.record("账号权限","INSERT","创建 #"+user.getId()+" 角色 "+dto.getRole());
         return Result.success(user.getId());
     }
@@ -200,6 +213,9 @@ public class UserServiceImpl implements UserService {
         }
         checkTarget(user);
         validate(dto);
+        if (dto.getResidentElderId()!=null || (!user.getRole().equals(dto.getRole()) &&
+                ("resident".equals(user.getRole()) || "resident".equals(dto.getRole()))))
+            throw new BusinessException(400,"本人账号角色和档案绑定仅在新建时设置");
         user.setRealName(dto.getName());
         user.setRole(dto.getRole());
         user.setCommunity(dto.getCommunity()==null?"":dto.getCommunity());

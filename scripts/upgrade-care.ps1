@@ -39,7 +39,7 @@ try {
     $review=Invoke-CareSql "SELECT i.id,COUNT(*) FROM intervention i JOIN intervention_record r ON r.intervention_id=i.id WHERE LOWER(i.status)='pending' GROUP BY i.id ORDER BY i.id;"
     foreach ($row in $review) { Write-Host "Manual review required (pending plan ID / record count): $row" }
     if(!$Apply){Write-Host 'Preflight complete (read-only). Back up database and private files, stop writes, then use -Apply.';return}
-    foreach($name in '001_repairs.sql','002_care.sql','003_scope.sql','004_alert_archive.sql','005_admin_system.sql','006_device_and_history.sql','007_custom_scope.sql','008_preference_capacity.sql','009_intervention.sql','010_delivery.sql','011_mobile.sql'){
+    foreach($name in '001_repairs.sql','002_care.sql','003_scope.sql','004_alert_archive.sql','005_admin_system.sql','006_device_and_history.sql','007_custom_scope.sql','008_preference_capacity.sql','009_intervention.sql','010_delivery.sql','011_mobile.sql','012_resident.sql','013_resident_voice.sql','014_dispatch_location.sql'){
         $sql=[IO.File]::ReadAllText((Join-Path $dir $name),[Text.Encoding]::UTF8)
         if($sql -match '(?im)^\s*(USE|DROP|DELETE|TRUNCATE|INSERT|UPDATE|CREATE\s+DATABASE)\b'){throw "Unexpected statement in $name"}
         Write-Host "Applying $name"

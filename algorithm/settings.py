@@ -94,6 +94,7 @@ class AlgorithmSettings:
     live_max_queue_age_ms: float = 6000.0
     stream_preload: bool = True
     camera_index: int = 0
+    stream_native_camera_indexes: tuple[int, ...] = ()
     stream_width: int = 640
     stream_height: int = 480
     stream_analysis_fps: float = 12.0
@@ -193,6 +194,14 @@ def load_settings(*, env: Mapping[str, str] | None = None, config_file: str | Pa
     output_dir = Path(value("FALL_OUTPUT_DIR", "outputs"))
     if not output_dir.is_absolute():
         output_dir = path.parent / output_dir
+    native_indexes = value("FALL_STREAM_NATIVE_CAMERA_INDEXES", "")
+    try:
+        indexes = tuple(sorted({int(index) for index in native_indexes.split(",")})) if native_indexes else ()
+        if any(index < 0 or index > 20 for index in indexes):
+            raise ValueError
+    except ValueError:
+        logger.warning("Invalid FALL_STREAM_NATIVE_CAMERA_INDEXES; expected comma-separated indexes from 0 to 20")
+        indexes = ()
     settings = AlgorithmSettings(
         model_dir=str(model_dir.resolve()),
         yolo_model=value("FALL_YOLO_MODEL", "yolo11n-pose.pt"),
@@ -216,6 +225,7 @@ def load_settings(*, env: Mapping[str, str] | None = None, config_file: str | Pa
         task_timeout_seconds=integer("FALL_TASK_TIMEOUT_SECONDS", 600, 1),
         stream_preload=boolean("FALL_STREAM_PRELOAD", True),
         camera_index=integer("FALL_CAMERA_INDEX", 0, 0, 20),
+        stream_native_camera_indexes=indexes,
         stream_width=integer("FALL_STREAM_WIDTH", 640, 160, 1920),
         stream_height=integer("FALL_STREAM_HEIGHT", 480, 120, 1080),
         stream_analysis_fps=number("FALL_STREAM_ANALYSIS_FPS", 12.0, 8.0, 30.0),

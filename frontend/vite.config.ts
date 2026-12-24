@@ -117,7 +117,7 @@ function videoRegistryGuard(): Plugin {
 export default defineConfig({
   plugins: [
     vue(),
-    vueDevTools(),
+    ...(process.env.ZX_VUE_DEVTOOLS === '1' ? [vueDevTools()] : []),
     videoRegistryGuard(),
     // main.ts 已全量引入 Element Plus 样式，避免懒加载每个组件时再生成样式依赖。
     AutoImport({

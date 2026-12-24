@@ -68,6 +68,8 @@ const wire = {
   Long: 'number',
   Integer: 'number',
   int: 'number',
+  Double: 'number',
+  UUID: 'string',
   boolean: 'boolean',
   Boolean: 'boolean',
   String: 'string',

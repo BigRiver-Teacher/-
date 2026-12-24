@@ -94,7 +94,7 @@ class CameraSession:
         self.first_frame = threading.Event()
         self.condition = threading.Condition()
         self.ring = FrameRing(max_bytes=min(128 * 1024 * 1024,
-            int(config['width'] * config['height'] * 3 * (config['capture_fps'] * 2.5 + 2))))
+            int(config['width'] * config['height'] * 3 * ((config['capture_fps'] or config['output_fps']) * 2.5 + 2))))
         self.results = deque(maxlen=160)
         self.pending = None
         self.threads = []
@@ -114,7 +114,7 @@ class CameraSession:
         self.display_analysis_state = 'warming'
         self.analysis_times = deque(maxlen=180)
         self.first_frame_wait_ms = None
-        self.device_fps = 0
+        self.device_fps = None
         self.rtp_origin = None
         self.output_gap_ms = 0
         self.peer_closed = threading.Event()
@@ -147,10 +147,15 @@ class CameraSession:
         try:
             if not cap.isOpened():
                 raise RuntimeError('Cannot open configured camera')
-            cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.config['width'])
-            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.config['height'])
-            cap.set(cv2.CAP_PROP_FPS, self.config['capture_fps'])
-            self.device_fps = cap.get(cv2.CAP_PROP_FPS)
+            native = self.config.get('native_camera_format', False)
+            max_width, max_height = self.config['width'], self.config['height']
+            if not native:
+                cap.set(cv2.CAP_PROP_FRAME_WIDTH, max_width)
+                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, max_height)
+                cap.set(cv2.CAP_PROP_FPS, self.config['capture_fps'])
+            reported = cap.get(cv2.CAP_PROP_FPS)
+            if reported is not None and math.isfinite(reported) and reported > 0:
+                self.device_fps = reported
             grid = -1
             while not self.stop_event.is_set():
                 ok, pixels = cap.read()
@@ -159,6 +164,14 @@ class CameraSession:
                     break
                 if not ok or pixels is None:
                     raise RuntimeError('Camera read failed')
+                if native:
+                    height, width = pixels.shape[:2]
+                    self.config['source_width'], self.config['source_height'] = width, height
+                    scale = min(max_width / width, max_height / height)
+                    # Keep large native frames from exhausting the delayed playback buffer.
+                    if scale < 1:
+                        pixels = cv2.resize(pixels, (max(1, round(width * scale)), max(1, round(height * scale))),
+                                            interpolation=cv2.INTER_AREA)
                 if self.origin_ns is None:
                     self.origin_ns = now
                     self.config['height'], self.config['width'] = pixels.shape[:2]
@@ -337,11 +350,12 @@ class CameraStreamService:
                 pipeline = self.service.ensure_live_pipeline()
                 if not self.service.stream_warmed:
                     self.service.warm_stream()
-                config = {'camera_index': int(camera_index if camera_index is not None else
-                            self.settings.camera_index),
+                index = int(self.settings.camera_index if camera_index is None else camera_index)
+                native = index in self.settings.stream_native_camera_indexes
+                config = {'camera_index': index, 'native_camera_format': native,
                     'width': self.settings.stream_width,
                     'height': self.settings.stream_height,
-                    'capture_fps': 30, 'output_fps': 30,
+                    'capture_fps': None if native else 30, 'output_fps': 30,
                     'analysis_fps': self.settings.stream_analysis_fps,
                     'display_delay_ms': self.settings.stream_delay_ms}
                 if not (0 <= config['camera_index'] <= 20 and 160 <= config['width'] <= 1920

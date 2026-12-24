@@ -27,12 +27,13 @@ public class SchemaRepair {
         try {
             ResourceDatabasePopulator populator = new ResourceDatabasePopulator();
             populator.setContinueOnError(false);
-            for (int i = 1; i <= 11; i++) {
+            for (int i = 1; i <= 14; i++) {
                 String name = String.format("migrations/%03d_%s.sql", i, switch (i) {
                     case 1 -> "repairs"; case 2 -> "care"; case 3 -> "scope";
                     case 4 -> "alert_archive"; case 5 -> "admin_system"; case 6 -> "device_and_history";
                     case 7 -> "custom_scope"; case 8 -> "preference_capacity"; case 9 -> "intervention";
-                    case 10 -> "delivery"; default -> "mobile";
+                    case 10 -> "delivery"; case 11 -> "mobile"; case 12 -> "resident";
+                    case 13 -> "resident_voice"; default -> "dispatch_location";
                 });
                 populator.addScript(new ClassPathResource(name));
             }

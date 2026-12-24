@@ -82,7 +82,7 @@ frontend/test-results/
 # 算法演示中转自带的 ffmpeg（105MB，按需本地放置，不入库）
 tools/algo-demo/bin/
 
-# ===== WorkBuddy 工作区数据（记忆/截图统一存放在工作区根目录 D:\GitHub\.workbuddy，不入库）=====
+# ===== WorkBuddy 工作区数据（不入库）=====
 .workbuddy/
 
 # ===== 本地备份 / 临时文件 =====
@@ -92,7 +92,7 @@ _dbbackup/
 *.orig
 
 # ===== 说明 =====
-# 1. 权重与 .env 均不纳入版本库：clone 后请按 README 放置权重、复制 .env.example 为 .env。
+# 1. 裸权重和 .env 不入库；仓库保留既有视觉压缩包、无秘密配置模板和示例。
 # 2. 示例事件 JSON（algorithm/models/output/test_events.json）为小文件，需要随仓库保留。
 
 # ===== 本地开发环境（本机数据库实例与启动脚本，不入库）=====
@@ -103,3 +103,15 @@ _dbbackup/
 .local/
 
 private-files/
+
+# ===== 仅本机下载的语音模型、安装包与TLS证书/私钥 =====
+algorithm/voice-models/
+algorithm/speech-models/
+*.whl
+*.part
+*.pem
+*.key
+*.crt
+*.cer
+*.p12
+*.pfx

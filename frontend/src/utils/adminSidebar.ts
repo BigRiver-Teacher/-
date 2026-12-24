@@ -24,19 +24,17 @@ export interface SidebarEntry {
 // 只声明展示顺序和分组。实际入口、名称和图标来自角色菜单及已启用的照护功能。
 const sections = [
   {
-    name: '告警信息中心',
+    name: '告警与处置',
     icon: 'Bell',
     paths: [
-      '/home/warning',
       '/home/alert/list',
+      '/home/warning',
       '/care/alerts',
-      '/home/alert/push-log',
       '/home/alert/community',
-      '/home/alert/preference',
     ],
   },
   {
-    name: '老人档案与风险',
+    name: '老人管理',
     icon: 'User',
     paths: [
       '/home/elder/base',
@@ -47,14 +45,14 @@ const sections = [
     ],
   },
   {
-    name: '陪护服务',
+    name: '照护服务',
     icon: 'UserFilled',
-    paths: ['/home/caregiver', '/care/primary', '/care/visits', '/care/consent'],
+    paths: ['/care/visits', '/home/schedule', '/home/caregiver', '/care/primary', '/care/consent'],
   },
   {
     name: '康养与咨询',
     icon: 'Headset',
-    paths: ['/home/intervention', '/home/schedule', '/home/expert', '/home/chat-monitor'],
+    paths: ['/home/intervention', '/home/expert', '/home/chat-monitor'],
   },
   {
     name: '设备与空间',
@@ -62,24 +60,22 @@ const sections = [
     paths: ['/home/device', '/home/space'],
   },
   {
-    name: '系统管理',
+    name: '系统设置',
     icon: 'Setting',
     paths: [
       '/home/system/permission',
       '/home/system/log',
       '/home/system/backup',
+      '/home/alert/preference',
+      '/home/alert/push-log',
       '/home/system/model',
       '/home/algo-test',
+      '/home/custom/sidebar', '/home/custom/dashboard', '/home/custom/mobile',
     ],
-  },
-  {
-    name: '界面设置',
-    icon: 'Grid',
-    paths: ['/home/custom/sidebar', '/home/custom/dashboard', '/home/custom/mobile'],
   },
 ]
 
-export function groupAdminSidebar(items: SidebarEntry[]): SidebarEntry[] {
+export function groupAdminSidebar(items: SidebarEntry[], canOpenDashboard = false): SidebarEntry[] {
   const pages = new Map<string, SidebarEntry>()
   for (const item of items) {
     for (const page of item.children?.length ? item.children : [item]) {
@@ -94,10 +90,11 @@ export function groupAdminSidebar(items: SidebarEntry[]): SidebarEntry[] {
     return page
   }
 
-  for (const path of ['/home/management', '/care/work']) {
-    const page = take(path)
-    if (page) result.push(page)
-  }
+  const dashboard = take('/home/management')
+  const work = take('/care/work')
+  if (dashboard || (work && canOpenDashboard)) {
+    result.push({ path: '/home/management', name: '工作台', icon: dashboard?.icon || 'HomeFilled' })
+  } else if (work) result.push(work)
   for (const { name, icon, paths } of sections) {
     const children = paths.map(take).filter(Boolean)
     if (children.length) result.push({ path: 'group:' + name, name, icon, children })
@@ -141,7 +138,7 @@ const oldPaths: Record<string, string> = {
   'alert-list': '/home/alert/list',
   'system-log': '/home/system/log',
 }
-const groupIds = ['alerts', 'elders', 'care', 'wellness', 'devices', 'system', 'settings']
+const groupIds = ['alerts', 'elders', 'care', 'wellness', 'devices', 'system']
 // 仅按现有授权路由合并。旧菜单编号不再承担路由或权限判断。
 export function personalize(defaults: SidebarEntry[], config: Partial<SidebarConfig> = {}) {
   // 旧版演示库只有五个固定入口，不能用其四个示例分组覆盖当前默认结构。
@@ -244,7 +241,6 @@ export function shortcuts(nodes: SidebarEntry[], tabs: MobileTab[] | undefined, 
   const preferred: Record<string, string[]> = {
     admin: [
       '/home/management',
-      '/care/work',
       '/home/alert/list',
       '/home/elder/base',
       '/home/device',
@@ -260,18 +256,18 @@ export function shortcuts(nodes: SidebarEntry[], tabs: MobileTab[] | undefined, 
     ],
     caregiver: [
       '/caregiver/workbench',
-      '/care/work',
-      '/care/alerts',
       '/care/visits',
+      '/care/alerts',
       '/caregiver/task',
+      '/care/work',
       '/caregiver/elder',
     ],
     supervisor: [
       '/supervisor/schedule',
-      '/supervisor/apply',
-      '/care/work',
-      '/care/alerts',
       '/care/visits',
+      '/care/alerts',
+      '/care/work',
+      '/supervisor/apply',
       '/supervisor/team',
     ],
     elder: ['/elder/home', '/care/alerts', '/care/visits', '/elder/consult', '/elder/reminder'],

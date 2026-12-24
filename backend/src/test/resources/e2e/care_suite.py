@@ -40,6 +40,12 @@ def fixtures():
     if re.search(r'(?im)^\s*(?:USE\s|CREATE DATABASE|DROP|DELETE|TRUNCATE|ALTER DATABASE)|elderly_care\s*\.',base+data):
         raise RuntimeError('Fixture must be local to a new schema')
     sql(base);sql(data)
+    if os.getenv('CARE_PHASE4_SCREENSHOTS'):
+        seed=(RES/'seed_data.sql').read_text(encoding='utf-8-sig')
+        for table in ('menu','role_menu'):
+            statement=re.search(r'INSERT INTO `'+table+r'`\s+[^;]+;',seed)
+            assert statement, f'Missing role navigation fixture: {table}'
+            sql(statement.group())
     for _ in range(2):
         subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(BACKEND.parent/'scripts/upgrade-care.ps1'),'-Database',DATABASE,'-Port',str(DB_PORT),'-Apply'],check=True)
     sql("""
@@ -111,7 +117,10 @@ def browser_tests():
                 time.sleep(.5)
             else:
                 raise RuntimeError(f'Frontend did not start, see {log}')
-        subprocess.run(['node', 'node_modules/@playwright/test/cli.js', 'test', 'e2e/care-layout.spec.ts',
+        specs = ['e2e/care-layout.spec.ts']
+        if os.getenv('CARE_PHASE4_SCREENSHOTS'):
+            specs.append('e2e/role-home.spec.ts')
+        subprocess.run(['node', 'node_modules/@playwright/test/cli.js', 'test', *specs, '--workers=1',
                         '--output', str(FOLDER / 'browser')], cwd=frontend, env=env, check=True)
     finally:
         vite.terminate()

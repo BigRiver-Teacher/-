@@ -12,14 +12,15 @@ import {
   clock,
   type Resident,
 } from './api'
-import { type Visit, states } from './visit'
+import { type Visit, states, openVisit } from './visit'
 import CareList from './CareList.vue'
 import ManagementHeader from '@/components/ManagementHeader.vue'
 import Plan from './Plan.vue'
 import VisitDetail from './VisitDetail.vue'
 const router = useRouter(),
   route = useRoute(),
-  family = role() === 'elder'
+  family = role() === 'elder',
+  worker = role() === 'caregiver'
 const people = ref<Resident[]>([]),
   elder = ref<number>(),
   date = ref(''),
@@ -35,6 +36,10 @@ const selected = computed(() => String(route.query.id || '')),
   alertId = computed(() => String(route.query.alertId || ''))
 const calendar = ref(new Date())
 const title = family ? '家人照护' : manager() ? '陪护服务管理' : '我的上门服务'
+watch(() => route.query.view, (view) => {
+  if (family && route.path === '/care/visits' && (view === 'history' || view === 'today'))
+    mode.value = view === 'history' ? 'list' : 'today'
+}, { immediate: true })
 const icon = family ? 'FirstAidKit' : 'Calendar'
 function reset() {
   if (!family) elder.value = undefined
@@ -168,6 +173,12 @@ watch(mode, (m) => {
           name="calendar"
           label="预约日历"
       /></el-tabs>
+      <el-alert
+        v-if="worker && mode === 'today' && !failed && !rows.length"
+        type="info"
+        title="今日暂无上门服务。主管派单后，可在这里签到、拍照和上传。"
+        :closable="false"
+      />
       <el-calendar v-if="mode === 'calendar'" class="care-panel" v-model="calendar" />
       <div v-if="family" class="care-panel">
         <div class="care-line">
@@ -260,7 +271,7 @@ watch(mode, (m) => {
         <el-tag v-if="v.pending" type="warning">{{ v.pending }} 项待复核</el-tag
         ><strong>{{ states[v.status] }}</strong
         ><el-button type="primary" @click="open(v.id, v.elder_id)">{{
-          family ? '照护小结' : '服务详情'
+          family ? '照护小结' : worker && v.status === 'PLANNED' ? '签到与拍照' : worker && openVisit(v.status) ? '继续服务' : '服务详情'
         }}</el-button>
       </article>
     </template>

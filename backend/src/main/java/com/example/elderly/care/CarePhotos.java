@@ -42,7 +42,8 @@ public class CarePhotos {
     @PostMapping("/consents") @Transactional
     public Result<Void> change(@RequestBody Consent c){
         var a=access.actor();allow(a.privileged());access.lock(c.elderId());access.require(a,c.elderId());
-        check(c.item()!=null && (VisitService.ITEMS.contains(c.item()) || familyScope(c.item()) && c.familyUserId()!=null && c.familyUserId()>0),"服务项目无效");
+        check(c.item()!=null && (VisitService.ITEMS.contains(c.item())
+            || (familyScope(c.item()) || DispatchLocation.FAMILY_CONSENT.equals(c.item())) && c.familyUserId()!=null && c.familyUserId()>0),"服务项目无效");
         long family=c.familyUserId()==null?0:c.familyUserId();
         if(family!=0 && c.granted())allow(!access.find("""
             SELECT f.id FROM elder_family f JOIN user u ON f.family_user_id=u.id WHERE f.elder_id=? AND f.family_user_id=?
