@@ -105,8 +105,12 @@ const analysisState = ref('warming')
 const overlayStale = ref(true)
 const videoPaused = ref(false)
 const diagnostics = ref<any[]>([])
+const captureInputQuality = ref('')
 const performanceWarning = computed(() => {
-  if (!running.value || Date.now() - startedAt.value < 10000) return ''
+  if (!running.value) return ''
+  if (captureInputQuality.value === 'black' || captureInputQuality.value === 'uniform')
+    return '摄像头采集源正在返回黑帧或纯色帧。请结束演示，核对超级互联的摄像头已对本机应用提供画面，再重新选择设备。'
+  if (Date.now() - startedAt.value < 10000) return ''
   if (analysisFps.value < (latestState?.effective_config?.analysis_fps || 12) * .85)
     return '分析性能不足，采样可能不连续；请降低分析分辨率或调整硬件后重新验证识别效果'
   if (fps.value < 25 || presentedFps.value > 0 && presentedFps.value < 25)
@@ -167,6 +171,7 @@ async function api(path = '', method = 'GET', payload?: any, keepalive = false) 
 
 function applyState(data: any) {
   latestState = data
+  captureInputQuality.value = data.capture_input_quality || ''
   sessionStatus.value = data.status
   fps.value = data.capture_fps || 0
   analysisFps.value = data.observed_analysis_fps || 0
@@ -273,6 +278,7 @@ async function startSession() {
   startedAt.value = 0
   sessionId.value = ''
   errorMsg.value = ''
+  captureInputQuality.value = ''
   events.value = []
   samples.value = []
   frameTimes = []

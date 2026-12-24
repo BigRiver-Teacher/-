@@ -99,6 +99,19 @@ def config():
 
 
 class LifecycleTest(unittest.TestCase):
+    def test_capture_quality_reports_black_or_uniform_and_recovers(self):
+        session = CameraSession(FakePipeline(), config(), lambda: None)
+        now = time.monotonic_ns()
+        for kind, uniform, dark in [('black', True, True), ('uniform', True, False), ('usable', False, False)]:
+            session.capture_quality.clear()
+            session.capture_quality.extend(
+                (now - delay * 1_000_000, uniform, dark) for delay in (1000, 500, 0)
+            )
+            with patch('camera_stream_service.time.monotonic_ns', return_value=now):
+                self.assertEqual(session.snapshot()['capture_input_quality'], kind)
+            with patch('camera_stream_service.time.monotonic_ns', return_value=now + 4_000_000_000):
+                self.assertEqual(session.snapshot()['capture_input_quality'], 'checking')
+
     def test_native_capture_uses_negotiated_format_and_unknown_reported_fps(self):
         class NativeCamera(FakeCamera):
             def get(self, *args): return -1

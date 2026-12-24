@@ -102,6 +102,7 @@ class CameraSession:
         self.created_ns = time.monotonic_ns()
         self.last_activity = time.monotonic()
         self.capture_times = deque(maxlen=180)
+        self.capture_quality = deque(maxlen=180)
         self.output_times = deque(maxlen=180)
         self.inference_ms = deque(maxlen=240)
         self.sent_mapping = deque(maxlen=120)
@@ -164,6 +165,12 @@ class CameraSession:
                     break
                 if not ok or pixels is None:
                     raise RuntimeError('Camera read failed')
+                # Inspect a sparse grid before rendering adds HUD pixels. Keep only counters.
+                stride = max(1, min(pixels.shape[:2]) // 32)
+                sample = pixels[::stride, ::stride]
+                spread = np.ptp(sample, axis=(0, 1))
+                uniform = bool(np.all(spread <= 4))
+                dark = uniform and float(sample.mean()) <= 16
                 if native:
                     height, width = pixels.shape[:2]
                     self.config['source_width'], self.config['source_height'] = width, height
@@ -183,6 +190,7 @@ class CameraSession:
                 with self.condition:
                     self.captured += 1
                     self.capture_times.append(now)
+                    self.capture_quality.append((now, uniform, dark))
                     self.ring.append(frame)
                     if slot > grid:
                         self.skipped += max(0, slot - grid - 1)
@@ -272,8 +280,20 @@ class CameraSession:
 
     def snapshot(self):
         with self.condition:
+            now = time.monotonic_ns()
+            recent = [entry for entry in self.capture_quality if now - entry[0] <= 3_000_000_000]
+            input_quality = 'checking'
+            if len(recent) >= 3 and recent[-1][0] - recent[0][0] >= 750_000_000:
+                count = len(recent)
+                if sum(entry[2] for entry in recent) * 2 >= count:
+                    input_quality = 'black'
+                elif sum(entry[1] for entry in recent) * 2 >= count:
+                    input_quality = 'uniform'
+                else:
+                    input_quality = 'usable'
             return {'session_id': self.id, 'status': self.status, 'error': self.error,
                 'effective_config': dict(self.config), 'reported_camera_fps': self.device_fps,
+                'capture_input_quality': input_quality,
                 'capture_fps': self._fps(self.capture_times), 'output_fps': self._fps(self.output_times),
                 'analysis_fps': round(1000 / np.mean(self.inference_ms), 2) if self.inference_ms else 0,
                 'observed_analysis_fps': self._fps(self.analysis_times),
