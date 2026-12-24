@@ -43,6 +43,7 @@ REASON_NO_HISTORY = "NO_WINDOW_HISTORY"
 REASON_GEOMETRY = "INVALID_GEOMETRY"
 REASON_COM = "COM_DROP_TOO_SMALL"
 REASON_TORSO = "TORSO_TOO_VERTICAL"
+REASON_RISING = "COM_RISING_DURING_CONFIRMATION"
 
 
 @dataclass(frozen=True)
@@ -107,6 +108,7 @@ class FallMotionDecision:
     # 基准来源：WINDOW = 当前特征窗口最小值；FROZEN = 候选冻结的动作前基准；
     # NULL = 无法确定基准。仅供日志/诊断，不参与判定。
     baseline_source: str = "WINDOW"
+    com_rise_ratio: float = 0.0
 
 
 def _finite(value: Any) -> float | None:
@@ -283,9 +285,15 @@ class FallMotionGate:
         # 再除以框高（同样是画面高度的归一化量）即得“按人体框高度归一化的下降比例”。
         drop_ratio = (current - reference) * frame_h / bbox_height
         torso_deg = _torso_deviation_deg(features, feature_version)
+        # A trailing LSTM window can still predict FALL during recovery.
+        # The original standing baseline proves an earlier descent, but the
+        # most recent observations must not show a substantial rise from the floor.
+        recent_cog = _window_slice(sequence, required + 1)
+        rise_ratio = (max(recent_cog, default=current) - current) * frame_h / bbox_height
 
         common = dict(
             com_drop_ratio=drop_ratio,
+            com_rise_ratio=rise_ratio,
             com_drop_required=config.com_drop_ratio,
             torso_deviation_deg=torso_deg,
             torso_required_deg=config.torso_threshold_deg,
@@ -299,6 +307,8 @@ class FallMotionGate:
         if torso_deg is None or torso_deg < config.torso_threshold_deg:
             # 姿态角不可用时不放行：无法证明“人已偏离竖直”，宁可暂不报警。
             return FallMotionDecision(allowed=False, reason=REASON_TORSO, **common)
+        if rise_ratio >= config.com_drop_ratio:
+            return FallMotionDecision(allowed=False, reason=REASON_RISING, **common)
         return FallMotionDecision(allowed=True, reason=REASON_ALLOWED, **common)
 
 

@@ -6,6 +6,11 @@
         <span class="sub">本地摄像头 · 连续姿态与跌倒检测</span>
       </div>
       <div class="actions">
+        <el-select v-model="selectedElderId" clearable filterable remote :remote-method="loadElders"
+          :loading="eldersLoading" :disabled="running || starting || stopping || sessionStatus === 'stopping'"
+          placeholder="先选择演示老人（联动告警）" aria-label="演示老人" style="width: 240px">
+          <el-option v-for="elder in elderOptions" :key="elder.id" :label="elder.name + ' · #' + elder.id" :value="String(elder.id)" />
+        </el-select>
         <el-input-number v-model="cameraIndex" :min="0" :max="20" :disabled="running || starting || stopping" aria-label="摄像头设备索引" />
         <el-tag :type="level.tag" effect="dark" size="large">{{ level.text }}</el-tag>
         <el-tag type="info" effect="plain" size="large">已运行 {{ durationText }}</el-tag>
@@ -19,6 +24,12 @@
       </div>
     </div>
 
+    <div class="business-alert-note" role="status">
+      <b>{{ businessEnabled ? '联动告警：' + businessElderName : '算法测试模式（未选老人时不派发业务告警）' }}</b>
+      <span v-if="businessEnabled">已同步 {{ new Set(Object.values(deliveredAlerts)).size }} 条真实检测告警至业务系统</span>
+      <span v-else>仅在演示已获授权的老人档案时选择老人，检测确认后自动通知主责陪护。</span>
+      <span v-if="businessError" class="business-alert-error">{{ businessError }} <el-button size="small" @click="syncBusinessAlerts(true)">重试同步</el-button></span>
+    </div>
     <el-alert v-if="errorMsg" :title="errorMsg" type="error" show-icon :closable="false" class="err" />
     <el-alert v-if="performanceWarning" :title="performanceWarning" type="warning" show-icon :closable="false" class="err" />
 
@@ -33,7 +44,7 @@
               <p class="tip">选择本机摄像头索引；首次播放约缓冲 1.2 秒，检测窗口独立预热</p>
             </div>
             <div class="badge badge-left" :class="'lv-' + level.key">{{ level.text }}</div>
-            <div class="badge badge-right">当前人数 <b>{{ persons }}</b></div>
+            <div class="badge badge-right">已跟踪目标 <b>{{ persons ?? '—' }}</b></div>
             <div class="badge badge-bottom">
               采集 {{ fps }}fps · 分析 {{ analysisFps }}fps · 呈现 {{ presentedFps }}fps ·
               视频延迟 {{ latencyMs === null ? '测量中' : `${(latencyMs / 1000).toFixed(2)}s` }} · {{ analysisLabel }}
@@ -52,10 +63,14 @@
       <el-col :span="8">
         <el-card shadow="never" class="side">
           <template #header><span>最近事件</span></template>
-          <el-empty v-if="!events.length" description="暂无跌倒事件" :image-size="60" />
+          <el-empty v-if="!displayEvents.length" description="暂无跌倒事件" :image-size="60" />
           <el-timeline v-else>
-            <el-timeline-item v-for="e in events" :key="e.key" :timestamp="fmtTime(e.ts)" type="danger">
-              {{ e.type === 'fall' ? '检测到跌倒' : e.type }} · 置信度 {{ Math.round((e.confidence || 0) * 100) }}%
+            <el-timeline-item v-for="e in displayEvents" :key="e.receiptKey" :timestamp="fmtTime(e.ts)" :type="e.suspected ? 'warning' : 'danger'">
+              {{ e.suspected ? '疑似跌倒 · 待人工核验' : '模型确认跌倒 · 待人工核验' }}
+              <span v-if="typeof e.confidence === 'number'"> · 模型分数 {{ Math.round(e.confidence * 100) }}%</span>
+              <div v-if="businessEnabled" class="business-event-status">
+                {{ deliveredAlerts[e.receiptKey] ? '业务告警 #' + deliveredAlerts[e.receiptKey] : '等待业务同步' }}
+              </div>
             </el-timeline-item>
           </el-timeline>
         </el-card>
@@ -65,7 +80,7 @@
     <el-row :gutter="12" class="charts">
       <el-col :span="14">
         <el-card shadow="never">
-          <template #header><span>人员数量趋势</span><span class="hint">显示画面人数，每秒采样一次</span></template>
+          <template #header><span>已跟踪目标趋势</span><span class="hint">每秒取样，缺少分析结果时留空</span></template>
           <div ref="lineRef" class="chart"></div>
         </el-card>
       </el-col>
@@ -82,6 +97,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import * as echarts from 'echarts'
+import { ElMessageBox } from 'element-plus'
+import { getElderList, type ElderVO } from '@/api/elder'
 
 const BASE = '/api/algo-demo/stream/sessions'
 const videoRef = ref<HTMLVideoElement | null>(null)
@@ -92,7 +109,8 @@ const stopping = ref(false)
 const sessionId = ref('')
 const sessionStatus = ref('stopped')
 const errorMsg = ref('')
-const persons = ref(0)
+const persons = ref<number | null>(null)
+const personsReady = ref<number | null>(null)
 const totalFalls = ref(0)
 const analyzed = ref(0)
 const dropped = ref(0)
@@ -118,7 +136,65 @@ const performanceWarning = computed(() => {
   return ''
 })
 const events = ref<any[]>([])
-const samples = ref<{ ts: number; persons: number; falls: number }[]>([])
+const suspectedEvents = ref<any[]>([])
+const displayEvents = computed(() => [
+  ...events.value.map(e => ({ ...e, suspected: false, receiptKey: e.epoch + ':' + e.event_id })),
+  ...suspectedEvents.value.map(e => ({ ...e, suspected: true, receiptKey: 'suspected:' + e.epoch + ':' + e.event_id })),
+].sort((a, b) => b.ts - a.ts))
+const selectedElderId = ref('')
+const elderOptions = ref<ElderVO[]>([])
+const eldersLoading = ref(false)
+const businessEnabled = ref(false)
+const businessElderName = ref('')
+const businessError = ref('')
+const deliveredAlerts = ref<Record<string, string>>({})
+let businessSyncSession = ''
+let businessSyncPromise: Promise<void> | null = null
+let lastBusinessSync = 0
+let elderQuery = 0
+
+async function loadElders(query = '') {
+  const requestId = ++elderQuery
+  eldersLoading.value = true
+  try {
+    const response = await getElderList({ name: query || undefined, page: 1, size: 50 })
+    if (requestId === elderQuery) {
+      const result = response.data.data.list || []
+      const selected = elderOptions.value.find(elder => String(elder.id) === selectedElderId.value)
+      elderOptions.value = selected && !result.some(elder => String(elder.id) === selectedElderId.value)
+        ? [selected, ...result] : result
+    }
+  } catch { /* keep the previous valid list; algorithm-only mode remains available */ }
+  finally { if (requestId === elderQuery) eldersLoading.value = false }
+}
+
+async function syncBusinessAlerts(force = false) {
+  const id = sessionId.value
+  if (!id || !businessEnabled.value) return
+  if (!force && !displayEvents.value.some(e => !deliveredAlerts.value[e.receiptKey])) return
+  if (businessSyncPromise && businessSyncSession === id) return businessSyncPromise
+  if (!force && Date.now() - lastBusinessSync < 1000) return
+  lastBusinessSync = Date.now()
+  businessSyncSession = id
+  const run = (async () => {
+    try {
+      const result = await api('/' + id + '/business-alerts', 'POST', {})
+      if (sessionId.value !== id) return
+      const next: Record<string, string> = {}
+      for (const e of result.delivered || []) next[e.key] = e.alertId
+      deliveredAlerts.value = next
+      businessError.value = result.errors?.length ? '有检测告警尚未同步，系统将自动重试。' : ''
+    } catch {
+      if (sessionId.value === id) businessError.value = '业务告警同步失败，请检查后台并重试。'
+    }
+  })()
+  businessSyncPromise = run
+  try { await run }
+  finally {
+    if (businessSyncPromise === run) businessSyncPromise = null
+  }
+}
+const samples = ref<{ ts: number; persons: number | null; falls: number }[]>([])
 const startedAt = ref(0)
 const now = ref(Date.now())
 const lineRef = ref<HTMLElement | null>(null)
@@ -147,13 +223,22 @@ const durationText = computed(() => {
   const seconds = startedAt.value ? Math.max(0, Math.floor((now.value - startedAt.value) / 1000)) : 0
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
 })
-const analysisLabel = computed(() => overlayStale.value ? '分析延迟' : analysisState.value === 'warming' ? '检测预热中' : '持续检测中')
+const analysisLabel = computed(() => {
+  if (overlayStale.value) return '分析结果暂缺'
+  if (persons.value === 0) return '暂无稳定跟踪目标'
+  const ready = personsReady.value
+  const total = persons.value
+  if (ready != null && total != null && ready < total)
+    return ready ? `${ready} 个目标持续检测 · ${total - ready} 个预热` : '跟踪目标预热中'
+  return analysisState.value === 'warming' ? '检测预热中' : '持续检测中'
+})
 const level = computed(() => {
   if (sessionStatus.value === 'stopping') return { key: 'idle', text: '正在释放设备', tag: 'info' as const }
   if (starting.value) return { key: 'idle', text: '正在启动摄像头与连接', tag: 'info' as const }
   if (videoPaused.value) return { key: 'idle', text: '视频已暂停，请重新开始', tag: 'warning' as const }
   if (events.value[0] && now.value - events.value[0].ts < 15000) return { key: 'fall', text: '检测到跌倒', tag: 'danger' as const }
-  if (running.value && (overlayStale.value || analysisState.value === 'warming')) return { key: 'idle', text: analysisLabel.value, tag: 'warning' as const }
+  if (running.value && suspectedEvents.value[0] && now.value - suspectedEvents.value[0].ts < 15000) return { key: 'fall', text: '疑似跌倒待核验', tag: 'warning' as const }
+  if (running.value && (overlayStale.value || persons.value === 0 || analysisState.value === 'warming')) return { key: 'idle', text: analysisLabel.value, tag: 'warning' as const }
   if (running.value) return { key: 'normal', text: '持续检测中', tag: 'success' as const }
   return { key: 'idle', text: '未开始', tag: 'info' as const }
 })
@@ -177,11 +262,25 @@ function applyState(data: any) {
   analysisFps.value = data.observed_analysis_fps || 0
   analyzed.value = data.analyzed_frames || 0
   dropped.value = data.skipped_samples || 0
-  persons.value = data.persons || 0
+  persons.value = data.overlay_stale ? null : data.persons ?? null
+  personsReady.value = data.persons_ready ?? null
   totalFalls.value = data.total_falls || 0
   analysisState.value = data.analysis_state
   overlayStale.value = data.overlay_stale
   events.value = data.events || []
+  suspectedEvents.value = data.suspected_events || []
+  if (data.business_alerts_enabled !== undefined) {
+    businessEnabled.value = data.business_alerts_enabled
+    businessElderName.value = data.business_elder_name || ''
+  }
+  if (data.business_receipt) {
+    const result = data.business_receipt
+    const next: Record<string, string> = {}
+    for (const e of result.delivered || []) next[e.key] = e.alertId
+    deliveredAlerts.value = { ...deliveredAlerts.value, ...next }
+    businessError.value = result.errors?.length ? '有检测告警尚未同步，系统将自动重试。' : ''
+  }
+  void syncBusinessAlerts()
   if (data.error) errorMsg.value = data.error
   if (Date.now() - lastSample >= 1000) {
     lastSample = Date.now()
@@ -273,13 +372,28 @@ async function waitIce(pc: RTCPeerConnection) {
 
 async function startSession() {
   if (starting.value || running.value || stopping.value || sessionStatus.value === 'stopping') return
+  if (!selectedElderId.value) {
+    try {
+      await ElMessageBox.confirm(
+        '没有选择老人档案，本次仅进行算法视觉测试，不会向任何陪护人员发出业务告警。若要演示陪护接单，请返回选择对应老人。',
+        '确认仅算法测试', { confirmButtonText: '仅测试', cancelButtonText: '返回选择老人', type: 'warning' },
+      )
+    } catch { return }
+    if (starting.value || running.value || stopping.value || sessionStatus.value === 'stopping') return
+  }
   const owner = ++generation
   starting.value = true
   startedAt.value = 0
   sessionId.value = ''
+  businessEnabled.value = false
+  businessElderName.value = ''
+  businessError.value = ''
+  deliveredAlerts.value = {}
+  lastBusinessSync = 0
   errorMsg.value = ''
   captureInputQuality.value = ''
   events.value = []
+  suspectedEvents.value = []
   samples.value = []
   frameTimes = []
   videoFrames = []
@@ -292,7 +406,7 @@ async function startSession() {
   videoPaused.value = false
   let created = ''
   try {
-    const data = await api('', 'POST', { camera_index: cameraIndex.value })
+    const data = await api('', 'POST', { camera_index: cameraIndex.value, elder_id: selectedElderId.value || null })
     created = data.session_id
     if (owner !== generation) {
       const stopped = await api(`/${created}`, 'DELETE')
@@ -366,6 +480,7 @@ async function stopSession() {
   try {
     if (sessionId.value) applyState(await api(`/${sessionId.value}`, 'DELETE'))
     else sessionStatus.value = 'stopped'
+    if (businessEnabled.value) void syncBusinessAlerts(true)
   } catch (error: any) {
     errorMsg.value = error.message || '停止请求失败，等待会话自动回收'
   } finally { stopping.value = false }
@@ -445,7 +560,7 @@ function renderCharts() {
     series: [
       {
         type: 'line',
-        smooth: true,
+        connectNulls: false,
         showSymbol: false,
         areaStyle: { opacity: 0.15 },
         lineStyle: { width: 2, color: '#409eff' },
@@ -476,6 +591,7 @@ function resizeCharts() {
 }
 
 onMounted(() => {
+  void loadElders()
   lineChart = echarts.init(lineRef.value!)
   barChart = echarts.init(barRef.value!)
   renderCharts()
@@ -538,4 +654,7 @@ onBeforeUnmount(() => {
 .charts { margin-top: 12px; }
 .chart { height: 220px; }
 .hint { float: right; color: #a8abb2; font-size: 12px; }
+  .business-alert-note { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; padding: 10px 14px; margin: 12px 0; border: 1px solid #d9e5ef; background: #f2f7fb; border-radius: 6px; font-size: 13px; color: #27455f; }
+  .business-alert-error { color: #9b341f; }
+  .business-event-status { font-size: 12px; color: #506375; margin-top: 4px; }
 </style>

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -203,6 +204,85 @@ class PrewarmEvidenceTest(unittest.TestCase):
         # LSTM 输入契约不变：每一次推理都必须收到完整窗口。
         self.assertTrue(classifier.sequence_lengths)
         self.assertEqual(set(classifier.sequence_lengths), {WINDOW})
+
+    def test_live_motion_warning_comes_from_measured_movement_before_confirmation(self):
+        from camera_stream_service import CameraSession
+        from test_camera_stream import config
+
+        for action in ('fast_descent', 'bend', 'sit'):
+            with self.subTest(action=action):
+                pipeline, classifier = _build()
+                pipeline.quick_hint_config = QuickHintConfig()
+                pipeline.quick_hint = QuickHintProcessor(pipeline.quick_hint_config)
+                pipeline.reset_runtime()
+                session = CameraSession(pipeline, dict(config(), analysis_fps=FPS), lambda: None)
+                original = pipeline.feature_extractor.extract
+
+                def extract(*args, **kwargs):
+                    pose = original(*args, **kwargs)
+                    if action == 'bend':
+                        return replace(pose, cog_height=.1)
+                    if action == 'sit':
+                        return replace(pose, torso_angle=5 / 180)
+                    return pose
+
+                pipeline.feature_extractor.extract = extract
+                image = np.zeros((HEIGHT, 320, 3), dtype=np.uint8)
+                for tick in range(37):
+                    analysis = pipeline.analyze_frame(image, session_id=session.id, frame_id=tick,
+                        source_pts_ns=round(tick * 1e9 / FPS), fps=FPS)
+                    session._record_detection_events(analysis)
+                status = session.snapshot()
+                if action == 'fast_descent':
+                    warning, = status['suspected_events']
+                    formal, = status['events']
+                    self.assertLess(warning['warning_frame'], WINDOW)
+                    self.assertLess(warning['warning_frame'], formal['confirmed_frame'])
+                    self.assertEqual(warning['episode_id'], formal['episode_id'])
+                    self.assertNotIn('confidence', warning)
+                else:
+                    self.assertEqual(status['suspected_events'], [])
+                    self.assertEqual(status['events'], [])
+
+    def test_earliest_full_confirmation_on_floor_and_no_first_alarm_on_rise(self):
+        for recovering in (False, True):
+            with self.subTest(recovering=recovering):
+                pipeline, classifier = _build()
+                pipeline.reset_runtime()
+                original = pipeline.feature_extractor.extract
+
+                def extract(*args, **kwargs):
+                    features = original(*args, **kwargs)
+                    tick = classifier.frame_num
+                    # In the recovery scenario the first three LSTM outputs
+                    # are still FALL while the same tracked person is rising.
+                    rise = (0.81, 0.72, 0.61)
+                    if recovering and 29 <= tick <= 31:
+                        return replace(features, cog_height=rise[tick - 29])
+                    if tick >= 32:
+                        return replace(features, cog_height=0.50, torso_angle=5.0 / 180)
+                    return features
+
+                pipeline.feature_extractor.extract = extract
+                confirmations = []
+                observed_fall_labels = []
+                image = np.zeros((HEIGHT, 320, 3), dtype=np.uint8)
+                for tick in range(37):
+                    analysis = pipeline.analyze_frame(image, session_id='recovery',
+                        frame_id=tick, source_pts_ns=int(tick * 1e9 / FPS), fps=FPS)
+                    confirmations.extend((event["start_frame"], event["confirmed_frame"])
+                                         for event in analysis.new_events)
+                    if any(person.confirmed_event_id is not None for person in analysis.persons):
+                        observed_fall_labels.append(tick)
+                if recovering:
+                    self.assertEqual(confirmations, [])
+                    self.assertEqual(observed_fall_labels, [])
+                else:
+                    self.assertEqual(len(confirmations), 1)
+                    onset, confirmed = confirmations[0]
+                    self.assertLess(onset, WINDOW)
+                    self.assertEqual(confirmed, WINDOW + 1)
+                    self.assertEqual(observed_fall_labels[0], confirmed)
 
     def test_normal_gesture_without_descent_creates_no_candidate(self):
         pipeline, classifier = _build()

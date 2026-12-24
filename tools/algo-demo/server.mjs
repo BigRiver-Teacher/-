@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url'
 import { parseSegmentManifest } from './segment-manifest.mjs'
 import { resolveFfmpeg } from './ffmpeg-path.mjs'
 import { proxyStream } from './stream-proxy.mjs'
+import { createLiveAlertBridge } from './live-alert-bridge.mjs'
 
 const PORT = Number(process.env.ALGO_DEMO_PORT || 8091)
 const HOST = '127.0.0.1'
@@ -119,6 +120,7 @@ let playerProc = null
 let pendingClip = null
 let annotBuf = Buffer.alloc(0)
 const authCache = new Map()
+const liveAlertBridge = createLiveAlertBridge({ algorithmOrigin: ALGO_BASE, apiKey: API_KEY, backendOrigin: BACKEND_BASE })
 
 // ==================== 工具 ====================
 function json(res, code, payload) {
@@ -764,6 +766,7 @@ const server = createServer(async (req, res) => {
   if (!role) return json(res, 403, { message: '无权访问，仅管理员端可用' })
 
   if (path.startsWith('/stream/')) {
+    if (await liveAlertBridge(req, res, path, token)) return
     return proxyStream(req, res, path, { algorithmOrigin: ALGO_BASE, apiKey: API_KEY })
   }
   // Legacy slice endpoints require explicit opt-in and are never a stream fallback.

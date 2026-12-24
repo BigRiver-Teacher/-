@@ -13,6 +13,8 @@ from dataclasses import dataclass, replace
 import cv2
 import numpy as np
 
+from live_warning import LiveWarningEpisodes
+
 log = logging.getLogger(__name__)
 
 
@@ -107,6 +109,8 @@ class CameraSession:
         self.inference_ms = deque(maxlen=240)
         self.sent_mapping = deque(maxlen=120)
         self.events = deque(maxlen=100)
+        self.suspected_events = deque(maxlen=100)
+        self.warning_episodes = LiveWarningEpisodes(config['analysis_fps'])
         self.total_falls = 0
         self.epoch = 0
         self.analyzed = self.skipped = self.captured = self.output = 0
@@ -231,12 +235,18 @@ class CameraSession:
                 self.analyzed += 1
                 self.analysis_times.append(time.monotonic_ns())
                 self.analysis_state = result.continuity_state
-                for event in result.new_events:
-                    self.total_falls += 1
-                    self.events.appendleft({**event, 'epoch': self.epoch,
-                        'key': f'{self.epoch}:{event["event_id"]}', 'ts': int(time.time() * 1000),
-                        'confirmation_delay_ms': (event['confirmed_frame'] - event['start_frame'])
-                            * 1000 / self.config['analysis_fps']})
+                self._record_detection_events(result)
+
+    def _record_detection_events(self, result):
+        ts = time.time_ns() // 1_000_000
+        suspected, confirmed = self.warning_episodes.observe(result, ts)
+        self.suspected_events.extendleft(suspected)
+        for event in confirmed:
+            self.total_falls += 1
+            self.events.appendleft({**event, 'epoch': self.epoch,
+                'key': f'{self.epoch}:{event["event_id"]}', 'ts': ts,
+                'confirmation_delay_ms': (event['confirmed_frame'] - event['start_frame'])
+                    * 1000 / self.config['analysis_fps']})
 
     def prepare_video_frame(self, last_id):
         """Called by the single bounded rendering worker, never the event loop."""
@@ -251,7 +261,13 @@ class CameraSession:
             analysis = aligned_analysis(tuple(self.results), frame.source_pts_ns)
         image = frame.image.copy()
         self.pipeline.render_frame(image, analysis)
-        label = 'ANALYSIS DELAY' if analysis is None else analysis.continuity_state.upper()
+        if analysis is None:
+            label = 'ANALYSIS GAP'
+        elif not analysis.persons:
+            label = 'NO TRACK'
+        else:
+            ready = sum(person.model_state is not None for person in analysis.persons)
+            label = f'READY {ready}/{len(analysis.persons)}'
         cv2.putText(image, f'#{frame.frame_id} {label}', (10, image.shape[0] - 12),
                     cv2.FONT_HERSHEY_SIMPLEX, .5, (0, 220, 255), 1)
         video = VideoFrame.from_ndarray(image, format='bgr24')
@@ -272,7 +288,8 @@ class CameraSession:
             self.sent_mapping.append({'frame_id': frame.frame_id, 'rtp_pts': rtp_pts,
                 'source_pts_ns': frame.source_pts_ns,
                 'capture_monotonic_ns': frame.capture_monotonic_ns})
-            self.display_persons = len(analysis.persons) if analysis else 0
+            self.display_persons = len(analysis.persons) if analysis else None
+            self.display_ready = sum(person.model_state is not None for person in analysis.persons) if analysis else None
 
     @staticmethod
     def _fps(times):
@@ -304,10 +321,12 @@ class CameraSession:
                 'inference_p95_ms': float(np.percentile(self.inference_ms, 95)) if self.inference_ms else 0,
                 'analysis_state': self.display_analysis_state,
                 'latest_analysis_state': self.analysis_state, 'overlay_stale': self.overlay_stale,
-                'persons': getattr(self, 'display_persons', 0), 'total_falls': self.total_falls,
+                'persons': getattr(self, 'display_persons', None),
+                'persons_ready': getattr(self, 'display_ready', None), 'total_falls': self.total_falls,
                 'display_frame_id': self.sent_mapping[-1]['frame_id'] if self.sent_mapping else None,
                 'display_source_pts_ns': self.sent_mapping[-1]['source_pts_ns'] if self.sent_mapping else None,
-                'events': list(self.events), 'first_capture_wait_ms': self.first_frame_wait_ms,
+                'events': list(self.events), 'suspected_events': list(self.suspected_events),
+                'first_capture_wait_ms': self.first_frame_wait_ms,
                 'max_output_gap_ms': self.output_gap_ms,
                 'source_origin_monotonic_ns': self.origin_ns,
                 'server_monotonic_ns': time.monotonic_ns(),

@@ -216,6 +216,21 @@
       </div>
 
       <!-- 内容区域 -->
+      <el-dialog :model-value="Boolean(caregiverPopup)" :title="caregiverPopup?.modelVersion === 'live-camera-suspected' ? '疑似跌倒 · 待人工核验' : caregiverPopup?.alertType === 'FALL' ? '跌倒预警 · 待人工核验' : '新的照护预警'" width="min(420px, 92vw)"
+        append-to-body :close-on-click-modal="false" :close-on-press-escape="false" :show-close="false"
+        class="caregiver-alert-dialog" data-testid="caregiver-alert-popup">
+        <template v-if="caregiverPopup">
+          <div class="caregiver-alert-pop-content" role="alert" aria-live="assertive">
+            <div class="caregiver-alert-pop-icon">!</div>
+            <div><strong>{{ caregiverPopup.name }}</strong><p>{{ caregiverPopup.modelVersion === 'live-camera-suspected' ? '摄像头发现疑似跌倒，尚未确认，请尽快人工核实老人状况。' : '收到新的待处理照护预警，请立即查看并核实情况。' }}</p></div>
+          </div>
+          <p v-if="caregiverPopupQueue.length > 1">另有 {{ caregiverPopupQueue.length - 1 }} 条新预警等待处理</p>
+          <div class="caregiver-alert-pop-actions">
+            <el-button @click="dismissCaregiverPopup">稍后查看</el-button>
+            <el-button type="danger" @click="openCaregiverPopup">去处理预警</el-button>
+          </div>
+        </template>
+      </el-dialog>
       <section ref="contentScroll" class="content">
         <el-alert v-if="careEnabled && offline" title="当前离线，最新状态待同步" type="warning" :closable="false" />
         <div v-if="careEnabled && activeAlerts.length" class="care-alert-strip" :class="{ 'care-alert-waiting': waitingAlerts.length > 0 && !paused }" role="status" aria-live="polite">
@@ -442,8 +457,21 @@ async function confirmSos(){
 
 // 菜单、快捷入口、面包屑与搜索共享当前角色的授权范围。
 const careEnabled=computed(()=>menuStore.careEnabled)
-type CareAlert = { id: string; elderId: number; name: string; version: number; waiting: boolean; sample: boolean; notify: boolean }
+type CareAlert = { id: string; elderId: number; name: string; version: number; waiting: boolean; sample: boolean; notify: boolean; alertType?: string; modelVersion?: string }
 const activeAlerts = ref<CareAlert[]>([])
+const caregiverPopupQueue = ref<CareAlert[]>([])
+const caregiverPopup = computed(() => caregiverPopupQueue.value[0])
+const caregiverSeenIds = new Set<string>()
+let caregiverBaselineReady = false
+function dismissCaregiverPopup() {
+  caregiverPopupQueue.value = caregiverPopupQueue.value.slice(1)
+}
+function openCaregiverPopup() {
+  const alert = caregiverPopup.value
+  if (!alert) return
+  dismissCaregiverPopup()
+  void openAlert(alert)
+}
 const waitingAlerts = computed(() => activeAlerts.value.filter(alert => alert.waiting))
 const alertSummary = computed(() => {
   const alert = waitingAlerts.value[0] || activeAlerts.value[0]
@@ -479,11 +507,25 @@ function recordOpen() {
   if (route.path !== '/care/alerts' || !alert) return
   receipt(alert, true)
   notices.get(alert.id + ':' + alert.version)?.close()
+  caregiverPopupQueue.value = caregiverPopupQueue.value.filter(a => a.id !== alert.id)
 }
 watch(() => route.fullPath, recordOpen)
 function showAlerts(alerts: CareAlert[]) {
   activeAlerts.value = alerts
   const waiting = waitingAlerts.value.filter(a => a.notify)
+  if (owner.role === 'caregiver') {
+    // First snapshot establishes a baseline; existing WAIT events stay in the
+    // always-visible alert strip, not a stack of dialogs on login.
+    const fresh = waiting.filter(a => !a.sample && !caregiverSeenIds.has(a.id))
+    const waitingIds = new Set(waiting.filter(a => !a.sample).map(a => a.id))
+    caregiverPopupQueue.value = caregiverPopupQueue.value.filter(a => waitingIds.has(a.id))
+    if (caregiverBaselineReady) caregiverPopupQueue.value.push(...fresh)
+    for (const alert of alerts) caregiverSeenIds.add(alert.id)
+    caregiverBaselineReady = true
+    for (const alert of waiting) receipt(alert, false)
+    recordOpen()
+    return
+  }
   const keys = new Set(waiting.map(a => a.id + ':' + a.version))
   for (const [key, notice] of notices) {
     if (!keys.has(key)) notice.close()
@@ -1719,4 +1761,17 @@ onUnmounted(() => {
   .mobile-care-shell .mobile-tab[aria-current='page'] .mobile-tab-icon { background: #e2eefb; }
   .mobile-care-shell .care-alert-strip { border-radius: 13px; }
 }
+/* Dialog is teleported to body; content classes remain scoped to this shell. */
+.caregiver-alert-pop-content {
+  display: flex; align-items: flex-start; gap: 14px; padding: 4px 0 14px;
+  color: #322526; font-size: 17px; line-height: 1.55;
+}
+.caregiver-alert-pop-content strong { font-size: 22px; color: #aa2431; }
+.caregiver-alert-pop-content p { margin: 7px 0 0; }
+.caregiver-alert-pop-icon {
+  display: flex; flex: 0 0 44px; width: 44px; height: 44px; align-items: center; justify-content: center;
+  border-radius: 50%; color: white; background: #b42332; font-size: 27px; font-weight: 800;
+}
+.caregiver-alert-pop-actions { display: flex; gap: 12px; justify-content: stretch; margin-top: 12px; }
+.caregiver-alert-pop-actions .el-button { flex: 1; height: 46px; font-size: 15px; margin: 0; }
 </style>

@@ -41,6 +41,8 @@ public class AlertCreateDTO {
     @Schema(description = "建议措施")
     private String suggestedAction;
 
+    /** Only a trusted live suspected-event bridge may omit model confidence. */
+    private String detectionStage;
     private String detectionTaskId;
     private Long eventId;
     private Double confidence;

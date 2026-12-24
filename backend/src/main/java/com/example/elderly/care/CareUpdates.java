@@ -21,6 +21,7 @@ public class CareUpdates {
         var rows=a.expert()?List.of():access.db.queryForList("""
             SELECT CAST(a.id AS CHAR) id,a.elder_id elderId,e.name,a.dispatch_version version,
                 a.workflow_node='WAIT' waiting,a.business_source='SAMPLE' sample,
+                a.alert_type alertType,a.model_version modelVersion,
                 (SELECT MAX(id) FROM alert_action_log WHERE alert_id=a.id) revision,
             """+notify+" AS notify FROM alert a JOIN elder e ON e.id=a.elder_id WHERE a.is_deleted=0 AND a.workflow_node<>'CLOSED'"+own+
             " AND a.elder_id IN ("+scope+") ORDER BY waiting DESC,a.create_time,a.id",args.toArray());

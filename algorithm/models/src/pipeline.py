@@ -82,6 +82,9 @@ class PersonAnalysis:
     confirmed_event_id: int | None
     display_state: str
     window_progress: tuple[int, int]
+    motion_warning: bool = False
+    motion_warning_evidence: bool = False
+    observed_normal: bool = False
 
     @property
     def visible_flags(self):
@@ -514,12 +517,17 @@ class FallDetectionPipeline:
             return frame
         for person in analysis.persons:
             color = STATE_COLORS.get(person.display_state, COLOR_GREEN)
+            if person.motion_warning:
+                color = COLOR_ORANGE
             draw_skeleton(frame, person.keypoints, color=color,
                           confidence_threshold=0.5, bbox=person.bbox)
             draw_bbox(frame, person.bbox, color=color)
-            label = f"P:{person.logical_person_id} {person.display_state.upper()}"
-            if person.model_state is None:
-                label += f" WARMING {person.window_progress[0]}/{person.window_progress[1]}"
+            if person.motion_warning:
+                label = f"P:{person.logical_person_id} MOTION WARNING"
+            elif person.model_state is None:
+                label = f"P:{person.logical_person_id} WARMING {person.window_progress[0]}/{person.window_progress[1]}"
+            else:
+                label = f"P:{person.logical_person_id} {person.display_state.upper()}"
             FallDetectionPipeline._draw_label_scaled(
                 frame, person.bbox, label, color, person.display_state, 1.0)
         return frame
@@ -594,14 +602,11 @@ class FallDetectionPipeline:
             )
             self.track_manager.update(person_id, features, frame_num)
 
-            # Presentation-only fast clue. It uses the already
-            # extracted per-frame features and runs before the LSTM
-            # classification; it cannot create events or alerts.
+            # Reuse the same motion clue for live warnings and rendered files.
+            # It has no effect on the model or formal confirmation gate.
             quick_hint_status = INACTIVE
-            if (
-                ctx.draw_enabled
-                and self.hud_mode != "off"
-                and self.quick_hint_config.enabled
+            if self.quick_hint_config.enabled and (
+                getattr(self, "_stream_mode", False) or (ctx.draw_enabled and self.hud_mode != "off")
             ):
                 quick_hint_status = self.quick_hint.update(
                     person_id,
@@ -719,6 +724,7 @@ class FallDetectionPipeline:
                             f"frame {frame_num} reason={motion_decision.reason} "
                             f"com_drop={motion_decision.com_drop_ratio:.3f}"
                             f"/{motion_decision.com_drop_required:.3f} "
+                            f"recent_com_rise={motion_decision.com_rise_ratio:.3f} "
                             f"torso={motion_decision.torso_deviation_deg}/"
                             f"{motion_decision.torso_required_deg} "
                             f"window={motion_decision.window_frames} "
@@ -753,11 +759,20 @@ class FallDetectionPipeline:
                 self.quick_hint.clear(person_id)
                 quick_hint_status = INACTIVE
 
+            valid_motion_pose = bool(getattr(features, "cog_valid", True)) and bool(
+                getattr(features, "torso_visible", False)
+            )
+            motion_warning = quick_hint_status.active and valid_motion_pose
             structured_persons.append(PersonAnalysis(
                 person_id, raw_track_id, tuple(person.bbox), person.keypoints.copy(),
                 raw_state, raw_score,
                 incident.event_id if show_fall_label else None,
                 display_state, self.track_manager.get_buffer_progress(person_id),
+                motion_warning=motion_warning,
+                motion_warning_evidence=motion_warning and quick_hint_status.evidence_current,
+                observed_normal=(valid_motion_pose and not quick_hint_status.active
+                    and raw_state == "normal" and raw_score is not None
+                    and raw_score >= self.confidence_threshold and verdict.candidate is None),
             ))
 
             if ctx.draw_enabled:

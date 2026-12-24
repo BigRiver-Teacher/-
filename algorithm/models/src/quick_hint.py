@@ -109,6 +109,7 @@ class QuickHintStatus:
     reason: str | None = None
     start_frame: int | None = None
     remaining_seconds: float = 0.0
+    evidence_current: bool = False
 
 
 INACTIVE = QuickHintStatus(active=False)
@@ -257,6 +258,7 @@ class QuickHintProcessor:
                 remaining_seconds=max(
                     0.0, self.config.display_seconds - (now - state.start_time)
                 ),
+                evidence_current=signal is not None and cog is not None and torso_deg is not None,
             )
 
         if not state.armed:
@@ -279,6 +281,7 @@ class QuickHintProcessor:
                 reason=state.reason,
                 start_frame=state.start_frame,
                 remaining_seconds=self.config.display_seconds,
+                evidence_current=cog is not None and torso_deg is not None,
             )
         return INACTIVE
 

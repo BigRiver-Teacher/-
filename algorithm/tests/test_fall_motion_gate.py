@@ -107,6 +107,30 @@ class FallMotionGateDecisionTests(unittest.TestCase):
         self.assertEqual(decision.reason, "COM_DROP_TOO_SMALL")
         self.assertAlmostEqual(decision.com_drop_ratio, 0.0)
 
+    def test_old_descent_does_not_allow_first_alarm_during_recovery(self):
+        decision = _gate().evaluate(
+            features=_features(48.0),
+            sequence=_sequence([0.10, 0.30, 0.65, 0.64, 0.56, 0.51]),
+            bbox=BBOX,
+            frame_height=FRAME_HEIGHT,
+            confirmation_count=3,
+            frozen_baseline_cog=0.10,
+        )
+        self.assertGreaterEqual(decision.com_drop_ratio, 0.12)
+        self.assertEqual(decision.reason, "COM_RISING_DURING_CONFIRMATION")
+        self.assertFalse(decision.allowed)
+
+    def test_stationary_floor_pose_can_confirm_without_waiting_for_more_descent(self):
+        decision = _gate().evaluate(
+            features=_features(70.0),
+            sequence=_sequence([0.10, 0.30, 0.65, 0.66, 0.65, 0.65]),
+            bbox=BBOX,
+            frame_height=FRAME_HEIGHT,
+            confirmation_count=3,
+            frozen_baseline_cog=0.10,
+        )
+        self.assertTrue(decision.allowed)
+
     def test_confirmation_count_below_minimum_is_blocked(self):
         decision = _gate().evaluate(
             features=_features(45.0),

@@ -210,12 +210,16 @@ public class AlertServiceImpl extends ServiceImpl<AlertMapper, Alert> implements
         alert.setSuggestedAction(dto.getSuggestedAction());
         alert.setStatus(AlertHandleStatusEnum.PENDING.getCode());
         alert.setRead(0);
-        boolean detection = dto.getDetectionTaskId() != null || dto.getEventId() != null;
+        boolean detection = dto.getDetectionTaskId() != null || dto.getEventId() != null || dto.getDetectionStage() != null;
+        boolean suspected = "SUSPECTED".equals(dto.getDetectionStage());
         if (detection) {
             if (dto.getDetectionTaskId() == null || !dto.getDetectionTaskId().matches("[a-zA-Z0-9_-]{1,64}")
                     || dto.getEventId() == null || dto.getEventId() < 0 || dto.getElderId() == null
-                    || dto.getConfidence() == null || !Double.isFinite(dto.getConfidence())
-                    || dto.getConfidence() < 0 || dto.getConfidence() > 1 || dto.getStartFrame() == null
+                    || (dto.getDetectionStage() != null && !suspected && !"CONFIRMED".equals(dto.getDetectionStage()))
+                    || (suspected && (!dto.getDetectionTaskId().startsWith("live_") || !"live-camera-suspected".equals(dto.getModelVersion())))
+                    || (!suspected && dto.getConfidence() == null)
+                    || (dto.getConfidence() != null && (!Double.isFinite(dto.getConfidence()) || dto.getConfidence() < 0 || dto.getConfidence() > 1))
+                    || dto.getStartFrame() == null
                     || dto.getEndFrame() == null || dto.getStartFrame() < 0 || dto.getEndFrame() < dto.getStartFrame()
                     || (dto.getVideoId() != null && !dto.getVideoId().matches("[a-zA-Z0-9_.-]{1,255}"))) {
                 throw new BusinessException(400, "请检查检测任务、事件、老人及帧范围");

@@ -5,6 +5,7 @@ import sys
 import threading
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -30,6 +31,20 @@ def result(pts, people=(), epoch=0):
 
 
 class RingAndAlignmentTest(unittest.TestCase):
+    def test_ambiguous_occlusion_does_not_transfer_person_history(self):
+        from src.person_identity import LogicalPersonResolver, PersonObservation
+        resolver = LogicalPersonResolver()
+        keys = np.zeros((17, 3), dtype=np.float32)
+
+        def observation(raw, x):
+            return PersonObservation(raw, (x, 0, x + 30, 90), keys)
+
+        start = resolver.resolve_frame([observation(1, 0), observation(2, 40)], 0)
+        self.assertEqual(resolver.resolve_frame([observation(3, 20)], 1), {})
+        self.assertEqual(resolver.ambiguous_raw_ids, {3})
+        clear = resolver.resolve_frame([observation(2, 0), observation(1, 40)], 2)
+        self.assertEqual(clear, {2: start[1], 1: start[2]})
+
     def test_long_run_memory_and_no_replay(self):
         pixels = np.zeros((12, 16, 3), np.uint8)
         ring = FrameRing(max_bytes=pixels.nbytes * 76)
@@ -99,6 +114,121 @@ def config():
 
 
 class LifecycleTest(unittest.TestCase):
+    def test_display_counts_distinguish_missing_analysis_from_zero_and_mixed_readiness(self):
+        session = CameraSession(FakePipeline(), config(), lambda: None)
+        image = np.zeros((120, 160, 3), np.uint8)
+        frame = SourceFrame(session.id, 1, time.monotonic_ns(), 0, image)
+        session.record_output(frame, 0, None)
+        self.assertIsNone(session.snapshot()['persons'])
+        session.record_output(frame, 1, result(0))
+        self.assertEqual(session.snapshot()['persons'], 0)
+        warming = replace(person(), logical_person_id=2, model_state=None)
+        session.record_output(frame, 2, result(0, [person(), warming]))
+        stats = session.snapshot()
+        self.assertEqual((stats['persons'], stats['persons_ready']), (2, 1))
+        self.assertEqual(stats['total_falls'], 0)
+
+    def test_warning_and_confirmation_share_an_episode_without_counting_warning_as_fall(self):
+        session = CameraSession(FakePipeline(), config(), lambda: None)
+        warning = replace(person(state=None), confidence=None, motion_warning=True,
+                          motion_warning_evidence=True)
+        for pts in (0, 83, 167, 250):
+            session._record_detection_events(result(pts, [warning]))
+        self.assertEqual(session.snapshot()['suspected_events'], [])
+        session._record_detection_events(result(334, [warning]))
+        before = session.snapshot()
+        suspected, = before['suspected_events']
+        self.assertEqual(before['total_falls'], 0)
+        self.assertEqual(before['events'], [])
+        self.assertEqual((suspected['type'], suspected['epoch'], suspected['person_id']),
+                         ('suspected_fall', 0, 1))
+        self.assertEqual((suspected['start_frame'], suspected['warning_frame']), (0, 4))
+        self.assertNotIn('confidence', suspected)
+        self.assertGreater(suspected['ts'], 0)
+
+        # Lost briefly, then another warning from the same logical person.
+        session._record_detection_events(result(417, []))
+        for pts in (500, 584, 667, 750, 834):
+            session._record_detection_events(result(pts, [warning]))
+        confirmed = {'event_id': 1, 'type': 'fall', 'logical_person_id': 1,
+                     'start_frame': 1, 'confirmed_frame': 11, 'confidence': .96}
+        session._record_detection_events(replace(result(917, [person(state='fallen', event=1)]),
+                                                 new_events=(confirmed,)))
+        after = session.snapshot()
+        self.assertEqual(after['suspected_events'], [suspected])
+        self.assertEqual(after['total_falls'], 1)
+        event, = after['events']
+        self.assertEqual(event['episode_id'], suspected['episode_id'])
+        self.assertEqual((event['start_frame'], event['confirmed_frame']), (1, 11))
+        self.assertEqual(event['key'], '0:1')
+
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from camera_stream_routes import router
+
+        api = FastAPI()
+        api.include_router(router)
+        api.state.camera_stream_service = SimpleNamespace(
+            get=lambda session_id: session, closed_state=lambda session_id: None)
+        path = f'/api/fall-detection/stream/sessions/{session.id}'
+        with TestClient(api) as client:
+            response = client.get(path)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()['data']['suspected_events'], [suspected])
+            session.status = 'stopped'
+            events = client.get(path + '/events')
+            self.assertEqual(events.status_code, 200)
+            self.assertIn(suspected['episode_id'], events.text)
+
+    def test_short_latched_cue_warming_and_ambiguous_frames_do_not_emit(self):
+        session = CameraSession(FakePipeline(), config(), lambda: None)
+        apparent_warning = replace(person(state=None), motion_warning=True, confidence=None)
+        session._record_detection_events(result(0, [replace(apparent_warning, motion_warning_evidence=True)]))
+        for pts in (83, 167, 250, 334):
+            session._record_detection_events(result(pts, [apparent_warning]))
+        for pts in (417, 500, 584, 667, 750):
+            session._record_detection_events(result(pts, [person(state=None)]))
+        evidence = replace(apparent_warning, motion_warning_evidence=True)
+        for pts, people in ((834, [evidence]), (917, [evidence]), (1000, []),
+                            (1084, [replace(evidence, logical_person_id=2)]),
+                            (1167, [replace(evidence, logical_person_id=2)])):
+            session._record_detection_events(result(pts, people))
+        self.assertEqual(session.snapshot()['suspected_events'], [])
+
+    def test_stable_observed_normal_allows_a_new_warning_but_unknown_pose_does_not(self):
+        session = CameraSession(FakePipeline(), config(), lambda: None)
+        warning = replace(person(state='falling'), motion_warning=True, motion_warning_evidence=True)
+
+        def warn_from(start):
+            for elapsed in (0, 83, 167, 250, 334):
+                session._record_detection_events(result(start + elapsed, [warning]))
+
+        warn_from(0)
+        for pts in range(417, 1585, 84):
+            session._record_detection_events(result(pts, [person(state=None)]))
+        warn_from(1600)
+        self.assertEqual(len(session.snapshot()['suspected_events']), 1)
+        for pts in range(2000, 3100, 84):
+            session._record_detection_events(result(pts, [replace(person(), observed_normal=True)]))
+        warn_from(3120)
+        new, first = session.snapshot()['suspected_events']
+        self.assertNotEqual(new['episode_id'], first['episode_id'])
+        self.assertEqual(new['confidence'], .9)
+
+    def test_epoch_reused_person_id_does_not_inherit_prior_warning(self):
+        session = CameraSession(FakePipeline(), config(), lambda: None)
+        warning = replace(person(), motion_warning=True, motion_warning_evidence=True)
+        for pts in (0, 83, 167, 250, 334):
+            session._record_detection_events(result(pts, [warning]))
+        session.epoch = 1
+        confirmed = {'event_id': 1, 'type': 'fall', 'logical_person_id': 1,
+                     'start_frame': 7, 'confirmed_frame': 8, 'confidence': .94}
+        session._record_detection_events(replace(result(667, [person(state='fallen', event=1)], epoch=1),
+                                                 new_events=(confirmed,)))
+        snapshot = session.snapshot()
+        self.assertNotEqual(snapshot['events'][0]['episode_id'], snapshot['suspected_events'][0]['episode_id'])
+        self.assertEqual(snapshot['events'][0]['epoch'], 1)
+
     def test_capture_quality_reports_black_or_uniform_and_recovers(self):
         session = CameraSession(FakePipeline(), config(), lambda: None)
         now = time.monotonic_ns()
